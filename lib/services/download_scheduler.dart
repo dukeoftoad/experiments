@@ -68,6 +68,8 @@ class DownloadScheduler<T> {
               final id = idOf(item);
               // Retry can requeue an item before its previous attempt unwinds.
               if (!active.contains(id)) launch(item, id);
+              // Advancing the lazy filter again may scan a long completed tail.
+              if (active.length >= limit || isPaused()) break;
             }
           }
         }
