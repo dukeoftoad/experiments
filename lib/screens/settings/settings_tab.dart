@@ -524,7 +524,13 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
       pageBuilder: () => const AboutPage(),
     );
     final sources = _Group(
-      destinations: [library, networkStorage, cloudStorage, ?link, ?linkDesktop],
+      destinations: [
+        library,
+        networkStorage,
+        cloudStorage,
+        ?link,
+        ?linkDesktop,
+      ],
     );
     final groups = [
       // On its own at the top, so its progress reads as the app's status.

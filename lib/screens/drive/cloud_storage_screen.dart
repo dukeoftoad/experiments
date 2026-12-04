@@ -25,8 +25,7 @@ class CloudStorageScreen extends ConsumerStatefulWidget {
   const CloudStorageScreen({super.key});
 
   @override
-  ConsumerState<CloudStorageScreen> createState() =>
-      _CloudStorageScreenState();
+  ConsumerState<CloudStorageScreen> createState() => _CloudStorageScreenState();
 }
 
 class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
@@ -354,8 +353,7 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
   static String _progressLine(DriveUploadQueue uploads) {
     final progress = uploads.currentProgress;
     final name = uploads.current?.fileName;
-    final title =
-        name != null && name.trim().isNotEmpty ? name : 'A track';
+    final title = name != null && name.trim().isNotEmpty ? name : 'A track';
     if (progress == null || progress.total <= 0) {
       return title;
     }

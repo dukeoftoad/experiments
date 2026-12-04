@@ -224,9 +224,7 @@ class DriveApi {
         throw DriveApiException(reason);
       }
       if (!await openBrowser(authorization)) {
-        throw const DriveApiException(
-          'Could not open the Google sign-in page',
-        );
+        throw const DriveApiException('Could not open the Google sign-in page');
       }
       final answer = await _awaitCode(server, state);
       if (answer.error != null) {
@@ -273,11 +271,9 @@ class DriveApi {
   Future<DriveAccount> account(String accessToken) async {
     final response = await _get(
       accessToken,
-      Uri.https(
-        'www.googleapis.com',
-        '/drive/v3/about',
-        {'fields': 'user(emailAddress,displayName),storageQuota(limit,usage)'},
-      ),
+      Uri.https('www.googleapis.com', '/drive/v3/about', {
+        'fields': 'user(emailAddress,displayName),storageQuota(limit,usage)',
+      }),
     );
     final json = _jsonOf(response, 'Could not read the Google account');
     final user = json['user'];
@@ -299,8 +295,8 @@ class DriveApi {
       accessToken,
       Uri.https('www.googleapis.com', '/drive/v3/files', {
         'q':
-          "name = '${_queryEscape(name)}' and "
-          "mimeType = 'application/vnd.google-apps.folder' and trashed = false",
+            "name = '${_queryEscape(name)}' and "
+            "mimeType = 'application/vnd.google-apps.folder' and trashed = false",
         'fields': 'files(id, name)',
         'pageSize': '5',
       }),
@@ -341,8 +337,8 @@ class DriveApi {
       accessToken,
       Uri.https('www.googleapis.com', '/drive/v3/files', {
         'q':
-          "'${_queryEscape(folderId)}' in parents and "
-          "name = '${_queryEscape(name)}' and trashed = false",
+            "'${_queryEscape(folderId)}' in parents and "
+            "name = '${_queryEscape(name)}' and trashed = false",
         'fields': 'files(id, name, size, mimeType)',
         'pageSize': '5',
       }),
@@ -377,16 +373,17 @@ class DriveApi {
     final size = await file.length();
     final initiate = await _client
         .post(
-          Uri.https(
-            'www.googleapis.com',
-            '/upload/drive/v3/files',
-            {'uploadType': 'resumable'},
-          ),
+          Uri.https('www.googleapis.com', '/upload/drive/v3/files', {
+            'uploadType': 'resumable',
+          }),
           headers: {
             'Authorization': 'Bearer $accessToken',
             'Content-Type': 'application/json; charset=utf-8',
           },
-          body: jsonEncode({'name': name, 'parents': [folderId]}),
+          body: jsonEncode({
+            'name': name,
+            'parents': [folderId],
+          }),
         )
         .timeout(_shortTimeout);
     if (initiate.statusCode != HttpStatus.ok) {
@@ -409,9 +406,7 @@ class DriveApi {
         'application/octet-stream',
       );
       try {
-        await request.addStream(
-          _counting(file.openRead(), size, onProgress),
-        );
+        await request.addStream(_counting(file.openRead(), size, onProgress));
       } catch (error) {
         request.abort();
         rethrow;
@@ -465,9 +460,7 @@ class DriveApi {
       final response = await request.close().timeout(_shortTimeout);
       final status = response.statusCode;
       if (status >= 300 && status < 400) {
-        final location = response.headers.value(
-          HttpHeaders.locationHeader,
-        );
+        final location = response.headers.value(HttpHeaders.locationHeader);
         if (location == null || location.isEmpty) return null;
         final target = Uri.tryParse(location);
         // The oauth/error page is how Google routes a rejected request;
@@ -507,10 +500,7 @@ class DriveApi {
       padded = padded.padRight(padded.length + 4 - remainder, '=');
     }
     try {
-      final text = utf8.decode(
-        base64Url.decode(padded),
-        allowMalformed: true,
-      );
+      final text = utf8.decode(base64Url.decode(padded), allowMalformed: true);
       final code = _codeIn(text);
       if (code == null) return null;
       // The protobuf wedges a length-prefixed field header between the code
@@ -693,9 +683,7 @@ class DriveApi {
     Map<String, String> fields, {
     Duration timeout = _shortTimeout,
   }) async {
-    final response = await _client.post(uri, body: fields).timeout(
-      timeout,
-    );
+    final response = await _client.post(uri, body: fields).timeout(timeout);
     if (response.statusCode != HttpStatus.ok) {
       throw _errorOf(response, 'Google rejected the request');
     }
@@ -784,8 +772,7 @@ class DriveApi {
           // token" and the 403 "API off in the project" share the same
           // PERMISSION_DENIED status while meaning opposite things.
           reason =
-              _stringOf((details.first as Map)['reason'] as String?) ??
-              reason;
+              _stringOf((details.first as Map)['reason'] as String?) ?? reason;
         }
         return (message: message, reason: reason);
       }

@@ -736,7 +736,10 @@ class NetworkStorageService {
   /// transport. Entries carry `<fileId>/<fileName>` paths, so playback
   /// sources never hold credentials. A non-root [path] answers the single
   /// entry, the way the HTTP single-file branch does.
-  Future<List<NetworkEntry>> _listDrive(NetworkConnection c, String path) async {
+  Future<List<NetworkEntry>> _listDrive(
+    NetworkConnection c,
+    String path,
+  ) async {
     final folderId = c.driveFolderId;
     if (folderId == null || folderId.isEmpty) {
       throw const HttpException('Google Drive folder is unavailable');
@@ -970,10 +973,7 @@ class NetworkStorageService {
     if (c.protocol == NetworkProtocol.googleDrive) {
       final token = await driveAccessToken?.call() ?? '';
       if (token.isNotEmpty) {
-        request.headers.set(
-          HttpHeaders.authorizationHeader,
-          'Bearer $token',
-        );
+        request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       }
     }
     if (range != null) request.headers.set(HttpHeaders.rangeHeader, range);

@@ -112,10 +112,9 @@ class DriveService extends ChangeNotifier {
 
   /// Reads the session and switches, once, from the secure store. Safe to
   /// call from every entry point (upload queue, settings, network browse).
-  Future<void> initialize() =>
-      _initializing ??= _initialize().whenComplete(() {
-        _initializing = null;
-      });
+  Future<void> initialize() => _initializing ??= _initialize().whenComplete(() {
+    _initializing = null;
+  });
 
   Future<void> _initialize() async {
     if (_settingsLoaded) return;
@@ -153,7 +152,8 @@ class DriveService extends ChangeNotifier {
       return;
     }
     if (_apiClientSecret.trim().isEmpty) {
-      _problem = 'Add the Google OAuth Client Secret that goes with the '
+      _problem =
+          'Add the Google OAuth Client Secret that goes with the '
           'client ID — Google requires both (see the setup guide)';
       notifyListeners();
       return;
@@ -276,9 +276,7 @@ class DriveService extends ChangeNotifier {
 
   /// One forced refresh after the access token itself was rejected; a
   /// session only ends when Google refuses the refresh.
-  Future<void> _recoverAccountAfterUnauthorized(
-    DriveApiException first,
-  ) async {
+  Future<void> _recoverAccountAfterUnauthorized(DriveApiException first) async {
     try {
       final token = await forceAccessToken();
       _account = await _driveApi.account(token);
@@ -290,8 +288,10 @@ class DriveService extends ChangeNotifier {
         await _handleAuthorizationFailure();
         return;
       }
-      _log.w('Could not read the Drive account: ${first.message} '
-          '(${error.message})');
+      _log.w(
+        'Could not read the Drive account: ${first.message} '
+        '(${error.message})',
+      );
     }
   }
 
@@ -354,10 +354,8 @@ class DriveService extends ChangeNotifier {
   /// browsing needs no Drive call.
   Future<String> ensureFolder() async {
     final token = await accessToken();
-    final existing = _folderId ?? await _driveApi.findFolder(
-      token,
-      driveFolderName,
-    );
+    final existing =
+        _folderId ?? await _driveApi.findFolder(token, driveFolderName);
     if (existing != null && existing.isNotEmpty) {
       if (_folderId != existing) {
         _folderId = existing;
@@ -486,7 +484,10 @@ class DriveService extends ChangeNotifier {
       if (session == null) {
         await _storage.delete(key: _sessionKey);
       } else {
-        await _storage.write(key: _sessionKey, value: jsonEncode(session.toJson()));
+        await _storage.write(
+          key: _sessionKey,
+          value: jsonEncode(session.toJson()),
+        );
       }
     } catch (error) {
       _log.w('Could not persist the Drive session: $error');
@@ -523,11 +524,14 @@ class DriveService extends ChangeNotifier {
   Future<void> _saveSettings() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_settingsKey, jsonEncode({
-        if (_clientId != null && _clientId!.isNotEmpty) 'clientId': _clientId,
-        'autoPush': _autoPush,
-        if (_folderId != null && _folderId!.isNotEmpty) 'folderId': _folderId,
-      }));
+      await prefs.setString(
+        _settingsKey,
+        jsonEncode({
+          if (_clientId != null && _clientId!.isNotEmpty) 'clientId': _clientId,
+          'autoPush': _autoPush,
+          if (_folderId != null && _folderId!.isNotEmpty) 'folderId': _folderId,
+        }),
+      );
     } catch (error) {
       _log.w('Could not save the Drive settings: $error');
     }

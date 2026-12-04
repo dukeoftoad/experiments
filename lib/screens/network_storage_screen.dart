@@ -751,8 +751,7 @@ class _NetworkConnectionFormState extends State<_NetworkConnectionForm> {
 
   /// A Google Drive connection is managed by the Cloud Storage page's
   /// sign-in, so this form never changes its protocol or address.
-  bool get _driveManaged =>
-      _protocol == NetworkProtocol.googleDrive;
+  bool get _driveManaged => _protocol == NetworkProtocol.googleDrive;
   late String? _trustedCertificate =
       widget.connection?.trustedCertificateSha256;
   late String? _trustedOrigin = widget.connection?.root.scheme == 'https'
@@ -1043,32 +1042,30 @@ class _NetworkConnectionFormState extends State<_NetworkConnectionForm> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (!_driveManaged)
-                    SettingsSectionHeader(
-                      title: context.l10n.networkProtocol,
-                    ),
+                    SettingsSectionHeader(title: context.l10n.networkProtocol),
                   if (!_driveManaged)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: AbsorbPointer(
-                      absorbing: _busy,
-                      child: SettingsChoiceGrid(
-                        children: [
-                          for (final protocol in NetworkProtocol.values)
-                            // Google Drive connections come from the Cloud
-                            // Storage page's sign-in, never from this form.
-                            if (protocol != NetworkProtocol.googleDrive)
-                              SettingsChoiceChip(
-                                label: protocol == NetworkProtocol.http
-                                    ? 'HTTP(S)'
-                                    : _protocolLabel(protocol),
-                                isSelected: _protocol == protocol,
-                                onTap: () =>
-                                    setState(() => _protocol = protocol),
-                              ),
-                        ],
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: AbsorbPointer(
+                        absorbing: _busy,
+                        child: SettingsChoiceGrid(
+                          children: [
+                            for (final protocol in NetworkProtocol.values)
+                              // Google Drive connections come from the Cloud
+                              // Storage page's sign-in, never from this form.
+                              if (protocol != NetworkProtocol.googleDrive)
+                                SettingsChoiceChip(
+                                  label: protocol == NetworkProtocol.http
+                                      ? 'HTTP(S)'
+                                      : _protocolLabel(protocol),
+                                  isSelected: _protocol == protocol,
+                                  onTap: () =>
+                                      setState(() => _protocol = protocol),
+                                ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
                   SettingsSectionHeader(title: context.l10n.networkServer),
                   SettingsGroup(
                     children: [

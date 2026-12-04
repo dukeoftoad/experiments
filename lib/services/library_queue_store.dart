@@ -306,9 +306,7 @@ class LibraryQueueStore {
         )
       ''');
     }
-    if (request.includeLocal &&
-        source != 'downloaded' &&
-        source != 'cloud') {
+    if (request.includeLocal && source != 'downloaded' && source != 'cloud') {
       parts.add('''
         SELECT
           COALESCE(SUM(track_count), 0) AS all_count,

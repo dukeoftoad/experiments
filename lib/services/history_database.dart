@@ -585,18 +585,14 @@ class HistoryDatabase {
   }) async {
     final db = await database;
     await _writeTransaction(db, (txn) async {
-      await txn.insert(
-        'cloud_tracks',
-        {
-          'local_path': localPath,
-          'history_id': historyId,
-          'drive_file_id': driveFileId,
-          'file_name': fileName,
-          'size': size,
-          'uploaded_at': DateTime.now().millisecondsSinceEpoch,
-        },
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
+      await txn.insert('cloud_tracks', {
+        'local_path': localPath,
+        'history_id': historyId,
+        'drive_file_id': driveFileId,
+        'file_name': fileName,
+        'size': size,
+        'uploaded_at': DateTime.now().millisecondsSinceEpoch,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
     });
   }
 
@@ -640,17 +636,13 @@ class HistoryDatabase {
   }) async {
     final db = await database;
     await _writeTransaction(db, (txn) async {
-      await txn.insert(
-        'cloud_uploads',
-        {
-          'local_path': localPath,
-          'history_id': historyId,
-          'file_name': fileName,
-          'created_at': DateTime.now().millisecondsSinceEpoch,
-          'attempts': 0,
-        },
-        conflictAlgorithm: ConflictAlgorithm.ignore,
-      );
+      await txn.insert('cloud_uploads', {
+        'local_path': localPath,
+        'history_id': historyId,
+        'file_name': fileName,
+        'created_at': DateTime.now().millisecondsSinceEpoch,
+        'attempts': 0,
+      }, conflictAlgorithm: ConflictAlgorithm.ignore);
     });
   }
 
@@ -658,10 +650,7 @@ class HistoryDatabase {
   /// list and the Cloud Storage page's queue display.
   Future<List<Map<String, dynamic>>> pendingCloudUploads() async {
     final db = await database;
-    return db.query(
-      'cloud_uploads',
-      orderBy: 'created_at',
-    );
+    return db.query('cloud_uploads', orderBy: 'created_at');
   }
 
   /// Marks [localPath]'s push as finished: removes it from the journal.
@@ -678,10 +667,7 @@ class HistoryDatabase {
 
   /// Counts a failed push attempt with its reason, keeping the upload
   /// waiting in the journal.
-  Future<void> recordCloudUploadFailure(
-    String localPath,
-    String error,
-  ) async {
+  Future<void> recordCloudUploadFailure(String localPath, String error) async {
     final db = await database;
     await _writeTransaction(db, (txn) async {
       await txn.rawUpdate(
@@ -696,10 +682,7 @@ class HistoryDatabase {
   Future<void> resetCloudUploadAttempts() async {
     final db = await database;
     await _writeTransaction(db, (txn) async {
-      await txn.update(
-        'cloud_uploads',
-        {'attempts': 0, 'last_error': null},
-      );
+      await txn.update('cloud_uploads', {'attempts': 0, 'last_error': null});
     });
   }
 

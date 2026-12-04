@@ -15,16 +15,13 @@ Uri driveMediaTarget(String path) {
 }
 
 /// The files-list request of one Drive folder page.
-Uri driveListQuery(String folderId, String? pageToken) => Uri.https(
-  'www.googleapis.com',
-  '/drive/v3/files',
-  {
-    'q': "'$folderId' in parents and trashed = false",
-    'fields': 'nextPageToken, files(id, name, size, mimeType, modifiedTime)',
-    'pageSize': '200',
-    if (pageToken != null && pageToken.isNotEmpty) 'pageToken': pageToken,
-  },
-);
+Uri driveListQuery(String folderId, String? pageToken) =>
+    Uri.https('www.googleapis.com', '/drive/v3/files', {
+      'q': "'$folderId' in parents and trashed = false",
+      'fields': 'nextPageToken, files(id, name, size, mimeType, modifiedTime)',
+      'pageSize': '200',
+      if (pageToken != null && pageToken.isNotEmpty) 'pageToken': pageToken,
+    });
 
 /// One page of Drive files as network entries. An entry's path is
 /// `<fileId>/<fileName>`: the id plays the file through the proxy, the
@@ -32,9 +29,7 @@ Uri driveListQuery(String folderId, String? pageToken) => Uri.https(
 ({List<NetworkEntry> entries, String? nextPageToken}) parseDriveListing(
   Uint8List bytes,
 ) {
-  final decoded = jsonDecode(
-    utf8.decode(bytes, allowMalformed: true),
-  );
+  final decoded = jsonDecode(utf8.decode(bytes, allowMalformed: true));
   if (decoded is! Map) {
     throw const HttpException('Google Drive listing is invalid');
   }
