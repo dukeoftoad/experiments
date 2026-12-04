@@ -221,9 +221,8 @@ class DriveUploadQueue extends ChangeNotifier {
     // The file name: what the download finished with, else the history
     // row's own record of it.
     var fileName = job.fileName;
-    if ((fileName == null || fileName.trim().isEmpty) &&
-        job.historyId case final historyId?)
-    {
+    final historyId = job.historyId;
+    if ((fileName == null || fileName.trim().isEmpty) && historyId != null) {
       final row = await history.getById(historyId);
       if (row != null) {
         fileName = row['saf_file_name'] as String?;

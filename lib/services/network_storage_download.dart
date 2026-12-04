@@ -98,6 +98,32 @@ class NetworkFileDownload {
           }
           return 'http:${response.contentLength}:${etag ?? ''}:'
               '${modified ?? ''}';
+        case NetworkProtocol.googleDrive:
+          // Drive media answers byte ranges: one 1-byte GET reports the
+          // file's live size in Content-Range, so the identity stays cheap
+          // while still detecting replaced uploads.
+          final client = storage._client();
+          _http = client;
+          final response = await storage._request(
+            client,
+            connection,
+            'GET',
+            driveMediaTarget(path),
+            range: 'bytes=0-0',
+          );
+          await storage._discardResponse(response);
+          if (response.statusCode != HttpStatus.partialContent) {
+            return null;
+          }
+          final total = response.headers
+              .value(HttpHeaders.contentRangeHeader)
+              ?.split('/')
+              .last;
+          if (total == null || int.tryParse(total) == null) {
+            return null;
+          }
+          final etag = response.headers.value(HttpHeaders.etagHeader);
+          return 'drive:$total:${etag ?? ''}';
       }
     } on HttpException catch (error) {
       // Request URLs can contain credentials. Never forward those URLs.

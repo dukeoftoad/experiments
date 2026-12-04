@@ -132,7 +132,7 @@ class DriveApi {
 
   static const _authorizeHost = 'accounts.google.com';
   static const _authorizePath = '/o/oauth2/v2/auth';
-  static const _tokenEndpoint = Uri(
+  static final _tokenEndpoint = Uri(
     scheme: 'https',
     host: 'oauth2.googleapis.com',
     path: '/token',

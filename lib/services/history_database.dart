@@ -656,11 +656,13 @@ class HistoryDatabase {
 
   /// Every upload waiting to be pushed, oldest first: the restart retry
   /// list and the Cloud Storage page's queue display.
-  Future<List<Map<String, dynamic>>> pendingCloudUploads() =>
-      (await database).query(
-        'cloud_uploads',
-        orderBy: 'created_at',
-      );
+  Future<List<Map<String, dynamic>>> pendingCloudUploads() async {
+    final db = await database;
+    return db.query(
+      'cloud_uploads',
+      orderBy: 'created_at',
+    );
+  }
 
   /// Marks [localPath]'s push as finished: removes it from the journal.
   Future<void> finishCloudUpload(String localPath) async {

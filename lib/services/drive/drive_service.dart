@@ -46,7 +46,7 @@ class DriveService extends ChangeNotifier {
   DriveTokens? _session;
   DriveAccount? _account;
   Future<void>? _initializing;
-  Future<String>? _refreshing;
+  Future<DriveTokens>? _refreshing;
   bool _busy = false;
   String? _problem;
   String? _folderId;

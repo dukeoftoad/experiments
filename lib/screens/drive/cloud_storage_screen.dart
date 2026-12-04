@@ -243,7 +243,8 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
   static String _progressLine(DriveUploadQueue uploads) {
     final progress = uploads.currentProgress;
     final name = uploads.current?.fileName;
-    final title = name?.trim().isNotEmpty == true ? name : 'A track';
+    final title =
+        name != null && name.trim().isNotEmpty ? name : 'A track';
     if (progress == null || progress.total <= 0) {
       return title;
     }
