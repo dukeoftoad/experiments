@@ -37,6 +37,7 @@ class DriveService extends ChangeNotifier {
 
   static const _sessionKey = 'drive_session_v1';
   static const _settingsKey = 'drive_settings_v1';
+  static const _secretKey = 'drive_client_secret_v1';
   static const _storage = FlutterSecureStorage(
     aOptions: secureStorageAndroidOptions,
     mOptions: secureStorageMacOsOptions,
@@ -52,6 +53,7 @@ class DriveService extends ChangeNotifier {
   String? _folderId;
   bool _autoPush = false;
   String? _clientId;
+  String? _clientSecret;
   bool _settingsLoaded = false;
 
   /// Whether [signIn] or [refreshQuota] is running, for the settings UI.
@@ -79,21 +81,33 @@ class DriveService extends ChangeNotifier {
   /// `DRIVE_CLIENT_ID` build define.
   String get effectiveClientId => _clientId?.trim() ?? '';
 
+  /// The OAuth client secret in use: the user's Settings entry, else the
+  /// `DRIVE_CLIENT_SECRET` build define. Google's token endpoint requires
+  /// it together with the client ID, so the pair is set up side by side.
+  String get effectiveClientSecret => _clientSecret?.trim() ?? '';
+
   String get _apiClientId => effectiveClientId.isNotEmpty
       ? effectiveClientId
       : DriveApi.defaultDriveClientId;
 
+  String get _apiClientSecret => effectiveClientSecret.isNotEmpty
+      ? effectiveClientSecret
+      : DriveApi.defaultDriveClientSecret;
+
   bool get clientIdConfigured => _apiClientId.trim().isNotEmpty;
 
-  /// The API client for the client ID in use.
+  /// The API client for the client ID and secret in use.
   DriveApi get _driveApi {
-    final wanted = _apiClientId;
+    final wantedId = _apiClientId;
+    final wantedSecret = _apiClientSecret;
     final existing = _api;
-    if (existing != null && existing.clientId == wanted) {
+    if (existing != null &&
+        existing.clientId == wantedId &&
+        existing.clientSecret == wantedSecret) {
       return existing;
     }
     existing?.close();
-    return _api = DriveApi(clientId: wanted);
+    return _api = DriveApi(clientId: wantedId, clientSecret: wantedSecret);
   }
 
   /// Reads the session and switches, once, from the secure store. Safe to
@@ -111,6 +125,10 @@ class DriveService extends ChangeNotifier {
       final raw = await _storage.read(key: _sessionKey);
       if (raw != null && raw.trim().isNotEmpty) {
         _session = DriveTokens.fromJson(_jsonDecodeMap(raw));
+      }
+      final secret = await _storage.read(key: _secretKey);
+      if (secret != null && secret.trim().isNotEmpty) {
+        _clientSecret = secret.trim();
       }
     } catch (error) {
       _log.w('Could not restore the Drive session: $error');
@@ -134,6 +152,12 @@ class DriveService extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    if (_apiClientSecret.trim().isEmpty) {
+      _problem = 'Add the Google OAuth Client Secret that goes with the '
+          'client ID — Google requires both (see the setup guide)';
+      notifyListeners();
+      return;
+    }
     _busy = true;
     _problem = null;
     notifyListeners();
@@ -154,7 +178,10 @@ class DriveService extends ChangeNotifier {
       _problem = error.message;
     } catch (error) {
       _session = null;
-      _problem = 'Google Drive sign-in failed';
+      // Never swallow the cause again: a bare "sign-in failed" hid the
+      // actual error (timeouts, sockets, casts) from the very people who
+      // could act on it.
+      _problem = 'Google Drive sign-in failed — $_oneLine(error)';
       _log.w('Drive sign-in failed: $error');
     } finally {
       _busy = false;
@@ -196,6 +223,18 @@ class DriveService extends ChangeNotifier {
     _clientId = trimmed;
     _problem = null;
     await _saveSettings();
+    notifyListeners();
+  }
+
+  /// Sets the client secret that goes with the OAuth client ID. It sits in
+  /// the platform secure store — next to the session, not in the plain
+  /// settings — and stays configured across sign-outs.
+  Future<void> setClientSecret(String value) async {
+    final trimmed = value.trim();
+    if (_clientSecret == trimmed) return;
+    _clientSecret = trimmed;
+    _problem = null;
+    await _persistSecret();
     notifyListeners();
   }
 
@@ -375,6 +414,19 @@ class DriveService extends ChangeNotifier {
     }
   }
 
+  Future<void> _persistSecret() async {
+    try {
+      final secret = _clientSecret;
+      if (secret == null || secret.isEmpty) {
+        await _storage.delete(key: _secretKey);
+      } else {
+        await _storage.write(key: _secretKey, value: secret);
+      }
+    } catch (error) {
+      _log.w('Could not persist the Drive client secret: $error');
+    }
+  }
+
   Future<void> _readSettings() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -407,6 +459,12 @@ class DriveService extends ChangeNotifier {
     final base = dot > 0 ? name.substring(0, dot) : name;
     final extension = dot > 0 ? name.substring(dot) : '';
     return '$base ($attempt)$extension';
+  }
+
+  /// One readable line out of an unexpected error, for the Settings page.
+  static String _oneLine(Object error) {
+    final text = error.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
+    return text.length <= 160 ? text : '${text.substring(0, 157)}…';
   }
 
   static String? _stringOf(Object? value) =>

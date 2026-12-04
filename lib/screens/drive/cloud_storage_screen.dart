@@ -83,6 +83,30 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
     }
   }
 
+  Future<void> _editClientSecret() async {
+    final drive = DriveService.instance;
+    final value = await showLinkTextInputDialog(
+      context,
+      title: 'Google OAuth Client Secret',
+      label: 'Client Secret (same client as the ID)',
+      confirmLabel: 'Save',
+      initialValue: drive.effectiveClientSecret,
+      hint: 'GOCSPX-…',
+      maxLength: 120,
+      keyboardType: TextInputType.url,
+    );
+    if (value == null) return;
+    await drive.setClientSecret(value);
+    if (mounted && value.trim().isEmpty) {
+      showAppSnackBar(
+        context,
+        content: const Text(
+          'Client Secret cleared. Google requires it to finish the sign-in.',
+        ),
+      );
+    }
+  }
+
   /// The one-time Google Cloud Console steps, on the device that needs
   /// them. The client TYPE is the part that trips people up: only a
   /// "Desktop app" client allows the loopback redirect Mornye signs in
@@ -108,8 +132,13 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
             'blocked — Error 400: invalid_request". A Desktop app client '
             'works on Android, iOS, macOS, Windows and Linux alike — no '
             'SHA-1 fingerprint, no redirect registration.\n\n'
-            '5. Copy the Client ID (ends in apps.googleusercontent.com) '
-            'into the entry above, then Connect Google Drive.\n\n'
+            '5. Copy BOTH values the console shows for that client — the '
+            'Client ID (ends in apps.googleusercontent.com) and the Client '
+            'Secret (starts with GOCSPX-) — into the two entries above, '
+            'then Connect Google Drive. Google requires the secret to '
+            'finish the sign-in even for Desktop clients; it is an app '
+            'identifier, not a password — the console shows it in the '
+            'clear, so it is safe to paste here.\n\n'
             'Full guide: docs/GOOGLE_DRIVE.md.',
           ),
         ),
@@ -219,6 +248,14 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
           onTap: () => unawaited(_editClientId()),
         ),
         SettingsItem(
+          icon: Icons.password_outlined,
+          title: 'Google OAuth Client Secret',
+          subtitle: drive.effectiveClientSecret.isNotEmpty
+              ? _maskedSecret(drive.effectiveClientSecret)
+              : 'Copy it beside the Client ID — Google requires both',
+          onTap: () => unawaited(_editClientSecret()),
+        ),
+        SettingsItem(
           icon: Icons.menu_book_outlined,
           title: 'Client ID setup guide',
           subtitle: 'Create the OAuth client as a "Desktop app" type',
@@ -276,6 +313,11 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
         ],
       ],
     );
+  }
+
+  static String _maskedSecret(String secret) {
+    if (secret.length < 12) return '••••••';
+    return '${secret.substring(0, 6)}••••${secret.substring(secret.length - 4)}';
   }
 
   static String _storageLine(DriveAccount? account) {

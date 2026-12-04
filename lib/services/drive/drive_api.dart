@@ -120,10 +120,15 @@ const List<String> _authErrorCodes = [
 /// 127.0.0.1 catches Google's redirect, so the same "Desktop app" OAuth
 /// client works on Android, iOS, macOS, Windows and Linux alike.
 class DriveApi {
-  DriveApi({String? clientId, http.Client? client, DateTime Function()? now})
-    : clientId = clientId ?? defaultDriveClientId,
-      _client = client ?? http.Client(),
-      _now = now ?? DateTime.now;
+  DriveApi({
+    String? clientId,
+    String? clientSecret,
+    http.Client? client,
+    DateTime Function()? now,
+  }) : clientId = clientId ?? defaultDriveClientId,
+       clientSecret = (clientSecret ?? defaultDriveClientSecret).trim(),
+       _client = client ?? http.Client(),
+       _now = now ?? DateTime.now;
 
   /// OAuth client ID of a Google Cloud "Desktop app" client, supplied by
   /// `--dart-define=DRIVE_CLIENT_ID=` or, more conveniently, by the user in
@@ -134,7 +139,22 @@ class DriveApi {
     'DRIVE_CLIENT_ID',
   );
 
+  /// The client secret that goes with the client ID, supplied by
+  /// `--dart-define=DRIVE_CLIENT_SECRET=` or by the user in Settings →
+  /// Cloud Storage. Google's token endpoint demands it even for "Desktop
+  /// app" clients — with and without PKCE — so the pair travels together.
+  /// Google itself marks desktop client secrets as public, not confidential
+  /// (the console shows it in the clear), so this is an identifier for the
+  /// client, not a credential guarding the account.
+  static const String defaultDriveClientSecret = String.fromEnvironment(
+    'DRIVE_CLIENT_SECRET',
+  );
+
   final String clientId;
+
+  /// The matching secret, trimmed; empty when none is configured.
+  final String clientSecret;
+
   final http.Client _client;
   final DateTime Function() _now;
 
@@ -149,6 +169,12 @@ class DriveApi {
   );
   static const _consentTimeout = Duration(minutes: 5);
   static const _shortTimeout = Duration(seconds: 30);
+
+  /// The token exchange gets more room than an ordinary API call: it runs
+  /// right after the browser returns, when Android may just have resumed the
+  /// process from a suspended, frozen state and the first socket needs a
+  /// moment to come back to life.
+  static const _exchangeTimeout = Duration(seconds: 45);
 
   /// Runs the loopback sign-in: opens [openBrowser] on Google's consent page
   /// and resolves once the browser redirects back to the loopback server.
@@ -226,6 +252,7 @@ class DriveApi {
     }
     final response = await _postForm(_tokenEndpoint, {
       'client_id': clientId,
+      if (clientSecret.isNotEmpty) 'client_secret': clientSecret,
       'grant_type': 'refresh_token',
       'refresh_token': refreshToken,
     });
@@ -539,15 +566,46 @@ class DriveApi {
     required String verifier,
     required String redirectUri,
   }) async {
-    final response = await _postForm(_tokenEndpoint, {
+    final fields = {
       'client_id': clientId,
       'code': code,
       'code_verifier': verifier,
       'grant_type': 'authorization_code',
       'redirect_uri': redirectUri,
-    });
-    final json = _jsonOf(response, 'Could not finish the Google sign-in');
-    return _tokensOf(json, fallbackRefreshToken: null);
+      if (clientSecret.isNotEmpty) 'client_secret': clientSecret,
+    };
+    // The exchange runs the instant the browser returns — on Android, right
+    // after the process resumes from the consent flow it may have been
+    // suspended for. A first attempt can starve on a socket that died while
+    // the app was in the background, so transient network failures retry
+    // twice before the sign-in is declared failed; Google-answered errors
+    // (the client setup) never retry, and the authorization code stays
+    // single-use either way.
+    Object? lastError;
+    for (var attempt = 1; attempt <= 3; attempt++) {
+      try {
+        final response = await _postForm(
+          _tokenEndpoint,
+          fields,
+          timeout: _exchangeTimeout,
+        );
+        final json = _jsonOf(response, 'Could not finish the Google sign-in');
+        return _tokensOf(json, fallbackRefreshToken: null);
+      } on DriveApiException {
+        rethrow;
+      } catch (error) {
+        lastError = error;
+        if (attempt < 3) {
+          await Future<void>.delayed(Duration(seconds: 2 * attempt));
+        }
+      }
+    }
+    throw DriveApiException(
+      'Could not reach Google to finish the sign-in — the device network '
+      'failed during the token exchange ($lastError). Check the connection '
+      'and try again',
+      retryable: true,
+    );
   }
 
   Future<({String? code, String? error})> _awaitCode(
@@ -621,9 +679,13 @@ class DriveApi {
     );
   }
 
-  Future<http.Response> _postForm(Uri uri, Map<String, String> fields) async {
+  Future<http.Response> _postForm(
+    Uri uri,
+    Map<String, String> fields, {
+    Duration timeout = _shortTimeout,
+  }) async {
     final response = await _client.post(uri, body: fields).timeout(
-      _shortTimeout,
+      timeout,
     );
     if (response.statusCode != HttpStatus.ok) {
       throw _errorOf(response, 'Google rejected the request');
@@ -694,6 +756,13 @@ class DriveApi {
           final detail = error['message'] as String?;
           if (detail != null && detail.trim().isNotEmpty) return detail;
         } else if (error is String && error.trim().isNotEmpty) {
+          // Prefer Google's human explanation over the bare error code: a
+          // bare "invalid_request" hides "client_secret is missing.", which
+          // is the one message the user can act on.
+          final description = json['error_description'];
+          if (description is String && description.trim().isNotEmpty) {
+            return '$error — $description';
+          }
           return error;
         }
       }

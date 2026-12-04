@@ -1,7 +1,8 @@
 # Google Drive (Cloud Storage)
 
-Open Settings → Cloud Storage, paste your Google OAuth client ID (see
-[Setup](#setup) below) and choose **Connect Google Drive**. The browser
+Open Settings → Cloud Storage, paste your Google OAuth **Client ID and
+Client Secret** (see [Setup](#setup) below) and choose **Connect Google
+Drive**. The browser
 opens Google's consent page; once approved, the redirect lands on a
 loopback server inside the app itself, so the same sign-in works on
 Android, iOS, macOS, Windows and Linux. The session — a refresh token,
@@ -35,8 +36,9 @@ it created or opened itself, never the rest of the account. Network paths
 carry opaque ids (`network://drive/<fileId>/<fileName>`), queue items and
 the library never hold tokens, and the access token only ever travels to
 `googleapis.com` inside the app's own HTTP client and loopback proxy.
-The client ID is not a secret; Google marks desktop clients public and
-Mornye proves each sign-in with a PKCE code challenge instead.
+The client ID and secret are app identifiers, not account credentials:
+Google marks desktop clients public, prints both in the console, and the
+sign-in still proves itself with a PKCE code challenge on top.
 
 ## Upload behavior
 
@@ -72,8 +74,16 @@ origin keeps it.
    runs on, because the sign-in redirect goes to `127.0.0.1` on the
    device itself. (Android/iOS clients with SHA-1 fingerprints and
    `google-services.json` are not needed for this flow.)
-5. Copy the **Client ID** into Mornye's Settings → Cloud Storage page —
-   or build with `--dart-define=DRIVE_CLIENT_ID=<id>`.
+5. Copy the **Client ID** *and* the **Client Secret** — the console shows
+   both for the client, one under the other — into Mornye's Settings →
+   Cloud Storage page, or build with
+   `--dart-define=DRIVE_CLIENT_ID=<id> --dart-define=DRIVE_CLIENT_SECRET=<secret>`.
+   Google's token endpoint requires the secret even for Desktop clients,
+   with and without PKCE, and on every grant type including refreshes: an
+   exchange without it fails with `invalid_request — client_secret is
+   missing`. A Desktop client's secret is an app identifier, not a
+   password — the console prints it in the clear — so it is safe to keep
+   on the device; Mornye stores it in the platform secure store anyway.
 
 The **client type in step 4 is the one that matters**. The Settings →
 Cloud Storage page carries the same guide, and Mornye validates the
@@ -90,6 +100,8 @@ type fails immediately with the reason instead of Google's error page.
 | Consent shows an **access_denied** / "app not verified" wall | Your Google account is not an OAuth consent-screen test user (step 3), or the app is unpublished and you are outside the organization. Add yourself as a test user and retry. |
 | "The Google Cloud project does not serve the Drive scope" | The project has not enabled the **Google Drive API** (step 2), or the account is not a test user. |
 | Sign-in never returns; "did not finish in time" | The browser could not reach the loopback redirect — stay on the same device, finish the consent within five minutes, and make sure the app is not killed in the background while the browser is open. |
+| "invalid_request — client_secret is missing" or "Add the Google OAuth Client Secret" | Google requires the client secret that goes with the Client ID (step 5). Copy it from Google Cloud Console → Credentials → your Desktop client, and paste it into the Client Secret entry on the Cloud Storage page. |
+| "Could not reach Google to finish the sign-in" | A device network failure during the token exchange — often the app resuming from the browser hand-off. The sign-in retries it twice itself; if it still fails, check the connection and try again. |
 
 ## Validation
 
