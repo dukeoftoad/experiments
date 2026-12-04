@@ -28,87 +28,76 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Filter paths
-        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
-        id: filter
         with:
-          filters: |
-            dart:
-              - 'third_party/audio_service/**'
-              - 'third_party/mornye_discord/**'
-              - 'third_party/mornye_symbols/**'
-              - 'lib/**'
-              - 'test/**'
-              - 'integration_test/**'
-              - 'android/app/src/test/resources/**'
-              - 'assets/**'
-              - 'pubspec.yaml'
-              - 'pubspec.lock'
-              - 'analysis_options.yaml'
-              - '.fvmrc'
-              - 'scripts/prepare_flutter_sdk.dart'
-              - 'scripts/gen_l10n.dart'
-              - 'patches/flutter/**'
-              - '.github/workflows/ci.yml'
-            rust:
-              - 'rust_backend/**'
-              - 'test/fixtures/**'
-              - 'android/app/src/test/resources/lyrics_usability_cases.tsv'
-              - 'scripts/*rust*.sh'
-              - 'android/gradlew'
-              - 'android/gradle/wrapper/**'
-              - '.github/workflows/ci.yml'
-            ios:
-              - 'third_party/audio_service/**'
-              - 'third_party/mornye_discord/**'
-              - 'third_party/mornye_symbols/**'
-              - 'scripts/setup_discord_sdk.sh'
-              - 'scripts/prepare_discord_sdk.py'
-              - 'scripts/test_prepare_discord_sdk.py'
-              - '.github/actions/discord-sdk/**'
-              - 'third_party/discord/*.zip.gpg'
-              - 'ios/**'
-              - 'scripts/build_ios.sh'
-              - 'scripts/flutter_git_commit.sh'
-              - 'scripts/test_flutter_git_commit.py'
-              - 'scripts/prepare_flutter_sdk.dart'
-              - 'scripts/gen_l10n.dart'
-              - 'patches/flutter/**'
-              - 'scripts/check_backend_ios.py'
-              - 'scripts/test_check_backend_ios.py'
-              - 'lib/**'
-              - 'assets/**'
-              - 'pubspec.yaml'
-              - 'pubspec.lock'
-              - '.fvmrc'
-              - '.github/workflows/ci.yml'
-            android:
-              - 'third_party/audio_service/**'
-              - 'third_party/mornye_discord/**'
-              - 'third_party/mornye_symbols/**'
-              - 'scripts/setup_discord_sdk.sh'
-              - 'scripts/prepare_discord_sdk.py'
-              - 'scripts/test_prepare_discord_sdk.py'
-              - '.github/actions/discord-sdk/**'
-              - 'third_party/discord/*.zip.gpg'
-              - 'android/**'
-              - 'rust_backend/**'
-              - 'scripts/build_android.sh'
-              - 'scripts/flutter_git_commit.sh'
-              - 'scripts/test_flutter_git_commit.py'
-              - 'scripts/prepare_flutter_sdk.dart'
-              - 'scripts/gen_l10n.dart'
-              - 'patches/flutter/**'
-              - 'scripts/build_rust_backend.sh'
-              - 'scripts/check_backend_apk.py'
-              - 'scripts/test_check_backend_apk.py'
-              - 'lib/**'
-              - 'assets/**'
-              - 'pubspec.yaml'
-              - 'pubspec.lock'
-              - '.fvmrc'
-              - '.github/workflows/ci.yml'
+          fetch-depth: 1
+
+      # dorny/paths-filter cannot classify this repository's SHA-256 commit
+      # ids (its ref detection only knows 40-hex SHA-1s), so the change
+      # detection runs on plain git, which handles both object formats:
+      # fetch the event's base commit shallowly and diff the two trees.
+      - name: Filter paths
+        id: filter
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          base="$BASE"
+          # A missing or all-zero base (new branch, force push) or one that
+          # cannot be fetched: assume everything changed.
+          if [ -z "$base" ] || [ "$base" = "$(printf '%0*d' "${#base}" 0)" ]; then
+            base=""
+          fi
+          if [ -n "$base" ] && ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$base" 2>/dev/null || base=""
+          fi
+          if [ -n "$base" ] && git cat-file -e "$base^{commit}" 2>/dev/null; then
+            files="$(git diff --name-only "$base" "$AFTER")"
+          else
+            files="*"
+          fi
+
+          # grep's exit code is the answer; an `if` context is exempt from
+          # set -e, so no `|| true` guard here (it would flip every filter
+          # to true).
+          has() { printf '%s\n' "$files" | grep -Eq "$1"; }
+
+          dart=false
+          android=false
+          ios=false
+          rust=false
+          if [ "$files" = "*" ]; then
+            dart=true
+            android=true
+            ios=true
+            rust=true
+          else
+            # Paths that every Flutter-consuming matrix leg cares about.
+            common='^third_party/(audio_service|mornye_discord|mornye_symbols)/|^lib/|^assets/|^pubspec\.(yaml|lock)|^\.fvmrc|^scripts/(prepare_flutter_sdk\.dart|gen_l10n\.dart|flutter_git_commit\.sh|test_flutter_git_commit\.py)|^patches/flutter/|^\.github/workflows/ci\.yml'
+            # Dart only.
+            dart_extra='^test/|^integration_test/|^analysis_options\.yaml$|^android/app/src/test/resources/'
+            # Rust checks only.
+            rust_only='^rust_backend/|^test/fixtures/|^android/app/src/test/resources/lyrics_usability_cases\.tsv|^scripts/[^/]*rust[^/]*\.sh$|^android/gradlew$|^android/gradle/wrapper/'
+            # iOS only.
+            ios_only='^ios/|^scripts/(build_ios\.sh|check_backend_ios\.py|test_check_backend_ios\.py)'
+            # Android only.
+            android_only='^android/|^scripts/(build_android\.sh|build_rust_backend\.sh|check_backend_apk\.py|test_check_backend_apk\.py)'
+            # The Discord SDK preparation both mobile legs share.
+            discord='^scripts/(setup_discord_sdk\.sh|prepare_discord_sdk\.py|test_prepare_discord_sdk\.py)|^\.github/actions/discord-sdk/|^third_party/discord/[^/]*\.zip\.gpg$'
+            if has "$common"; then dart=true; ios=true; android=true; fi
+            if has "$dart_extra"; then dart=true; fi
+            if has "$rust_only"; then rust=true; fi
+            if has "$ios_only"; then ios=true; fi
+            if has "$android_only"; then android=true; rust=true; fi
+            if has "$discord"; then ios=true; android=true; fi
+          fi
+
+          {
+            echo "dart=$dart"
+            echo "android=$android"
+            echo "ios=$ios"
+            echo "rust=$rust"
+          } >> "$GITHUB_OUTPUT"
 
   release-notes:
     name: Release notes
