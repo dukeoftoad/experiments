@@ -18,7 +18,9 @@ void main() {
   final storage = NetworkStorageService.instance;
   setUpAll(() async {
     for (final protocol in NetworkProtocol.values) {
-      final id = 'delete-${protocol.name}';
+      // Connection ids are lowercase by contract (network:// hosts); the
+      // googleDrive enum name is the one camel-cased protocol.
+      final id = 'delete-${protocol.name.toLowerCase()}';
       await storage.save(
         NetworkConnection(
           id: id,
@@ -34,7 +36,7 @@ void main() {
   });
   tearDownAll(() async {
     for (final protocol in NetworkProtocol.values) {
-      await storage.remove('delete-${protocol.name}');
+      await storage.remove('delete-${protocol.name.toLowerCase()}');
     }
     await storage.dispose();
   });
@@ -44,8 +46,8 @@ void main() {
         tester,
       ) async {
         final item = LocalLibraryItem(
-          id: 'network://delete-${protocol.name}/track.flac',
-          filePath: 'network://delete-${protocol.name}/track.flac',
+          id: 'network://delete-${protocol.name.toLowerCase()}/track.flac',
+          filePath: 'network://delete-${protocol.name.toLowerCase()}/track.flac',
           trackName: 'Network track',
           artistName: 'Artist',
           albumName: 'Album',
@@ -69,7 +71,11 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 500));
         if (protocol == NetworkProtocol.http ||
-            protocol == NetworkProtocol.subsonic) {
+            protocol == NetworkProtocol.subsonic ||
+            protocol == NetworkProtocol.googleDrive) {
+          // Read-only sources: no NAS file actions in the menu. Google Drive
+          // is read-only for account files (uploads write the app's own
+          // folder), so its menu matches HTTP and Subsonic.
           expect(find.text('Delete'), findsNothing);
           expect(find.text('Edit Metadata'), findsNothing);
           expect(find.text('Save Cover Art'), findsNothing);

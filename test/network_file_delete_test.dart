@@ -113,9 +113,11 @@ void main() {
       );
       addTearDown(storage.dispose);
       for (final protocol in NetworkProtocol.values) {
+        // Connection ids are lowercase by contract (network:// hosts); the
+        // googleDrive enum name is the one camel-cased protocol.
         await storage.save(
           NetworkConnection(
-            id: protocol.name,
+            id: protocol.name.toLowerCase(),
             name: protocol.name,
             protocol: protocol,
             address: protocol == NetworkProtocol.smb
