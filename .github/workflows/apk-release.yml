@@ -1,10 +1,12 @@
 name: APK Release
 
-# Builds the Android release APKs (Lite: no Discord SDK) and publishes them
-# as a GitHub Release. Independent of the full release.yml pipeline, which
-# requires iOS signing and the encrypted Discord SDK passphrase secrets.
-# The signing material is provided via the standard signing secrets
-# (KEYSTORE_BASE64 / KEY_ALIAS / KEYSTORE_PASSWORD / KEY_PASSWORD).
+# Builds the Android release APK for arm64-v8a only (modern devices — the
+# split APK every phone since roughly 2016 runs) — Lite: no Discord SDK —
+# and publishes it as a GitHub Release. Independent of the full release.yml
+# pipeline, which requires iOS signing and the encrypted Discord SDK
+# passphrase secrets. The signing material is provided via the standard
+# signing secrets (KEYSTORE_BASE64 / KEY_ALIAS / KEYSTORE_PASSWORD /
+# KEY_PASSWORD).
 
 on:
   workflow_dispatch:
@@ -138,12 +140,14 @@ jobs:
           dart scripts/gen_l10n.dart
 
       # --lite excludes the Discord Social SDK, which ships only as an
-      # encrypted third-party archive in upstream. Everything else --
-      # Flutter UI, Rust audio backend for arm64 + arm32, Google Drive
-      # integration -- is identical to the production build.
-      - name: Build release APKs (Lite)
+      # encrypted third-party archive in upstream. MORNYE_RUST_ANDROID_ABIS
+      # pins the build to arm64-v8a alone: one APK, one architecture, for
+      # modern devices. Flutter UI, Rust audio backend, Google Drive
+      # integration — everything else is identical to the production build.
+      - name: Build release APK (arm64)
         env:
           MORNYE_DISCORD_SDK: "0"
+          MORNYE_RUST_ANDROID_ABIS: arm64-v8a
           LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
           LASTFM_API_SECRET: ${{ secrets.LASTFM_API_SECRET }}
         run: |
@@ -152,7 +156,7 @@ jobs:
             --dart-define="LASTFM_API_SECRET=$LASTFM_API_SECRET"
           ls -la build/app/outputs/flutter-apk/
 
-      - name: Sign and verify release APKs (V1/V2/V3/V4)
+      - name: Sign and verify release APK (V1_V2_V3_V4)
         env:
           VERSION: ${{ needs.get-version.outputs.version }}
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -173,7 +177,7 @@ jobs:
           apksigner="$ANDROID_HOME/build-tools/37.0.0/apksigner"
           apk_dir=build/app/outputs/flutter-apk
 
-          for target in arm64-v8a:arm64 armeabi-v7a:arm32; do
+          for target in arm64-v8a:arm64; do
             abi="${target%%:*}"
             label="${target##*:}"
             apk="$apk_dir/Mornye-${VERSION}-${label}.apk"
@@ -211,7 +215,7 @@ jobs:
             printf '%s\n' "$report" | grep -E '^Verifies$|^Verified using v[1234] scheme|certificate SHA-256 digest:'
           done
 
-      - name: Audit signed Rust APKs before upload
+      - name: Audit signed Rust APK before upload
         env:
           VERSION: ${{ needs.get-version.outputs.version }}
         run: |
@@ -219,18 +223,13 @@ jobs:
           apk_dir=build/app/outputs/flutter-apk
           python3 scripts/check_backend_apk.py "$apk_dir/Mornye-${VERSION}-arm64.apk" \
             --backend rust --abis arm64-v8a
-          python3 scripts/check_backend_apk.py "$apk_dir/Mornye-${VERSION}-arm32.apk" \
-            --backend rust --abis armeabi-v7a
-          for abi in arm64 arm32; do
-            "$ANDROID_HOME/build-tools/37.0.0/zipalign" -c -P 16 4 \
-              "$apk_dir/Mornye-${VERSION}-${abi}.apk"
-          done
+          "$ANDROID_HOME/build-tools/37.0.0/zipalign" -c -P 16 4 \
+            "$apk_dir/Mornye-${VERSION}-arm64.apk"
           (cd "$apk_dir" && sha256sum Mornye-*.apk > SHA256SUMS.txt)
 
       - name: Record Android symbol provenance
         run: |
           test -s build/symbols/android/app.android-arm64.symbols
-          test -s build/symbols/android/app.android-arm.symbols
           test -s build/app/outputs/mapping/release/mapping.txt
           git rev-parse HEAD > build/symbols/android/commit.txt
           sha256sum build/app/outputs/flutter-apk/Mornye-*.apk > build/symbols/android/apk-sha256.txt
@@ -252,7 +251,6 @@ jobs:
           if-no-files-found: error
           path: |
             build/app/outputs/flutter-apk/Mornye-*.apk
-            build/app/outputs/flutter-apk/Mornye-*.apk.idsig
             build/app/outputs/flutter-apk/SHA256SUMS.txt
 
   create-release:
@@ -295,10 +293,9 @@ jobs:
 
           ### Downloads
 
-          - **arm64**: \`Mornye-${VERSION}-arm64.apk\` (recommended for modern devices)
-          - **arm32**: \`Mornye-${VERSION}-arm32.apk\` (older devices)
-          - \`*.apk.idsig\`: V4 signatures for \`adb install --incremental\` only; normal installs do not need them
-          - \`SHA256SUMS.txt\`: SHA-256 of every file above
+          - **arm64**: \`Mornye-${VERSION}-arm64.apk\` — the one build, for
+            modern devices (arm64-v8a; every phone since roughly 2016)
+          - \`SHA256SUMS.txt\`: SHA-256 of the APK
 
           ### Installation
           **Android**: Enable "Install from unknown sources" and install the APK
