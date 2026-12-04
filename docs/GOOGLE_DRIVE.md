@@ -75,6 +75,22 @@ origin keeps it.
 5. Copy the **Client ID** into Mornye's Settings → Cloud Storage page —
    or build with `--dart-define=DRIVE_CLIENT_ID=<id>`.
 
+The **client type in step 4 is the one that matters**. The Settings →
+Cloud Storage page carries the same guide, and Mornye validates the
+request with Google before opening the browser, so a mismatched client
+type fails immediately with the reason instead of Google's error page.
+
+## Troubleshooting
+
+| Symptom | Cause and fix |
+| --- | --- |
+| Browser shows **"Access blocked: mornye's request is invalid — Error 400: invalid_request"** | The OAuth client is not a **Desktop app** client. An Android, iOS or Web application client cannot use Mornye's `127.0.0.1` loopback redirect, and Google rejects the request outright. Create a new OAuth client of type **Desktop app** (step 4 above) and paste that Client ID. |
+| "Google could not find this OAuth client ID" | A typo, or the client belongs to another project. Copy the ID again from Credentials — it ends in `apps.googleusercontent.com`. |
+| "The OAuth client does not allow Mornye's 127.0.0.1 redirect" | A Web application client without the loopback redirect registered. Prefer a Desktop app client, or register `http://127.0.0.1` under the client's authorized redirect URIs. |
+| Consent shows an **access_denied** / "app not verified" wall | Your Google account is not an OAuth consent-screen test user (step 3), or the app is unpublished and you are outside the organization. Add yourself as a test user and retry. |
+| "The Google Cloud project does not serve the Drive scope" | The project has not enabled the **Google Drive API** (step 2), or the account is not a test user. |
+| Sign-in never returns; "did not finish in time" | The browser could not reach the loopback redirect — stay on the same device, finish the consent within five minutes, and make sure the app is not killed in the background while the browser is open. |
+
 ## Validation
 
 This integration was written without a local Flutter toolchain, so before

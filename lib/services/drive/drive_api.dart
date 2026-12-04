@@ -102,6 +102,16 @@ class DriveFileMeta {
   final String? mimeType;
 }
 
+/// The Google OAuth error codes worth naming, most frequent first. The
+/// codes live in Google's `authError` blob and error pages verbatim.
+const List<String> _authErrorCodes = [
+  'invalid_client',
+  'redirect_uri_mismatch',
+  'invalid_request',
+  'invalid_scope',
+  'disabled_client',
+];
+
 /// Google Drive REST and OAuth for Mornye's Cloud Storage.
 ///
 /// Pure transport: no Mornye service, storage or UI depends back on this
@@ -175,6 +185,9 @@ class DriveApi {
         'code_challenge': challenge,
         'code_challenge_method': 'S256',
       });
+      if (await _preflightRejected(authorization) case final reason?) {
+        throw DriveApiException(reason);
+      }
       if (!await openBrowser(authorization)) {
         throw const DriveApiException(
           'Could not open the Google sign-in page',
@@ -397,6 +410,130 @@ class DriveApi {
 
   // ---------------------------------------------------------------- helpers
 
+  /// Pre-flights [authorization] in-app, without a browser, so a
+  /// misconfigured Google Cloud OAuth client fails fast with the precise
+  /// reason instead of Google's "Access blocked — Error 400" page and a
+  /// five-minute silent wait for a redirect that never comes.
+  ///
+  /// Google answers the authorization endpoint with a redirect to the
+  /// sign-in pages when the request is acceptable, and with a redirect to
+  /// `/signin/oauth/error?authError=<blob>` — or a plain 400 page — when it
+  /// is not. Returns the reason to fail with, or null to go ahead with the
+  /// browser. Best-effort: a network hiccup or an unrecognized answer never
+  /// blocks the sign-in.
+  Future<String?> _preflightRejected(Uri authorization) async {
+    final client = HttpClient()..connectionTimeout = _shortTimeout;
+    try {
+      final request = await client.getUrl(authorization);
+      request.followRedirects = false;
+      final response = await request.close().timeout(_shortTimeout);
+      final status = response.statusCode;
+      if (status >= 300 && status < 400) {
+        final location = response.headers.value(
+          HttpHeaders.locationHeader,
+        );
+        if (location == null || location.isEmpty) return null;
+        final target = Uri.tryParse(location);
+        // The oauth/error page is how Google routes a rejected request;
+        // every other redirect heads into the sign-in flow, which is the
+        // answer a working client gets.
+        if (target != null && target.path.contains('oauth/error')) {
+          final error = _decodeAuthError(target);
+          return _authErrorText(error?.$1, error?.$2);
+        }
+        return null;
+      }
+      if (status == 400 || status == 401 || status == 403) {
+        final body = await response
+            .transform(utf8.decoder)
+            .join()
+            .timeout(_shortTimeout);
+        return _authErrorText(_codeIn(body), null);
+      }
+      // Rate limits, server errors, surprises: the browser may still work.
+      return null;
+    } catch (_) {
+      return null;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// Splits Google's `authError` query blob — base64url of a tiny protobuf
+  /// whose two fields are the error code and the human message — into its
+  /// parts, e.g. `invalid_client` and "The OAuth client was not found.".
+  static (String, String?)? _decodeAuthError(Uri errorPage) {
+    final raw = errorPage.queryParameters['authError'];
+    if (raw == null || raw.isEmpty) return null;
+    var padded = raw;
+    final remainder = padded.length % 4;
+    if (remainder != 0) {
+      padded = padded.padRight(padded.length + 4 - remainder, '=');
+    }
+    try {
+      final text = utf8.decode(
+        base64Url.decode(padded),
+        allowMalformed: true,
+      );
+      final code = _codeIn(text);
+      if (code == null) return null;
+      // The protobuf wedges a length-prefixed field header between the code
+      // and the message, and tails with framing bytes; the message is the
+      // printable text in between, with malformed framing dropped.
+      final after = text
+          .substring(text.indexOf(code) + code.length)
+          .replaceAll(RegExp('[\x00-\x1f]'), ' ')
+          .replaceAll('\uFFFD', '')
+          .trim();
+      final detail = after.length >= 12 ? after : null;
+      return (code, detail);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// The first known Google error code appearing in [text], or null.
+  static String? _codeIn(String text) {
+    for (final code in _authErrorCodes) {
+      if (text.contains(code)) return code;
+    }
+    return null;
+  }
+
+  /// An actionable message for Google rejecting the sign-in request. The
+  /// request itself follows RFC 8252 to the letter, so the cause is always
+  /// the OAuth client's setup in Google Cloud Console, never the app.
+  static String _authErrorText(String? code, String? detail) {
+    const create =
+        'Create an OAuth client ID of type "Desktop app" in Google Cloud '
+        'Console → APIs & Services → Credentials and paste that Client ID '
+        'here (see the Client ID setup guide).';
+    switch (code) {
+      case 'invalid_client':
+        return 'Google could not find this OAuth client ID — copy it again '
+            'from Google Cloud Console, or $create';
+      case 'redirect_uri_mismatch':
+        return 'The OAuth client does not allow Mornye\'s 127.0.0.1 '
+            'redirect. $create';
+      case 'invalid_scope':
+        return 'The Google Cloud project does not serve the Drive scope to '
+            'this client. Enable the Google Drive API (APIs & Services → '
+            'Library) and add your account as an OAuth consent-screen test '
+            'user, then try again';
+      case 'disabled_client':
+        return 'Google disabled this OAuth client. $create';
+      case 'invalid_request':
+        return 'Google rejected the sign-in request (Error 400 '
+            'invalid_request${detail == null ? '' : ': "$detail"'}). The '
+            'usual cause is the OAuth client type: Android, iOS and Web '
+            'application clients cannot use Mornye\'s loopback redirect. '
+            '$create';
+      default:
+        return 'Google rejected the sign-in request'
+            '${detail == null ? '' : ' ("$detail")'}. $create';
+    }
+  }
+
   Future<DriveTokens> _exchangeCode({
     required String code,
     required String verifier,
@@ -457,7 +594,9 @@ class DriveApi {
       return await completer.future.timeout(
         _consentTimeout,
         onTimeout: () => throw const DriveApiException(
-          'The Google sign-in did not finish in time',
+          'The Google sign-in did not finish in time. If the browser showed '
+          '"Access blocked" or "Error 400", the OAuth client setup does not '
+          'match — see the Client ID setup guide',
           retryable: true,
         ),
       );

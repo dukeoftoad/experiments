@@ -10,6 +10,7 @@ import 'package:mornye/services/drive/drive_service.dart';
 import 'package:mornye/services/history_database.dart';
 import 'package:mornye/theme/mornye_theme.dart';
 import 'package:mornye/utils/string_utils.dart';
+import 'package:mornye/widgets/app_alert_dialog.dart';
 import 'package:mornye/widgets/app_loading_indicator.dart';
 import 'package:mornye/widgets/app_sliver_header.dart';
 import 'package:mornye/widgets/app_snack_bar.dart';
@@ -63,7 +64,7 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
     final value = await showLinkTextInputDialog(
       context,
       title: 'Google OAuth Client ID',
-      label: 'Client ID',
+      label: 'Client ID (Desktop app type)',
       confirmLabel: 'Save',
       initialValue: drive.effectiveClientId,
       hint: '123456789-abcdefg.apps.googleusercontent.com',
@@ -75,11 +76,52 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
       showAppSnackBar(
         context,
         content: const Text(
-          'Client ID saved. Create one in Google Cloud Console: see '
-          'docs/GOOGLE_DRIVE.md.',
+          'Client ID saved. Create one in Google Cloud Console as a '
+          '"Desktop app" — see the setup guide below.',
         ),
       );
     }
+  }
+
+  /// The one-time Google Cloud Console steps, on the device that needs
+  /// them. The client TYPE is the part that trips people up: only a
+  /// "Desktop app" client allows the loopback redirect Mornye signs in
+  /// through, on every platform; Android, iOS and Web application clients
+  /// are rejected by Google with "Error 400: invalid_request".
+  Future<void> _showSetupGuide() async {
+    await showAppDialog<void>(
+      context: context,
+      builder: (context) => AppAlertDialog(
+        title: const Text('Client ID setup guide'),
+        content: const SingleChildScrollView(
+          child: Text(
+            'One time, in Google Cloud Console (console.cloud.google.com):\n\n'
+            '1. Create a project — any name works.\n'
+            '2. APIs & Services → Library → enable Google Drive API.\n'
+            '3. APIs & Services → OAuth consent screen → External, and add '
+            'your Google account as a test user (Google shows an '
+            '"unverified app" warning you can expand and continue past).\n'
+            '4. APIs & Services → Credentials → Create credentials → OAuth '
+            'client ID → type "Desktop app".\n\n'
+            'The type matters: Android, iOS and Web application clients '
+            'cannot use Mornye\'s sign-in and Google answers "Access '
+            'blocked — Error 400: invalid_request". A Desktop app client '
+            'works on Android, iOS, macOS, Windows and Linux alike — no '
+            'SHA-1 fingerprint, no redirect registration.\n\n'
+            '5. Copy the Client ID (ends in apps.googleusercontent.com) '
+            'into the entry above, then Connect Google Drive.\n\n'
+            'Full guide: docs/GOOGLE_DRIVE.md.',
+          ),
+        ),
+        actions: [
+          AppDialogAction(
+            filled: true,
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Got it'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -173,8 +215,15 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
               ? drive.effectiveClientId
               : drive.clientIdConfigured
               ? 'Built-in client ID in use'
-              : 'Not set — docs/GOOGLE_DRIVE.md',
+              : 'Not set — open the setup guide below',
           onTap: () => unawaited(_editClientId()),
+        ),
+        SettingsItem(
+          icon: Icons.menu_book_outlined,
+          title: 'Client ID setup guide',
+          subtitle: 'Create the OAuth client as a "Desktop app" type',
+          showDivider: connected,
+          onTap: () => unawaited(_showSetupGuide()),
         ),
         SettingsSwitchItem(
           icon: Icons.cloud_upload_outlined,
