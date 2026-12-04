@@ -66,11 +66,17 @@ clients; PKCE is the proof, not a secret). It comes from a Settings field
 - The draft's `ensureFolder()` searched `spaces: 'appDataFolder'` but
   created the folder without parents (root), so the second run would never
   find it. Decision: a visible **"Mornye" folder at the Drive root**, found
-  by name (the `drive.file` scope lists app-created files, so the app
-  finds its own folder), created once, its id cached on the
-  `network://drive` connection. Visible beats appDataFolder here: users
-  can see, share and manage their music, and the Settings page shows
-  storage use.
+  by the `createdBy = mornye` app marker first, then by name as the
+  pre-marker fallback, created once, its id cached on the `network://drive`
+  connection. Visible beats appDataFolder here: users can see, share and
+  manage their music, and the Settings page shows storage use.
+- The scope fix the v1.0.0-v1.0.3 builds shipped without: `drive.file`
+  alone sees only app-created files, so the connection root listed
+  nothing of the account ("connected but everything is empty"). Now
+  sign-in requests `drive.readonly` + `drive.file`; the granted scope is
+  persisted with the session, restored sessions learn it through one
+  refresh, and a narrow grant fails listings with a reconnect message
+  instead of a silent empty Drive.
 - The draft's `clientViaToken(account.authHeaders)` does not exist in
   `googleapis_auth`. Replaced with explicit refresh-token handling: access
   tokens are cached in memory with their expiry, refreshed one minute

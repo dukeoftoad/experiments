@@ -82,6 +82,24 @@ class _NetworkStorageScreenState extends ConsumerState<NetworkStorageScreen> {
     super.dispose();
   }
 
+  /// The readable breadcrumb of a Drive path: each `id~name` segment
+  /// reduced to its name, so the browser shows "/Music/Jazz", never the
+  /// file ids the playback path model carries.
+  String _driveBreadcrumb(String path) => [
+    for (final segment in path.split('/').where((s) => s.isNotEmpty))
+      driveEntryName(segment),
+  ].join('/');
+
+  /// The path line under the title. Drive paths are id-tagged, so the
+  /// readable names replace the raw segments there too.
+  String _pathLine(NetworkConnection connection, String path) {
+    if (connection.protocol == NetworkProtocol.subsonic) return '';
+    final shown = connection.protocol == NetworkProtocol.googleDrive
+        ? _driveBreadcrumb(path)
+        : path;
+    return '\n/$shown';
+  }
+
   String _entryName(NetworkEntry entry) => switch (entry.path) {
     'subsonic/artists/' when _subsonic => context.l10n.searchArtists,
     'subsonic/albums/' when _subsonic => context.l10n.searchAlbums,
@@ -153,10 +171,12 @@ class _NetworkStorageScreenState extends ConsumerState<NetworkStorageScreen> {
         );
         return;
       }
-      final folder = widget.path
-          .split('/')
-          .where((s) => s.isNotEmpty)
-          .lastOrNull;
+      final driveFolder = connection.protocol == NetworkProtocol.googleDrive
+          ? driveEntryName(widget.path)
+          : null;
+      final folder = driveFolder != null && driveFolder.trim().isNotEmpty
+          ? driveFolder
+          : widget.path.split('/').where((s) => s.isNotEmpty).lastOrNull;
       final source = await library.addSource(
         path: NetworkStorageService.source(connection.id, widget.path),
         displayName: folder == null
@@ -379,7 +399,11 @@ class _NetworkStorageScreenState extends ConsumerState<NetworkStorageScreen> {
         : widget.path.isEmpty
         ? connection.name
         : widget.displayName ??
-              widget.path.split('/').where((p) => p.isNotEmpty).last;
+              (connection.protocol == NetworkProtocol.googleDrive
+                  ? driveEntryName(widget.path)
+                  : widget.path.split('/').where((p) => p.isNotEmpty).last);
+    // The path line under the title: Drive paths are id-tagged, so the
+    // readable name replaces the raw segment in the breadcrumb too.
     // Paired computers are served over Subsonic but are Mornye Link, which
     // manages them, so they show as that and are not edited here.
     final links = ref.watch(linkSourceNamesProvider);
@@ -626,7 +650,7 @@ class _NetworkStorageScreenState extends ConsumerState<NetworkStorageScreen> {
                         padding: const EdgeInsets.fromLTRB(24, 4, 24, 20),
                         child: Text(
                           '${_kindLabel(connection, links)} · ${connection.root.host}'
-                          '${_subsonic ? '' : '\n/${widget.path}'}',
+                          '${_pathLine(connection, widget.path)}',
                           style: Theme.of(context).textTheme.bodyMedium
                               ?.copyWith(
                                 color: Theme.of(
@@ -1280,30 +1304,40 @@ String _kindLabel(NetworkConnection connection, Map<String, String> links) =>
     : _protocolLabel(connection.protocol);
 
 /// Why [error] happened. Only SMB has a domain, so only its sign-in error
-/// mentions one.
+/// mentions one. Google Drive's sign-in state is its own page's, so its
+/// message says where to fix it (English until the Drive l10n follow-up).
 String _networkErrorMessage(
   BuildContext context,
   NetworkStorageError error, {
   NetworkProtocol? protocol,
-}) => switch (error) {
-  NetworkStorageError.unreachable => context.l10n.networkErrorUnreachable,
-  NetworkStorageError.timeout => context.l10n.networkErrorTimeout,
-  NetworkStorageError.authentication =>
-    protocol == null || protocol == NetworkProtocol.smb
-        ? context.l10n.networkErrorAuthentication
-        : context.l10n.networkErrorAuthenticationNoDomain,
-  NetworkStorageError.permission => context.l10n.networkErrorPermission,
-  NetworkStorageError.localNetworkPermission =>
-    context.l10n.networkErrorLocalPermission,
-  NetworkStorageError.missingShare => context.l10n.networkErrorShare,
-  NetworkStorageError.incompatible => context.l10n.networkErrorProtocol,
-  NetworkStorageError.invalidAddress => context.l10n.networkErrorAddress,
-  NetworkStorageError.certificate => context.l10n.networkErrorCertificate,
-  NetworkStorageError.serverApi => context.l10n.subsonicErrorApi,
-  NetworkStorageError.listing => context.l10n.networkErrorListing,
-  NetworkStorageError.storage => context.l10n.networkErrorStorage,
-  NetworkStorageError.unknown => context.l10n.networkConnectionError,
-};
+}) {
+  if (protocol == NetworkProtocol.googleDrive &&
+      error == NetworkStorageError.authentication) {
+    return 'Google Drive is signed out, or its permission predates this '
+        'version — open Settings → Cloud Storage, Disconnect and Connect '
+        'again, allowing "See and download all the files in your Google '
+        'Drive"';
+  }
+  return switch (error) {
+    NetworkStorageError.unreachable => context.l10n.networkErrorUnreachable,
+    NetworkStorageError.timeout => context.l10n.networkErrorTimeout,
+    NetworkStorageError.authentication =>
+      protocol == null || protocol == NetworkProtocol.smb
+          ? context.l10n.networkErrorAuthentication
+          : context.l10n.networkErrorAuthenticationNoDomain,
+    NetworkStorageError.permission => context.l10n.networkErrorPermission,
+    NetworkStorageError.localNetworkPermission =>
+      context.l10n.networkErrorLocalPermission,
+    NetworkStorageError.missingShare => context.l10n.networkErrorShare,
+    NetworkStorageError.incompatible => context.l10n.networkErrorProtocol,
+    NetworkStorageError.invalidAddress => context.l10n.networkErrorAddress,
+    NetworkStorageError.certificate => context.l10n.networkErrorCertificate,
+    NetworkStorageError.serverApi => context.l10n.subsonicErrorApi,
+    NetworkStorageError.listing => context.l10n.networkErrorListing,
+    NetworkStorageError.storage => context.l10n.networkErrorStorage,
+    NetworkStorageError.unknown => context.l10n.networkConnectionError,
+  };
+}
 
 class _NetworkIconAction extends StatelessWidget {
   const _NetworkIconAction({

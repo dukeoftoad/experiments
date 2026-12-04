@@ -194,14 +194,15 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
                       child: Text(
-                        'Mornye sees only the files it uploaded — the '
-                        'drive.file permission. Finished downloads upload '
-                        'while Auto-push is on, retried across restarts. A '
-                        'track whose device copy is gone plays straight '
-                        'from Drive through the same private stream the '
-                        'NAS sources use; the Library filter Cloud lists '
-                        'every track the account holds. Signing out keeps '
-                        'the files and the cloud library.',
+                        'Browsing, Library scans and streaming read every '
+                        'file of your Drive (a read-only permission); '
+                        'uploads write only into the Mornye folder. Finished '
+                        'downloads upload while Auto-push is on, retried '
+                        'across restarts. A track whose device copy is gone '
+                        'plays straight from Drive through the same private '
+                        'stream the NAS sources use; the Library filter '
+                        'Cloud lists every track the account holds. Signing '
+                        'out keeps the files and the cloud library.',
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ),

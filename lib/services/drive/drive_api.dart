@@ -9,9 +9,23 @@ import 'package:mornye/utils/logger.dart';
 
 final _log = AppLogger('DriveApi');
 
-/// The only OAuth scope Mornye requests. `drive.file` grants access to the
-/// files Mornye itself created or opened, never to the rest of the account.
-const String driveFileScope = 'https://www.googleapis.com/auth/drive.file';
+/// The OAuth scopes Mornye requests, space-joined in the authorization URL.
+///
+/// `drive.readonly` reads and streams every file of the account, so the
+/// folder browser, the Library scan and playback see the user's Drive, not
+/// only what Mornye itself uploaded. `drive.file` still covers creating and
+/// uploading into the "Mornye" folder. Read-only for the account, per-file
+/// for the uploads: the least access each side needs.
+const List<String> driveScopes = [
+  'https://www.googleapis.com/auth/drive.readonly',
+  'https://www.googleapis.com/auth/drive.file',
+];
+
+/// Whether the granted [scope] string (Google answers it space-joined in
+/// every token response) covers reading the whole account. Sessions signed
+/// in by builds before the broadened scope only list app-created files.
+bool driveScopeCanBrowse(String? scope) =>
+    scope == null || scope.contains('auth/drive.readonly');
 
 /// A Google Drive or OAuth endpoint failure, with the HTTP status when the
 /// server answered one and Google's machine-readable reason when it sent
@@ -50,11 +64,17 @@ class DriveTokens {
     required this.accessToken,
     this.refreshToken,
     required this.expiresAt,
+    this.scope,
   });
 
   final String accessToken;
   final String? refreshToken;
   final DateTime expiresAt;
+
+  /// The scopes Google granted, verbatim and space-joined; null when the
+  /// token answer did not say. Drives the "reconnect to broaden access"
+  /// hint for sessions granted before `drive.readonly` existed.
+  final String? scope;
 
   bool expiresWithin(Duration margin) =>
       DateTime.now().isAfter(expiresAt.subtract(margin));
@@ -64,6 +84,7 @@ class DriveTokens {
     if (refreshToken != null && refreshToken!.isNotEmpty)
       'refresh_token': refreshToken,
     'expires_at': expiresAt.millisecondsSinceEpoch,
+    if (scope != null && scope!.isNotEmpty) 'scope': scope,
   };
 
   factory DriveTokens.fromJson(Map<String, dynamic> json) => DriveTokens(
@@ -72,6 +93,7 @@ class DriveTokens {
     expiresAt: DateTime.fromMillisecondsSinceEpoch(
       (json['expires_at'] as num).toInt(),
     ),
+    scope: json['scope'] as String?,
   );
 }
 
@@ -211,7 +233,7 @@ class DriveApi {
         'client_id': clientId,
         'redirect_uri': redirectUri,
         'response_type': 'code',
-        'scope': driveFileScope,
+        'scope': driveScopes.join(' '),
         // The refresh token only comes with offline access and an explicit
         // consent prompt, so always ask for both on sign-in.
         'access_type': 'offline',
@@ -292,34 +314,47 @@ class DriveApi {
   }
 
   /// Finds the folder [name] at the Drive root that this client created, or
-  /// null. The `drive.file` scope only lists files the app made itself.
+  /// null. A folder Mornye created carries its `createdBy = mornye` marker,
+  /// which `drive.file` scope sees and which survives the read-all grant; a
+  /// folder matching by name alone (one made by an earlier build without the
+  /// marker) is the fallback, so existing setups keep their upload folder.
   Future<String?> findFolder(String accessToken, String name) async {
-    final response = await _get(
-      accessToken,
-      Uri.https('www.googleapis.com', '/drive/v3/files', {
-        'q':
-            "name = '${_queryEscape(name)}' and "
-            "mimeType = 'application/vnd.google-apps.folder' and trashed = false",
-        'fields': 'files(id, name)',
-        'pageSize': '5',
-      }),
-    );
-    final json = _jsonOf(response, 'Could not search Drive');
-    final files = json['files'] as List? ?? const [];
-    for (final raw in files) {
-      if (raw is Map && raw['name'] == name) {
-        return raw['id'] as String?;
+    for (final marked in [true, false]) {
+      final response = await _get(
+        accessToken,
+        Uri.https('www.googleapis.com', '/drive/v3/files', {
+          'q':
+              "name = '${_queryEscape(name)}' and "
+              "mimeType = 'application/vnd.google-apps.folder' and "
+              "trashed = false"
+              '${marked ? " and appProperties has { key = 'createdBy' and value = 'mornye' }" : ''}',
+          'fields': 'files(id, name)',
+          'pageSize': '5',
+        }),
+      );
+      final json = _jsonOf(response, 'Could not search Drive');
+      final files = json['files'] as List? ?? const [];
+      for (final raw in files) {
+        if (raw is Map && raw['name'] == name) {
+          return raw['id'] as String?;
+        }
       }
     }
     return null;
   }
 
-  /// Creates a folder at the Drive root and returns its id.
+  /// Creates a folder at the Drive root and returns its id. Carries the
+  /// `createdBy` marker `findFolder` looks for, so the folder stays
+  /// identifiable once the broader read scope sees the whole account.
   Future<String> createFolder(String accessToken, String name) async {
     final response = await _postJson(
       accessToken,
       Uri.https('www.googleapis.com', '/drive/v3/files'),
-      {'name': name, 'mimeType': 'application/vnd.google-apps.folder'},
+      {
+        'name': name,
+        'mimeType': 'application/vnd.google-apps.folder',
+        'appProperties': {'createdBy': 'mornye'},
+      },
     );
     final json = _jsonOf(response, 'Could not create the Drive folder');
     final id = json['id'] as String?;
@@ -408,11 +443,28 @@ class DriveApi {
         HttpHeaders.contentTypeHeader,
         'application/octet-stream',
       );
+      // A stalled upload must fail, not hang the push queue until the app
+      // restarts: when no chunk has moved for two minutes the request is
+      // aborted, the error reaches the upload queue's retry journal, and
+      // the next attempt starts a fresh session.
+      var lastChunk = _now();
+      final watchdog = Timer.periodic(const Duration(seconds: 15), (_) {
+        if (_now().difference(lastChunk) > const Duration(minutes: 2)) {
+          request.abort();
+        }
+      });
       try {
-        await request.addStream(_counting(file.openRead(), size, onProgress));
+        await request.addStream(
+          _counting(file.openRead(), size, (sent, total) {
+            lastChunk = _now();
+            onProgress?.call(sent, total);
+          }),
+        );
       } catch (error) {
         request.abort();
         rethrow;
+      } finally {
+        watchdog.cancel();
       }
       final response = await request.close();
       final body = await response.transform(utf8.decoder).join();
@@ -678,6 +730,7 @@ class DriveApi {
       accessToken: accessToken,
       refreshToken: (json['refresh_token'] as String?) ?? fallbackRefreshToken,
       expiresAt: _now().add(Duration(seconds: expiresIn)),
+      scope: json['scope'] as String?,
     );
   }
 

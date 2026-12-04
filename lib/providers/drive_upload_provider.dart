@@ -67,23 +67,23 @@ class DriveUploadQueue extends ChangeNotifier {
   int get uploadedCount => _uploadedCount;
 
   /// Queues [job] when Auto-push after download is on. Network-stored
-  /// downloads are left out: their files sit on a server already.
+  /// downloads are left out: their files sit on a server already. The
+  /// journal row lands before the queue picks the job up, so a fast drain
+  /// can never finish an upload its journal entry has not yet recorded.
   void enqueue(DriveUploadJob job) {
     if (_disposed) return;
     final path = job.localPath;
     if (path.isEmpty || path.startsWith('network://')) return;
     unawaited(
-      DriveService.instance.initialize().then((_) {
+      DriveService.instance.initialize().then((_) async {
         if (_disposed) return;
         if (!DriveService.instance.autoPushToDrive) return;
-        _pending.add(job);
-        unawaited(
-          HistoryDatabase.instance.enqueueCloudUpload(
-            localPath: path,
-            historyId: job.historyId,
-            fileName: job.fileName,
-          ),
+        await HistoryDatabase.instance.enqueueCloudUpload(
+          localPath: path,
+          historyId: job.historyId,
+          fileName: job.fileName,
         );
+        _pending.add(job);
         notifyListeners();
         _drain();
       }),
@@ -133,9 +133,14 @@ class DriveUploadQueue extends ChangeNotifier {
   }
 
   Future<void> _loadJournal() async {
+    // The journal is the authority: rebuild the queue from it instead of
+    // appending, so a retry never double-lines a job that is already
+    // waiting (and would then upload twice, suffixed "(2)").
     final rows = await HistoryDatabase.instance.pendingCloudUploads();
+    _pending.clear();
     for (final row in rows) {
       final localPath = row['local_path'] as String;
+      if (localPath == current?.localPath) continue;
       _pending.add((
         localPath: localPath,
         historyId: row['history_id'] as String?,
@@ -276,7 +281,7 @@ class DriveUploadQueue extends ChangeNotifier {
       );
       final driveSource = NetworkStorageService.source(
         driveConnectionId,
-        '${meta.id}/${meta.name}',
+        driveEntryPath(meta.id, meta.name),
       );
       await history.upsertCloudTrack(
         localPath: source,

@@ -244,11 +244,12 @@ class NetworkMetadataService {
         _releaseSubsonic(lease, broken: broken);
       }
     }
-    var name =
-        (path.isEmpty
-            ? connection.root.pathSegments.lastOrNull
-            : uri.pathSegments.lastOrNull) ??
-        '';
+    var name = connection.protocol == NetworkProtocol.googleDrive
+        ? driveEntryName(path)
+        : (path.isEmpty
+              ? connection.root.pathSegments.lastOrNull
+              : uri.pathSegments.lastOrNull) ??
+              '';
     if (name.toLowerCase().endsWith('.alac')) {
       name = '${name.substring(0, name.length - 5)}.m4a';
     }

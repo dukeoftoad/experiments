@@ -31,9 +31,12 @@ library stay, so signing in again brings everything straight back.
 
 ## How Mornye limits what it can touch
 
-Sign-in requests only the `drive.file` OAuth scope: Mornye sees the files
-it created or opened itself, never the rest of the account. Network paths
-carry opaque ids (`network://drive/<fileId>/<fileName>`), queue items and
+Sign-in requests two OAuth scopes, each the least its side needs:
+`drive.readonly` — reading, scanning and streaming every file of the
+account, so browsing works like a NAS — and `drive.file` — writing only
+the files Mornye itself creates (the **Mornye** upload folder). Network
+paths carry opaque ids (`network://drive/<fileId>~<fileName>`; earlier
+builds wrote `<fileId>/<fileName>` and stay readable), queue items and
 the library never hold tokens, and the access token only ever travels to
 `googleapis.com` inside the app's own HTTP client and loopback proxy.
 The client ID and secret are app identifiers, not account credentials:
@@ -66,9 +69,10 @@ origin keeps it.
 2. **APIs & Services → Library** → enable **Google Drive API**.
 3. **APIs & Services → OAuth consent screen** → External → add yourself
    as a test user. No scopes need pre-registration (Mornye requests
-   `drive.file` at runtime), and unverified-test-mode is fine for
-   personal use — Google shows a "not verified" warning you can expand
-   and continue past. Publish the app if you want the warning gone.
+   `drive.readonly` and `drive.file` at runtime), and unverified-test-mode
+   is fine for personal use — Google shows a "not verified" warning you
+   can expand and continue past. Publish the app if you want the warning
+   gone.
 4. **APIs & Services → Credentials → Create credentials → OAuth client
    ID** → type **Desktop app**. One client covers every platform Mornye
    runs on, because the sign-in redirect goes to `127.0.0.1` on the

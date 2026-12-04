@@ -172,6 +172,8 @@ class NetworkFileDownload {
                     subsonicSongIdFromPath(path) ??
                     (throw const FormatException('Expected a song')),
               })
+            : connection.protocol == NetworkProtocol.googleDrive
+            ? driveMediaTarget(path)
             : networkTarget(connection, path);
         final response = await storage._request(
           client,

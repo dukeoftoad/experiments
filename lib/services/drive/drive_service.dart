@@ -18,7 +18,9 @@ final _log = AppLogger('DriveService');
 /// play through the same loopback proxy as SMB, WebDAV and Subsonic sources.
 const String driveConnectionId = 'drive';
 
-/// The Drive folder Mornye uploads into, at the account's Drive root.
+/// The Drive folder Mornye uploads into, at the account's Drive root; the
+/// folder browser itself starts at the account root so the user's own music
+/// is reachable.
 const String driveFolderName = 'Mornye';
 
 /// Google Drive as Mornye Cloud Storage: sign-in, token refresh, the upload
@@ -27,7 +29,7 @@ const String driveFolderName = 'Mornye';
 ///
 /// The account never leaves this service: the OAuth session sits in the
 /// platform secure store, the loopback proxy carries the Bearer token, and
-/// queue items keep only opaque `network://drive/<fileId>/<fileName>`
+/// queue items keep only opaque `network://drive/<fileId>~<fileName>`
 /// sources. Follows the scrobbling services' lifecycle (Last.fm,
 /// ListenBrainz): a [ChangeNotifier] the settings page watches.
 class DriveService extends ChangeNotifier {
@@ -136,9 +138,29 @@ class DriveService extends ChangeNotifier {
     if (_session != null) {
       _installTokenHook();
       unawaited(_registerConnection());
+      unawaited(_learnScopeQuietly());
       unawaited(refreshQuota());
     }
     notifyListeners();
+  }
+
+  /// Refreshes once to learn the granted scopes of a session restored from
+  /// storage by a build that did not persist them, then applies the browsing
+  /// scope hint. Google answers the granted scope with every token; the
+  /// learned value is persisted by the refresh, so this runs at most once
+  /// per restored session.
+  Future<void> _learnScopeQuietly() async {
+    final session = _session;
+    if (session == null || session.scope != null) {
+      _checkBrowseScope();
+      return;
+    }
+    try {
+      await _refreshSession(session);
+    } catch (_) {
+      // Network trouble now; a later refresh reports the scopes.
+    }
+    _checkBrowseScope();
   }
 
   /// Runs the loopback sign-in. Declining the consent page is not an error:
@@ -178,6 +200,7 @@ class DriveService extends ChangeNotifier {
       // user has just consented.
       await refreshQuota();
       await _verifyFolderQuietly();
+      _checkBrowseScope();
     } on DriveApiException catch (error) {
       _session = null;
       _problem = error.message;
@@ -205,6 +228,7 @@ class DriveService extends ChangeNotifier {
       await _storage.delete(key: _sessionKey);
     } catch (_) {}
     NetworkStorageService.instance.driveAccessToken = null;
+    NetworkStorageService.instance.driveCanBrowse = null;
     try {
       await NetworkStorageService.instance.remove(driveConnectionId);
     } catch (error) {
@@ -310,11 +334,28 @@ class DriveService extends ChangeNotifier {
     }
     if (reason.contains('insufficient') ||
         message.contains('insufficient permissions')) {
-      return 'Signed in, but Google granted no Drive file access — '
-          'Disconnect and Connect again, allowing the "See, edit, create '
-          'and delete only the specific files" permission';
+      return 'Signed in, but the account did not grant Drive file access — '
+          'Disconnect and Connect again, allowing the "See and download '
+          'all the files in your Google Drive" permission';
     }
     return 'Signed in, but Drive declined: ${error.message}';
+  }
+
+  /// The browsing/scan/streaming scope gap hint. A session signed in by an
+  /// earlier build carries only `drive.file`: uploads still work, but the
+  /// folder browser and the Library see nothing of the account — the exact
+  /// "connected but everything is empty" state. Google reports the granted
+  /// scopes with every token; a null scope answer is treated as capable.
+  void _checkBrowseScope() {
+    final session = _session;
+    if (session == null) return;
+    if (!driveScopeCanBrowse(session.scope)) {
+      _problem =
+          'Drive uploads work, but browsing and streaming need the wider '
+          'access this build asks for — Disconnect and Connect again to '
+          'grant "See and download all the files in your Google Drive"';
+      notifyListeners();
+    }
   }
 
   /// A currently valid access token, refreshing first when the stored one
@@ -433,6 +474,13 @@ class DriveService extends ChangeNotifier {
       final refreshed = await _driveApi.refresh(session);
       _session = refreshed;
       await _persistSession();
+      if (driveScopeCanBrowse(refreshed.scope)) {
+        // A widening grant clears the reconnect hint on its own.
+        if (_problem != null && _problem!.contains('Disconnect and Connect')) {
+          _problem = null;
+          notifyListeners();
+        }
+      }
       return refreshed;
     } on DriveApiException catch (error) {
       if (!error.retryable && _session == session) {
@@ -451,8 +499,15 @@ class DriveService extends ChangeNotifier {
 
   void _installTokenHook() {
     // The loopback proxy adds this Bearer token to every Drive media and
-    // listing request; no other layer ever sees it.
-    NetworkStorageService.instance.driveAccessToken = () => accessToken();
+    // listing request; no other layer ever sees it. The force flag serves
+    // the network layer's one 401 retry with a freshly refreshed token, and
+    // the browse-scope flag tells listings when the session predates the
+    // broadened read grant — they then fail with a reconnect message
+    // instead of a silently empty Drive.
+    NetworkStorageService.instance.driveAccessToken =
+        ({bool force = false}) => force ? forceAccessToken() : accessToken();
+    NetworkStorageService.instance.driveCanBrowse =
+        () => driveScopeCanBrowse(_session?.scope);
   }
 
   Future<void> _registerConnection() async {
