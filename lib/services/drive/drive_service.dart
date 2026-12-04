@@ -504,10 +504,10 @@ class DriveService extends ChangeNotifier {
     // the browse-scope flag tells listings when the session predates the
     // broadened read grant — they then fail with a reconnect message
     // instead of a silently empty Drive.
-    NetworkStorageService.instance.driveAccessToken =
-        ({bool force = false}) => force ? forceAccessToken() : accessToken();
-    NetworkStorageService.instance.driveCanBrowse =
-        () => driveScopeCanBrowse(_session?.scope);
+    NetworkStorageService.instance.driveAccessToken = ({bool force = false}) =>
+        force ? forceAccessToken() : accessToken();
+    NetworkStorageService.instance.driveCanBrowse = () =>
+        driveScopeCanBrowse(_session?.scope);
   }
 
   Future<void> _registerConnection() async {
