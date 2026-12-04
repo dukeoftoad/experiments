@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -98,6 +99,24 @@ jobs:
             echo "ios=$ios"
             echo "rust=$rust"
           } >> "$GITHUB_OUTPUT"
+
+  # The iOS and Android matrix legs build the pinned Discord SDK from an
+  # encrypted archive whose passphrase is a repository secret this fork
+  # does not carry (the lite APK release path exists precisely because of
+  # that). The gate exposes only whether the secret is present — never its
+  # value — so those legs skip with a visible reason instead of failing
+  # red on every push.
+  secrets-gate:
+    name: Discord SDK secret gate
+    runs-on: ubuntu-latest
+    outputs:
+      has_discord: ${{ steps.gate.outputs.has_discord }}
+    steps:
+      - name: Detect the Discord SDK secret
+        id: gate
+        env:
+          HAS_DISCORD: ${{ secrets.DISCORD_MOBILE_SDK_PASSPHRASE != '' }}
+        run: echo "has_discord=$HAS_DISCORD" >> "$GITHUB_OUTPUT"
 
   release-notes:
     name: Release notes
@@ -195,8 +214,8 @@ jobs:
   rust-ios:
     name: Rust iOS libraries & release application
     runs-on: xcode-27
-    needs: changes
-    if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.ios == 'true'
+    needs: [changes, secrets-gate]
+    if: (needs.changes.outputs.rust == 'true' || needs.changes.outputs.ios == 'true') && needs.secrets-gate.outputs.has_discord == 'true'
     env:
       MORNYE_DISCORD_SDK: "0"
 
@@ -263,8 +282,8 @@ jobs:
   android:
     name: Android Rust builds & native tests
     runs-on: ubuntu-latest
-    needs: changes
-    if: needs.changes.outputs.android == 'true'
+    needs: [changes, secrets-gate]
+    if: needs.changes.outputs.android == 'true' && needs.secrets-gate.outputs.has_discord == 'true'
     env:
       MORNYE_DISCORD_SDK: "0"
 

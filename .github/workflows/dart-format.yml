@@ -1,0 +1,54 @@
+name: dart format
+
+# One-off maintenance: runs the CI's exact format command in write mode
+# and pushes the result. The CI formatting gate failed from the first
+# commit in this repository because the change-detection job was broken
+# (SHA-256 ids), so the Drive integration landed unformatted; this brings
+# the tree back to `dart format` parity using the same pinned toolchain
+# (.fvmrc) the CI checks with.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  format:
+    name: Format and push
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: "stable"
+          flutter-version-file: .fvmrc
+          cache: true
+
+      - name: Prepare Flutter framework patch
+        run: dart scripts/prepare_flutter_sdk.dart
+
+      - name: Get Flutter dependencies
+        run: |
+          flutter pub get
+          dart scripts/gen_l10n.dart
+
+      - name: Format
+        run: dart format lib test integration_test scripts/prepare_flutter_sdk.dart scripts/gen_l10n.dart
+
+      - name: Commit and push
+        run: |
+          set -euo pipefail
+          git config user.name "z-ci"
+          git config user.email "z@container"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Nothing to format — the tree is already at dart format parity."
+            exit 0
+          fi
+          git commit -m "style: dart format the Drive integration"
+          git push
