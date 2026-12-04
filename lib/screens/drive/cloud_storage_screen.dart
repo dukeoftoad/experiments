@@ -59,6 +59,18 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
     }
   }
 
+  /// Re-reads the account — the retry once the user has fixed what the
+  /// problem said (enabling the Drive API in the Google Cloud project,
+  /// typically) without signing in all over again.
+  Future<void> _refreshAccount() async {
+    await DriveService.instance.refreshQuota();
+    if (!mounted) return;
+    final problem = DriveService.instance.problem;
+    if (problem != null) {
+      showAppSnackBar(context, content: Text(problem));
+    }
+  }
+
   Future<void> _editClientId() async {
     final drive = DriveService.instance;
     final value = await showLinkTextInputDialog(
@@ -121,7 +133,9 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
           child: Text(
             'One time, in Google Cloud Console (console.cloud.google.com):\n\n'
             '1. Create a project — any name works.\n'
-            '2. APIs & Services → Library → enable Google Drive API.\n'
+            '2. APIs & Services → Library → "Google Drive API" → Enable — '
+            'without this, sign-in succeeds but every Drive call is '
+            'denied.\n'
             '3. APIs & Services → OAuth consent screen → External, and add '
             'your Google account as a test user (Google shows an '
             '"unverified app" warning you can expand and continue past).\n'
@@ -235,6 +249,12 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
             showDivider: true,
             trailing: drive.busy
                 ? const AppLoadingIndicator(size: 18, strokeWidth: 2)
+                : null,
+            // A signed-in-but-denied account: tap to re-check once the
+            // reported problem (the Drive API is off in the Google Cloud
+            // project, say) has been fixed on Google's side.
+            onTap: drive.problem != null
+                ? () => unawaited(_refreshAccount())
                 : null,
           ),
         SettingsItem(

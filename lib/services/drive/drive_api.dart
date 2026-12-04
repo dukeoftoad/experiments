@@ -14,12 +14,15 @@ final _log = AppLogger('DriveApi');
 const String driveFileScope = 'https://www.googleapis.com/auth/drive.file';
 
 /// A Google Drive or OAuth endpoint failure, with the HTTP status when the
-/// server answered one.
+/// server answered one and Google's machine-readable reason when it sent
+/// one: `invalid_grant` from the token endpoint; `accessNotConfigured`,
+/// `insufficientPermissions`, `PERMISSION_DENIED` … from Drive.
 class DriveApiException implements Exception {
   const DriveApiException(
     this.message, {
     this.statusCode,
     this.retryable = false,
+    this.reason,
   });
 
   final String message;
@@ -28,6 +31,12 @@ class DriveApiException implements Exception {
   /// Whether another attempt may succeed, such as a rate limit or a server
   /// error. Authorization failures are never retryable without the user.
   final bool retryable;
+
+  /// Google's machine-readable cause, verbatim as Google sent it. The 401
+  /// "dead token" and the 403 "API turned off in the project" both answer
+  /// PERMISSION_DENIED statuses; only the reason — and the message — tell
+  /// them apart, and only one of them means the session is lost.
+  final String? reason;
 
   @override
   String toString() =>
@@ -411,10 +420,10 @@ class DriveApi {
       final body = await response.transform(utf8.decoder).join();
       if (response.statusCode != HttpStatus.ok &&
           response.statusCode != HttpStatus.created) {
-        throw DriveApiException(
-          _errorText(body, 'The Drive upload failed'),
-          statusCode: response.statusCode,
-          retryable: response.statusCode >= 500 || response.statusCode == 429,
+        throw _errorFromBody(
+          body,
+          response.statusCode,
+          'The Drive upload failed',
         );
       }
       final json = _decodeJson(body, 'The Drive upload answer was invalid');
@@ -739,35 +748,59 @@ class DriveApi {
     throw DriveApiException(fallback);
   }
 
-  static DriveApiException _errorOf(http.Response response, String fallback) {
+  static DriveApiException _errorOf(http.Response response, String fallback) =>
+      _errorFromBody(response.body, response.statusCode, fallback);
+
+  static DriveApiException _errorFromBody(
+    String body,
+    int statusCode,
+    String fallback,
+  ) {
+    final parsed = _parseGoogleError(body);
     return DriveApiException(
-      _errorText(response.body, fallback),
-      statusCode: response.statusCode,
-      retryable: response.statusCode >= 500 || response.statusCode == 429,
+      parsed.message ?? fallback,
+      statusCode: statusCode,
+      retryable: statusCode >= 500 || statusCode == 429,
+      reason: parsed.reason,
     );
   }
 
-  static String _errorText(String body, String fallback) {
+  /// Splits a Google error body into the human message and the machine
+  /// reason. Two shapes exist: Drive answers
+  /// `{"error": {"code", "message", "status", "errors": [{"reason"}]}}`
+  /// and the token endpoint answers
+  /// `{"error": "invalid_grant", "error_description": "…"}`.
+  static ({String? message, String? reason}) _parseGoogleError(String body) {
     try {
       final json = jsonDecode(body);
-      if (json is Map) {
-        final error = json['error'];
-        if (error is Map) {
-          final detail = error['message'] as String?;
-          if (detail != null && detail.trim().isNotEmpty) return detail;
-        } else if (error is String && error.trim().isNotEmpty) {
-          // Prefer Google's human explanation over the bare error code: a
-          // bare "invalid_request" hides "client_secret is missing.", which
-          // is the one message the user can act on.
-          final description = json['error_description'];
-          if (description is String && description.trim().isNotEmpty) {
-            return '$error — $description';
-          }
-          return error;
+      if (json is! Map) return (message: null, reason: null);
+      final error = json['error'];
+      if (error is Map) {
+        final message = _stringOf(error['message'] as String?);
+        var reason = _stringOf(error['status'] as String?);
+        final details = error['errors'];
+        if (details is List && details.isNotEmpty && details.first is Map) {
+          // The specific reason outranks the coarse status: the 401 "dead
+          // token" and the 403 "API off in the project" share the same
+          // PERMISSION_DENIED status while meaning opposite things.
+          reason =
+              _stringOf((details.first as Map)['reason'] as String?) ??
+              reason;
         }
+        return (message: message, reason: reason);
+      }
+      if (error is String && error.trim().isNotEmpty) {
+        // Prefer Google's human explanation over the bare error code: a
+        // bare "invalid_request" hides "client_secret is missing.", which
+        // is the one message the user can act on.
+        final description = json['error_description'];
+        final message = description is String && description.trim().isNotEmpty
+            ? '$error — $description'
+            : error;
+        return (message: message, reason: error);
       }
     } catch (_) {}
-    return fallback;
+    return (message: null, reason: null);
   }
 
   Stream<List<int>> _counting(

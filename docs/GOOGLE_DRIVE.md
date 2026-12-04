@@ -102,6 +102,8 @@ type fails immediately with the reason instead of Google's error page.
 | Sign-in never returns; "did not finish in time" | The browser could not reach the loopback redirect — stay on the same device, finish the consent within five minutes, and make sure the app is not killed in the background while the browser is open. |
 | "invalid_request — client_secret is missing" or "Add the Google OAuth Client Secret" | Google requires the client secret that goes with the Client ID (step 5). Copy it from Google Cloud Console → Credentials → your Desktop client, and paste it into the Client Secret entry on the Cloud Storage page. |
 | "Could not reach Google to finish the sign-in" | A device network failure during the token exchange — often the app resuming from the browser hand-off. The sign-in retries it twice itself; if it still fails, check the connection and try again. |
+| **Signed in, then "the Google Drive API is turned off for the Google Cloud project"** | Google granted the OAuth session but the project behind the client (step 1) never enabled the **Google Drive API** (step 2) — sign-in works, every Drive call answers 403. Enable it in Google Cloud Console → APIs & Services → Library → "Google Drive API", then tap the account entry on the Cloud Storage page to retry: the sign-in itself is kept, no reconnect needed. |
+| **Signed out — "connect it again" right after connecting** | Only a revoked or expired OAuth grant does this (Google refuses the refresh). A 403 never signs the account out anymore — it reports the reason above instead. If it recurs on an old install, update to the current release. |
 
 ## Validation
 

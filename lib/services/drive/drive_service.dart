@@ -171,8 +171,13 @@ class DriveService extends ChangeNotifier {
       await _persistSession();
       _installTokenHook();
       await _registerConnection();
-      unawaited(refreshQuota());
-      unawaited(ensureFolder());
+      // Verify inline, so the state the Connect card settles on is the
+      // truth. A 403 here — the Drive API is off in the OAuth client's
+      // Google Cloud project, a permission gap — keeps the session and
+      // says what to do, instead of silently signing out an account the
+      // user has just consented.
+      await refreshQuota();
+      await _verifyFolderQuietly();
     } on DriveApiException catch (error) {
       _session = null;
       _problem = error.message;
@@ -239,20 +244,77 @@ class DriveService extends ChangeNotifier {
   }
 
   /// Reloads the account and Drive storage numbers.
+  ///
+  /// Authorization failures split in two. A 401 means the access token is
+  /// dead: one forced refresh is tried, and only Google rejecting the
+  /// refresh itself ends the session. A 403 never does — the token is
+  /// valid and consented, Google is denying the Drive side of it, the
+  /// classic case being the Drive API never enabled in the OAuth client's
+  /// Google Cloud project — so the user gets the actionable reason while
+  /// the sign-in stays.
   Future<void> refreshQuota() async {
     if (_session == null) return;
     try {
       final token = await accessToken();
       _account = await _driveApi.account(token);
+      _problem = null;
     } on DriveApiException catch (error) {
-      _log.w('Could not read the Drive account: ${error.message}');
-      if (error.statusCode == 401 || error.statusCode == 403) {
-        await _handleAuthorizationFailure();
+      final code = error.statusCode ?? 0;
+      if (code == 401) {
+        await _recoverAccountAfterUnauthorized(error);
+      } else if (code == 403) {
+        _problem = deniedProblem(error);
+        _log.w('Drive denied the account read: ${error.message}');
+      } else {
+        _log.w('Could not read the Drive account: ${error.message}');
       }
     } catch (error) {
       _log.w('Could not read the Drive account: $error');
     }
     notifyListeners();
+  }
+
+  /// One forced refresh after the access token itself was rejected; a
+  /// session only ends when Google refuses the refresh.
+  Future<void> _recoverAccountAfterUnauthorized(
+    DriveApiException first,
+  ) async {
+    try {
+      final token = await forceAccessToken();
+      _account = await _driveApi.account(token);
+      _problem = null;
+    } on DriveApiException catch (error) {
+      if (!error.retryable) {
+        // The refresh itself was refused: the grant was revoked or has
+        // expired. Only a new consent goes on from here.
+        await _handleAuthorizationFailure();
+        return;
+      }
+      _log.w('Could not read the Drive account: ${first.message} '
+          '(${error.message})');
+    }
+  }
+
+  /// What to tell the user when Drive answers 403 to a valid session.
+  /// Google's own message drives the diagnosis; the reason confirms it.
+  static String deniedProblem(DriveApiException error) {
+    final message = error.message.toLowerCase();
+    final reason = (error.reason ?? '').toLowerCase();
+    if (message.contains('has not been used in project') ||
+        message.contains('it is disabled') ||
+        reason.contains('notconfigured')) {
+      return 'Signed in, but the Google Drive API is turned off for the '
+          'Google Cloud project of this OAuth client. Google Cloud Console '
+          '→ APIs & Services → Library → "Google Drive API" → Enable, then '
+          'tap here to retry';
+    }
+    if (reason.contains('insufficient') ||
+        message.contains('insufficient permissions')) {
+      return 'Signed in, but Google granted no Drive file access — '
+          'Disconnect and Connect again, allowing the "See, edit, create '
+          'and delete only the specific files" permission';
+    }
+    return 'Signed in, but Drive declined: ${error.message}';
   }
 
   /// A currently valid access token, refreshing first when the stored one
@@ -350,6 +412,23 @@ class DriveService extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------- helpers
+
+  /// [ensureFolder] without letting its failure land as an unhandled async
+  /// error: a 403 turns into the same actionable problem the account read
+  /// reports, everything else is logged.
+  Future<void> _verifyFolderQuietly() async {
+    try {
+      await ensureFolder();
+    } on DriveApiException catch (error) {
+      if ((error.statusCode ?? 0) == 403) {
+        _problem = deniedProblem(error);
+      } else {
+        _log.w('Could not prepare the Drive folder: ${error.message}');
+      }
+    } catch (error) {
+      _log.w('Could not prepare the Drive folder: $error');
+    }
+  }
 
   Future<DriveTokens> _refreshSession(DriveTokens session) async {
     try {
