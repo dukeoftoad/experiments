@@ -47,7 +47,8 @@ void main() {
       ) async {
         final item = LocalLibraryItem(
           id: 'network://delete-${protocol.name.toLowerCase()}/track.flac',
-          filePath: 'network://delete-${protocol.name.toLowerCase()}/track.flac',
+          filePath:
+              'network://delete-${protocol.name.toLowerCase()}/track.flac',
           trackName: 'Network track',
           artistName: 'Artist',
           albumName: 'Album',
