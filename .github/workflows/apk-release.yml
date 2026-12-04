@@ -95,17 +95,23 @@ jobs:
       - name: Cache Android NDK
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: /usr/local/lib/android/sdk/ndk/30.0.16248370
-          key: ndk-30.0.16248370
+          path: |
+            /usr/local/lib/android/sdk/ndk/30.0.16248370
+            /usr/local/lib/android/sdk/ndk/28.2.13676358
+          key: ndk-30.0.16248370-28.2.13676358
 
       - name: Install Android SDK & NDK
         run: |
           echo "ANDROID_HOME=$ANDROID_HOME"
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
 
-          # Install NDK r30 (supports 16KB page size for Android 15+)
+          # Install NDK r30 (supports 16KB page size for Android 15+) and the
+          # NDK a Flutter plugin layer requests at Gradle time. Pre-installing
+          # both keeps the Gradle build off the network: a mid-build NDK
+          # download failed once with a transient "Premature EOF".
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
             "ndk;30.0.16248370" \
+            "ndk;28.2.13676358" \
             "platforms;android-37.0" \
             "build-tools;37.0.0" \
             "cmake;4.1.2"
