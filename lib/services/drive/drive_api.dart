@@ -237,7 +237,10 @@ class DriveApi {
           'Google did not return an authorization code',
         );
       }
-      return _exchangeCode(
+      // Awaited so the finally — closing the throwaway loopback server —
+      // runs at a well-defined point after the exchange; requests still
+      // trickling in from the browser meanwhile get a harmless page.
+      return await _exchangeCode(
         code: code,
         verifier: verifier,
         redirectUri: redirectUri,
