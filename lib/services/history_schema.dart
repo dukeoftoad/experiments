@@ -73,6 +73,7 @@ abstract final class HistorySchema {
     await _createQueueIndexes(db);
     await _createPathKeyTable(db);
     await _createOriginIndex(db);
+    await _createCloudTables(db);
     final searchFtsAvailable = await createSearchFts(db);
 
     _log.i('Database schema created with indexes');
@@ -170,11 +171,46 @@ abstract final class HistorySchema {
     if (oldVersion < 19) {
       await sqlite.backfillLibraryArtistKeys(db, history: true);
     }
+    if (oldVersion < 20) {
+      await _createCloudTables(db);
+      _log.i('Added Google Drive cloud track mappings and upload journal');
+    }
   }
 
   static Future<void> _createOriginIndex(DatabaseExecutor db) => db.execute(
     'CREATE INDEX IF NOT EXISTS idx_history_origin ON history(origin_file_path)',
   );
+
+  /// Cloud Storage (Google Drive) tables: the mapping of every uploaded
+  /// track to its Drive file, and the journal of uploads still to push, so
+  /// a killed app retries a half-finished push without downloading the song
+  /// again. Additive only — the native history writer is unaffected.
+  static Future<void> _createCloudTables(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS cloud_tracks (
+        local_path TEXT PRIMARY KEY,
+        history_id TEXT,
+        drive_file_id TEXT NOT NULL,
+        file_name TEXT NOT NULL,
+        size INTEGER,
+        uploaded_at INTEGER NOT NULL
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_cloud_tracks_history '
+      'ON cloud_tracks(history_id)',
+    );
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS cloud_uploads (
+        local_path TEXT PRIMARY KEY,
+        history_id TEXT,
+        file_name TEXT,
+        created_at INTEGER NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        last_error TEXT
+      )
+    ''');
+  }
 
   /// No query seeks or orders by these. v16 and the native writer drop them.
   static const unusedIndexes = [

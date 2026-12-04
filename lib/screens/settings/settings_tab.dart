@@ -29,6 +29,7 @@ import 'package:mornye/screens/settings/library_settings_page.dart';
 import 'package:mornye/screens/settings/link_desktop_settings_page.dart';
 import 'package:mornye/screens/settings/link_settings_page.dart';
 import 'package:mornye/screens/network_storage_screen.dart';
+import 'package:mornye/screens/drive/cloud_storage_screen.dart';
 import 'package:mornye/screens/settings/log_screen.dart';
 import 'package:mornye/screens/settings/lyrics_settings_page.dart';
 import 'package:mornye/screens/settings/podcasts_settings_page.dart';
@@ -81,6 +82,7 @@ enum _Page {
   spoken,
   library,
   networkStorage,
+  cloudStorage,
   link,
   linkDesktop,
   download,
@@ -353,6 +355,15 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
       keywords: const ['nas', 'server', 'network', 'smb', 'webdav', 'http'],
       pageBuilder: () => const NetworkStorageScreen(),
     );
+    final cloudStorage = _Destination(
+      id: _Page.cloudStorage,
+      icon: Icons.cloud_outlined,
+      iconColor: Colors.teal,
+      title: 'Cloud Storage',
+      subtitle: 'Google Drive',
+      keywords: const ['google', 'drive', 'cloud', 'backup', 'upload'],
+      pageBuilder: () => const CloudStorageScreen(),
+    );
     final link = linkListed && (Platform.isAndroid || Platform.isIOS)
         ? _Destination(
             id: _Page.link,
@@ -513,7 +524,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
       pageBuilder: () => const AboutPage(),
     );
     final sources = _Group(
-      destinations: [library, networkStorage, ?link, ?linkDesktop],
+      destinations: [library, networkStorage, cloudStorage, ?link, ?linkDesktop],
     );
     final groups = [
       // On its own at the top, so its progress reads as the app's status.

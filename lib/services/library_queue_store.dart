@@ -218,7 +218,9 @@ class LibraryQueueStore {
       ''');
     }
 
-    if (request.includeLocal && request.source != 'downloaded') {
+    if (request.includeLocal &&
+        request.source != 'downloaded' &&
+        request.source != 'cloud') {
       final where = <String>[_notShadowedByHistory('l')];
       _appendQueueLocalFilters(where, args, request);
       parts.add('''
@@ -304,7 +306,9 @@ class LibraryQueueStore {
         )
       ''');
     }
-    if (request.includeLocal && source != 'downloaded') {
+    if (request.includeLocal &&
+        source != 'downloaded' &&
+        source != 'cloud') {
       parts.add('''
         SELECT
           COALESCE(SUM(track_count), 0) AS all_count,
@@ -584,7 +588,9 @@ class LibraryQueueStore {
       );
     }
 
-    if (request.includeLocal && request.source != 'downloaded') {
+    if (request.includeLocal &&
+        request.source != 'downloaded' &&
+        request.source != 'cloud') {
       final where = <String>[_notShadowedByHistory('l')];
       _appendQueueLocalFilters(where, args, request);
       if (request.filterMode == 'singles') {
@@ -817,7 +823,9 @@ class LibraryQueueStore {
       );
     }
 
-    if (request.includeLocal && request.source != 'downloaded') {
+    if (request.includeLocal &&
+        request.source != 'downloaded' &&
+        request.source != 'cloud') {
       final albumKey = unfiltered ? 'l.album_key' : 'c.album_key';
       final albums = <String>[];
       if (!unfiltered) {
@@ -933,6 +941,17 @@ class LibraryQueueStore {
   }) {
     if (request.source == 'on-device') {
       where.add("h.file_path NOT LIKE 'network://%'");
+    }
+    if (request.source == 'cloud') {
+      // Tracks Cloud Storage pushed to Google Drive: the history row and
+      // its Drive mapping stay even after the local file is deleted, so
+      // they keep streaming from the cloud.
+      where.add('''
+          EXISTS (
+            SELECT 1 FROM history_db.cloud_tracks cloud
+            WHERE cloud.local_path = h.file_path
+          )
+          ''');
     }
     if (albumCompleteness) {
       _appendAlbumCompletenessFilter(

@@ -748,6 +748,11 @@ class _NetworkConnectionFormState extends State<_NetworkConnectionForm> {
   late var _auth = widget.connection?.subsonicAuth ?? SubsonicAuth.saltedToken;
   late var _protocol = widget.connection?.protocol ?? NetworkProtocol.smb;
   late var _smbEncrypt = widget.connection?.smbEncrypt ?? false;
+
+  /// A Google Drive connection is managed by the Cloud Storage page's
+  /// sign-in, so this form never changes its protocol or address.
+  bool get _driveManaged =>
+      _protocol == NetworkProtocol.googleDrive;
   late String? _trustedCertificate =
       widget.connection?.trustedCertificateSha256;
   late String? _trustedOrigin = widget.connection?.root.scheme == 'https'
@@ -816,6 +821,9 @@ class _NetworkConnectionFormState extends State<_NetworkConnectionForm> {
         name: _name.text.trim(),
         address: _address.text.trim(),
         protocol: _protocol,
+        driveFolderId: _protocol == NetworkProtocol.googleDrive
+            ? widget.connection?.driveFolderId
+            : null,
         username:
             _protocol == NetworkProtocol.subsonic &&
                 _auth == SubsonicAuth.apiKey
@@ -1034,7 +1042,11 @@ class _NetworkConnectionFormState extends State<_NetworkConnectionForm> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  SettingsSectionHeader(title: context.l10n.networkProtocol),
+                  if (!_driveManaged)
+                    SettingsSectionHeader(
+                      title: context.l10n.networkProtocol,
+                    ),
+                  if (!_driveManaged)
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: AbsorbPointer(
@@ -1042,13 +1054,17 @@ class _NetworkConnectionFormState extends State<_NetworkConnectionForm> {
                       child: SettingsChoiceGrid(
                         children: [
                           for (final protocol in NetworkProtocol.values)
-                            SettingsChoiceChip(
-                              label: protocol == NetworkProtocol.http
-                                  ? 'HTTP(S)'
-                                  : _protocolLabel(protocol),
-                              isSelected: _protocol == protocol,
-                              onTap: () => setState(() => _protocol = protocol),
-                            ),
+                            // Google Drive connections come from the Cloud
+                            // Storage page's sign-in, never from this form.
+                            if (protocol != NetworkProtocol.googleDrive)
+                              SettingsChoiceChip(
+                                label: protocol == NetworkProtocol.http
+                                    ? 'HTTP(S)'
+                                    : _protocolLabel(protocol),
+                                isSelected: _protocol == protocol,
+                                onTap: () =>
+                                    setState(() => _protocol = protocol),
+                              ),
                         ],
                       ),
                     ),
@@ -1061,16 +1077,17 @@ class _NetworkConnectionFormState extends State<_NetworkConnectionForm> {
                         context.l10n.networkConnectionName,
                         required: true,
                       ),
-                      _field(
-                        _address,
-                        context.l10n.networkAddress,
-                        required: true,
-                        hint: _protocol == NetworkProtocol.smb
-                            ? 'smb://server/Music/'
-                            : _protocol == NetworkProtocol.subsonic
-                            ? 'https://server/navidrome/'
-                            : 'https://server/music/',
-                      ),
+                      if (!_driveManaged)
+                        _field(
+                          _address,
+                          context.l10n.networkAddress,
+                          required: true,
+                          hint: _protocol == NetworkProtocol.smb
+                              ? 'smb://server/Music/'
+                              : _protocol == NetworkProtocol.subsonic
+                              ? 'https://server/navidrome/'
+                              : 'https://server/music/',
+                        ),
                       const SizedBox(height: 12),
                     ],
                   ),
@@ -1255,6 +1272,7 @@ String _protocolLabel(NetworkProtocol protocol) => switch (protocol) {
   NetworkProtocol.webdav => 'WebDAV',
   NetworkProtocol.http => 'HTTP / HTTPS',
   NetworkProtocol.subsonic => 'Subsonic',
+  NetworkProtocol.googleDrive => 'Google Drive',
 };
 
 /// What [connection] is: Mornye Link for a paired computer ([links]), else

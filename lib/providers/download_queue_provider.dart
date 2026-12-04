@@ -16,6 +16,7 @@ import 'package:mornye/models/track.dart';
 import 'package:mornye/models/unified_library_item.dart';
 import 'package:mornye/providers/settings_provider.dart';
 import 'package:mornye/providers/download_lyrics_translation_provider.dart';
+import 'package:mornye/providers/drive_upload_provider.dart';
 import 'package:mornye/providers/extension_provider.dart';
 import 'package:mornye/providers/player_motion_artwork_provider.dart';
 import 'package:mornye/providers/download_verification_retry_guard.dart';
@@ -939,6 +940,7 @@ class DownloadQueueNotifier extends Notifier<DownloadQueueState> {
     if (status == DownloadStatus.completed &&
         current.status != DownloadStatus.completed) {
       _translateLyricsOf(next);
+      _pushCompletedDownloadToDrive(next);
     }
 
     if (Platform.isAndroid && status == DownloadStatus.finalizing) {
@@ -973,6 +975,21 @@ class DownloadQueueNotifier extends Notifier<DownloadQueueState> {
       source: source,
       title: item.track.name,
       artist: item.track.artistName,
+    ));
+  }
+
+  /// Hands a finished download to Google Drive while Auto-push is on. The
+  /// push happens after the queue, journal-durable and retried; a failure
+  /// never marks the download itself as failed.
+  void _pushCompletedDownloadToDrive(DownloadItem item) {
+    final source = item.filePath;
+    if (source == null || source.isEmpty || source.startsWith('network://')) {
+      return;
+    }
+    ref.read(driveUploadQueueProvider).enqueue((
+      localPath: source,
+      historyId: item.id,
+      fileName: null,
     ));
   }
 

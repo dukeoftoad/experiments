@@ -1,0 +1,91 @@
+# Google Drive (Cloud Storage)
+
+Open Settings → Cloud Storage, paste your Google OAuth client ID (see
+[Setup](#setup) below) and choose **Connect Google Drive**. The browser
+opens Google's consent page; once approved, the redirect lands on a
+loopback server inside the app itself, so the same sign-in works on
+Android, iOS, macOS, Windows and Linux. The session — a refresh token,
+never your password — sits in the platform secure store. Disconnect signs
+out and removes the `network://` connection; the Drive files and the cloud
+library stay, so signing in again brings everything straight back.
+
+## What it does
+
+- **Auto-push after download** (off until you turn it on): every finished
+  download uploads to the Drive folder **Mornye**, one file at a time,
+  after the download queue finishes it. The push is journaled in the app
+  database: an app killed mid-upload retries after the next start, without
+  downloading the song again. A push failure never marks the download
+  itself as failed — the Cloud Storage page shows the queue and a retry.
+- **Stream back**: a track whose device copy is gone (deleted to free
+  space, or after moving devices) plays straight from Drive. Playback,
+  seeking, gapless prefetch and the offline copy all work through the same
+  private loopback proxy the SMB, WebDAV, HTTP and Subsonic sources use.
+- **Cloud library filter**: the Library's filter sheet gains a **Cloud
+  (Google Drive)** chip listing every track the account holds, including
+  those whose local file is gone.
+- **Browse**: the Google Drive connection appears in Settings → Network
+  storage and browses like a NAS folder.
+- **Storage**: the Cloud Storage page shows the account's Drive usage.
+
+## How Mornye limits what it can touch
+
+Sign-in requests only the `drive.file` OAuth scope: Mornye sees the files
+it created or opened itself, never the rest of the account. Network paths
+carry opaque ids (`network://drive/<fileId>/<fileName>`), queue items and
+the library never hold tokens, and the access token only ever travels to
+`googleapis.com` inside the app's own HTTP client and loopback proxy.
+The client ID is not a secret; Google marks desktop clients public and
+Mornye proves each sign-in with a PKCE code challenge instead.
+
+## Upload behavior
+
+Files land flat in the **Mornye** folder under their download file name,
+streamed in one pass with progress on the Cloud Storage page. A file with
+the same name and size already in the folder is treated as the finished
+upload of a retry (reconciled, not uploaded twice); a same-named file of
+a different size receives a numbered suffix, as network uploads do, and
+nothing on Drive is ever overwritten. Android storage documents (SAF) are
+copied to a private temp file for the upload and removed after. Network
+download destinations (downloads written straight to a NAS) are skipped:
+their files sit on a server already.
+
+The `cloud_tracks` and `cloud_uploads` tables in history.db (schema v20)
+keep the mapping and the journal. The download history row of an uploaded
+track gains a Drive `origin_file_path`, the same field an offline-saved
+network song uses, so the player's existing local-file → network fallback
+streams it from the cloud. A row that already carries another network
+origin keeps it.
+
+## Setup (one time, in Google Cloud Console)
+
+1. Create a project (any name, e.g. "Mornye Drive") at
+   <https://console.cloud.google.com/>.
+2. **APIs & Services → Library** → enable **Google Drive API**.
+3. **APIs & Services → OAuth consent screen** → External → add yourself
+   as a test user. No scopes need pre-registration (Mornye requests
+   `drive.file` at runtime), and unverified-test-mode is fine for
+   personal use — Google shows a "not verified" warning you can expand
+   and continue past. Publish the app if you want the warning gone.
+4. **APIs & Services → Credentials → Create credentials → OAuth client
+   ID** → type **Desktop app**. One client covers every platform Mornye
+   runs on, because the sign-in redirect goes to `127.0.0.1` on the
+   device itself. (Android/iOS clients with SHA-1 fingerprints and
+   `google-services.json` are not needed for this flow.)
+5. Copy the **Client ID** into Mornye's Settings → Cloud Storage page —
+   or build with `--dart-define=DRIVE_CLIENT_ID=<id>`.
+
+## Validation
+
+This integration was written without a local Flutter toolchain, so before
+shipping: run `flutter analyze` and the existing test suite
+(`flutter test test/network_storage_service_test.dart
+test/history_database_test.dart`), then walk this manual checklist:
+
+1. Connect; the account e-mail and quota appear, and Network storage
+   lists a Google Drive connection that browses the Mornye folder.
+2. Turn Auto-push on; download a track; the Cloud Storage page shows the
+   upload progress, the track count rises, and the Library filter Cloud
+   lists it.
+3. Delete the local file; the track still plays (streamed from Drive).
+4. Kill the app during an upload; on the next start the journal retries.

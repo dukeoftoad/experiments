@@ -112,7 +112,7 @@ class HistoryDatabase {
   // the existing schema migration. The background native writer shares
   // history.db and must accept the same schema contract and
   // user_version without depending on FTS5.
-  static const int schemaVersion = 19;
+  static const int schemaVersion = 20;
   static const String searchFtsTable = 'history_search_fts';
   static final HistoryDatabase instance = HistoryDatabase._init();
   static final sqlite.SingleFlightInitializer<Database> _database =
@@ -553,6 +553,153 @@ class HistoryDatabase {
   /// deleting a server file must never delete its independent offline copy.
   Future<Map<String, dynamic>?> findOfflineCopy(String origin) async =>
       _firstRow(await database, 'origin_file_path = ?', [origin]);
+
+  // ------------------------------------------------- Cloud Storage (Drive)
+
+  /// The Drive file a downloaded track was pushed to, by its local path.
+  Future<Map<String, dynamic>?> findCloudTrack(String localPath) async {
+    final rows = await (await database).query(
+      'cloud_tracks',
+      where: 'local_path = ?',
+      whereArgs: [localPath],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : rows.first;
+  }
+
+  /// How many tracks Cloud Storage holds.
+  Future<int> countCloudTracks() async {
+    final rows = await (await database).rawQuery(
+      'SELECT COUNT(*) AS count FROM cloud_tracks',
+    );
+    return (rows.isEmpty ? 0 : (rows.first['count'] as num?)?.toInt()) ?? 0;
+  }
+
+  /// Records (or refreshes) the mapping of [localPath] to its Drive file.
+  Future<void> upsertCloudTrack({
+    required String localPath,
+    String? historyId,
+    required String driveFileId,
+    required String fileName,
+    int? size,
+  }) async {
+    final db = await database;
+    await _writeTransaction(db, (txn) async {
+      await txn.insert(
+        'cloud_tracks',
+        {
+          'local_path': localPath,
+          'history_id': historyId,
+          'drive_file_id': driveFileId,
+          'file_name': fileName,
+          'size': size,
+          'uploaded_at': DateTime.now().millisecondsSinceEpoch,
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    });
+  }
+
+  /// A Drive network origin for a downloaded track, so the player streams
+  /// it from the cloud once its local file is gone. Never overwrites a
+  /// network origin another feature recorded first.
+  Future<bool> setCloudOrigin(String historyId, String? origin) async {
+    final db = await database;
+    final changed = await _writeTransaction(db, (txn) async {
+      return await txn.update(
+        'history',
+        {'origin_file_path': origin},
+        where: 'id = ?',
+        whereArgs: [historyId],
+      );
+    });
+    return changed > 0;
+  }
+
+  /// The origin_file_path of a history row, to decide whether a Drive
+  /// origin may claim it.
+  Future<String?> getOriginFilePath(String historyId) async {
+    final rows = await (await database).query(
+      'history',
+      columns: ['origin_file_path'],
+      where: 'id = ?',
+      whereArgs: [historyId],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    final value = rows.first['origin_file_path'];
+    return value is String && value.trim().isNotEmpty ? value : null;
+  }
+
+  /// Adds an upload to the durable push journal; a retry keeps the original
+  /// creation time and attempt count.
+  Future<void> enqueueCloudUpload({
+    required String localPath,
+    String? historyId,
+    String? fileName,
+  }) async {
+    final db = await database;
+    await _writeTransaction(db, (txn) async {
+      await txn.insert(
+        'cloud_uploads',
+        {
+          'local_path': localPath,
+          'history_id': historyId,
+          'file_name': fileName,
+          'created_at': DateTime.now().millisecondsSinceEpoch,
+          'attempts': 0,
+        },
+        conflictAlgorithm: ConflictAlgorithm.ignore,
+      );
+    });
+  }
+
+  /// Every upload waiting to be pushed, oldest first: the restart retry
+  /// list and the Cloud Storage page's queue display.
+  Future<List<Map<String, dynamic>>> pendingCloudUploads() =>
+      (await database).query(
+        'cloud_uploads',
+        orderBy: 'created_at',
+      );
+
+  /// Marks [localPath]'s push as finished: removes it from the journal.
+  Future<void> finishCloudUpload(String localPath) async {
+    final db = await database;
+    await _writeTransaction(db, (txn) async {
+      await txn.delete(
+        'cloud_uploads',
+        where: 'local_path = ?',
+        whereArgs: [localPath],
+      );
+    });
+  }
+
+  /// Counts a failed push attempt with its reason, keeping the upload
+  /// waiting in the journal.
+  Future<void> recordCloudUploadFailure(
+    String localPath,
+    String error,
+  ) async {
+    final db = await database;
+    await _writeTransaction(db, (txn) async {
+      await txn.rawUpdate(
+        'UPDATE cloud_uploads SET attempts = attempts + 1, last_error = ? '
+        'WHERE local_path = ?',
+        [error, localPath],
+      );
+    });
+  }
+
+  /// Puts failed pushes back in line for another round.
+  Future<void> resetCloudUploadAttempts() async {
+    final db = await database;
+    await _writeTransaction(db, (txn) async {
+      await txn.update(
+        'cloud_uploads',
+        {'attempts': 0, 'last_error': null},
+      );
+    });
+  }
 
   Future<Map<String, dynamic>?> getBySpotifyId(String spotifyId) async =>
       _firstRow(await database, 'spotify_id = ?', [spotifyId]);

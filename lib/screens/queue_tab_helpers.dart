@@ -134,6 +134,7 @@ class _QueueLibraryPageRequest
       offset == 0 &&
       searchQuery.trim().isEmpty &&
       filterSource != 'local' &&
+      filterSource != 'cloud' &&
       filterQuality == null &&
       filterFormat == null &&
       filterMetadata == null &&

@@ -1,0 +1,610 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:crypto/crypto.dart';
+import 'package:http/http.dart' as http;
+import 'package:mornye/utils/logger.dart';
+
+final _log = AppLogger('DriveApi');
+
+/// The only OAuth scope Mornye requests. `drive.file` grants access to the
+/// files Mornye itself created or opened, never to the rest of the account.
+const String driveFileScope = 'https://www.googleapis.com/auth/drive.file';
+
+/// A Google Drive or OAuth endpoint failure, with the HTTP status when the
+/// server answered one.
+class DriveApiException implements Exception {
+  const DriveApiException(
+    this.message, {
+    this.statusCode,
+    this.retryable = false,
+  });
+
+  final String message;
+  final int? statusCode;
+
+  /// Whether another attempt may succeed, such as a rate limit or a server
+  /// error. Authorization failures are never retryable without the user.
+  final bool retryable;
+
+  @override
+  String toString() =>
+      'Drive: $message${statusCode == null ? '' : ' (HTTP $statusCode)'}';
+}
+
+/// One OAuth session: a short-lived access token, the durable refresh token
+/// and when the access token expires.
+class DriveTokens {
+  const DriveTokens({
+    required this.accessToken,
+    this.refreshToken,
+    required this.expiresAt,
+  });
+
+  final String accessToken;
+  final String? refreshToken;
+  final DateTime expiresAt;
+
+  bool expiresWithin(Duration margin) =>
+      DateTime.now().isAfter(expiresAt.subtract(margin));
+
+  Map<String, dynamic> toJson() => {
+    'access_token': accessToken,
+    if (refreshToken != null && refreshToken!.isNotEmpty)
+      'refresh_token': refreshToken,
+    'expires_at': expiresAt.millisecondsSinceEpoch,
+  };
+
+  factory DriveTokens.fromJson(Map<String, dynamic> json) => DriveTokens(
+    accessToken: json['access_token'] as String,
+    refreshToken: json['refresh_token'] as String?,
+    expiresAt: DateTime.fromMillisecondsSinceEpoch(
+      (json['expires_at'] as num).toInt(),
+    ),
+  );
+}
+
+/// The Google account behind a session and how much Drive storage it uses.
+class DriveAccount {
+  const DriveAccount({
+    required this.email,
+    this.displayName,
+    this.storageUsed,
+    this.storageLimit,
+  });
+
+  final String email;
+  final String? displayName;
+
+  /// Bytes used in Drive; null when the account did not report it.
+  final int? storageUsed;
+
+  /// Total bytes the account may store; null for unlimited plans.
+  final int? storageLimit;
+}
+
+/// A file in the Drive "Mornye" folder.
+class DriveFileMeta {
+  const DriveFileMeta({
+    required this.id,
+    required this.name,
+    this.size,
+    this.mimeType,
+  });
+
+  final String id;
+  final String name;
+
+  /// Bytes; null when Drive did not report a size.
+  final int? size;
+  final String? mimeType;
+}
+
+/// Google Drive REST and OAuth for Mornye's Cloud Storage.
+///
+/// Pure transport: no Mornye service, storage or UI depends back on this
+/// file, so [DriveService] owns sessions, tokens and retries. Sign-in runs
+/// the loopback OAuth 2.0 flow with PKCE: a throwaway server on
+/// 127.0.0.1 catches Google's redirect, so the same "Desktop app" OAuth
+/// client works on Android, iOS, macOS, Windows and Linux alike.
+class DriveApi {
+  DriveApi({String? clientId, http.Client? client, DateTime Function()? now})
+    : clientId = clientId ?? defaultDriveClientId,
+      _client = client ?? http.Client(),
+      _now = now ?? DateTime.now;
+
+  /// OAuth client ID of a Google Cloud "Desktop app" client, supplied by
+  /// `--dart-define=DRIVE_CLIENT_ID=` or, more conveniently, by the user in
+  /// Settings → Cloud Storage. A desktop client is chosen on purpose: Google
+  /// allows loopback redirects (`http://127.0.0.1:<port>`) for it on every
+  /// platform, where a mobile client would force per-platform setup.
+  static const String defaultDriveClientId = String.fromEnvironment(
+    'DRIVE_CLIENT_ID',
+  );
+
+  final String clientId;
+  final http.Client _client;
+  final DateTime Function() _now;
+
+  bool get configured => clientId.trim().isNotEmpty;
+
+  static const _authorizeHost = 'accounts.google.com';
+  static const _authorizePath = '/o/oauth2/v2/auth';
+  static const _tokenEndpoint = Uri(
+    scheme: 'https',
+    host: 'oauth2.googleapis.com',
+    path: '/token',
+  );
+  static const _consentTimeout = Duration(minutes: 5);
+  static const _shortTimeout = Duration(seconds: 30);
+
+  /// Runs the loopback sign-in: opens [openBrowser] on Google's consent page
+  /// and resolves once the browser redirects back to the loopback server.
+  /// Returns the first tokens (including the refresh token), or null when
+  /// the user declined the consent. Throws a [DriveApiException] otherwise.
+  Future<DriveTokens?> signIn({
+    required Future<bool> Function(Uri url) openBrowser,
+  }) async {
+    if (!configured) {
+      throw const DriveApiException('No Google Drive client ID is set');
+    }
+    final verifier = _codeVerifier();
+    final challenge = base64Url
+        .encode(sha256.convert(ascii.encode(verifier)).bytes)
+        .replaceAll('=', '');
+    final state = _randomHex();
+    final server = await HttpServer.bind(
+      InternetAddress.loopbackIPv4,
+      0,
+      shared: false,
+    );
+    try {
+      final redirectUri = 'http://127.0.0.1:${server.port}';
+      final authorization = Uri.https(_authorizeHost, _authorizePath, {
+        'client_id': clientId,
+        'redirect_uri': redirectUri,
+        'response_type': 'code',
+        'scope': driveFileScope,
+        // The refresh token only comes with offline access and an explicit
+        // consent prompt, so always ask for both on sign-in.
+        'access_type': 'offline',
+        'prompt': 'consent',
+        'state': state,
+        'code_challenge': challenge,
+        'code_challenge_method': 'S256',
+      });
+      if (!await openBrowser(authorization)) {
+        throw const DriveApiException(
+          'Could not open the Google sign-in page',
+        );
+      }
+      final answer = await _awaitCode(server, state);
+      if (answer.error != null) {
+        _log.i('Drive consent declined: ${answer.error}');
+        return null;
+      }
+      final code = answer.code;
+      if (code == null || code.isEmpty) {
+        throw const DriveApiException(
+          'Google did not return an authorization code',
+        );
+      }
+      return _exchangeCode(
+        code: code,
+        verifier: verifier,
+        redirectUri: redirectUri,
+      );
+    } finally {
+      unawaited(server.close());
+    }
+  }
+
+  /// Exchanges the refresh token for a fresh access token. The answer may
+  /// omit `refresh_token`; the caller keeps the stored one.
+  Future<DriveTokens> refresh(DriveTokens session) async {
+    final refreshToken = session.refreshToken;
+    if (refreshToken == null || refreshToken.isEmpty) {
+      throw const DriveApiException(
+        'Sign-in is required again',
+        retryable: false,
+      );
+    }
+    final response = await _postForm(_tokenEndpoint, {
+      'client_id': clientId,
+      'grant_type': 'refresh_token',
+      'refresh_token': refreshToken,
+    });
+    final json = _jsonOf(response, 'Could not refresh the Google session');
+    return _tokensOf(json, fallbackRefreshToken: refreshToken);
+  }
+
+  /// The account's e-mail address and Drive storage numbers.
+  Future<DriveAccount> account(String accessToken) async {
+    final response = await _get(
+      accessToken,
+      Uri.https(
+        'www.googleapis.com',
+        '/drive/v3/about',
+        {'fields': 'user(emailAddress,displayName),storageQuota(limit,usage)'},
+      ),
+    );
+    final json = _jsonOf(response, 'Could not read the Google account');
+    final user = json['user'];
+    final quota = json['storageQuota'];
+    final userMap = user is Map ? user : const <String, dynamic>{};
+    final quotaMap = quota is Map ? quota : const <String, dynamic>{};
+    return DriveAccount(
+      email: _stringOf(userMap['emailAddress']) ?? '',
+      displayName: _stringOf(userMap['displayName']),
+      storageUsed: _optionalBytes(quotaMap['usage']),
+      storageLimit: _optionalBytes(quotaMap['limit']),
+    );
+  }
+
+  /// Finds the folder [name] at the Drive root that this client created, or
+  /// null. The `drive.file` scope only lists files the app made itself.
+  Future<String?> findFolder(String accessToken, String name) async {
+    final response = await _get(
+      accessToken,
+      Uri.https('www.googleapis.com', '/drive/v3/files', {
+        'q':
+          "name = '${_queryEscape(name)}' and "
+          "mimeType = 'application/vnd.google-apps.folder' and trashed = false",
+        'fields': 'files(id, name)',
+        'pageSize': '5',
+      }),
+    );
+    final json = _jsonOf(response, 'Could not search Drive');
+    final files = json['files'] as List? ?? const [];
+    for (final raw in files) {
+      if (raw is Map && raw['name'] == name) {
+        return raw['id'] as String?;
+      }
+    }
+    return null;
+  }
+
+  /// Creates a folder at the Drive root and returns its id.
+  Future<String> createFolder(String accessToken, String name) async {
+    final response = await _postJson(
+      accessToken,
+      Uri.https('www.googleapis.com', '/drive/v3/files'),
+      {'name': name, 'mimeType': 'application/vnd.google-apps.folder'},
+    );
+    final json = _jsonOf(response, 'Could not create the Drive folder');
+    final id = json['id'] as String?;
+    if (id == null || id.isEmpty) {
+      throw const DriveApiException('Drive did not answer a folder id');
+    }
+    return id;
+  }
+
+  /// The file [name] directly inside [folderId], or null. Used to reconcile
+  /// an interrupted upload instead of duplicating the file.
+  Future<DriveFileMeta?> findFileInFolder(
+    String accessToken, {
+    required String folderId,
+    required String name,
+  }) async {
+    final response = await _get(
+      accessToken,
+      Uri.https('www.googleapis.com', '/drive/v3/files', {
+        'q':
+          "'${_queryEscape(folderId)}' in parents and "
+          "name = '${_queryEscape(name)}' and trashed = false",
+        'fields': 'files(id, name, size, mimeType)',
+        'pageSize': '5',
+      }),
+    );
+    final json = _jsonOf(response, 'Could not search Drive');
+    final files = json['files'] as List? ?? const [];
+    for (final raw in files) {
+      if (raw is Map && raw['name'] == name) {
+        return DriveFileMeta(
+          id: raw['id'] as String,
+          name: name,
+          size: _optionalBytes(raw['size']),
+          mimeType: raw['mimeType'] as String?,
+        );
+      }
+    }
+    return null;
+  }
+
+  /// Streams [file] into [folderId] as [name] through a resumable upload
+  /// session, reporting bytes sent through [onProgress]. A single PUT of the
+  /// whole file over dart:io's HttpClient — the transport the network
+  /// uploads use — keeps this simple: retries start a new session, and
+  /// reconciliation happens through [findFileInFolder] before the upload.
+  Future<DriveFileMeta> uploadFile(
+    String accessToken, {
+    required String name,
+    required String folderId,
+    required File file,
+    void Function(int sent, int total)? onProgress,
+  }) async {
+    final size = await file.length();
+    final initiate = await _client
+        .post(
+          Uri.https(
+            'www.googleapis.com',
+            '/upload/drive/v3/files',
+            {'uploadType': 'resumable'},
+          ),
+          headers: {
+            'Authorization': 'Bearer $accessToken',
+            'Content-Type': 'application/json; charset=utf-8',
+          },
+          body: jsonEncode({'name': name, 'parents': [folderId]}),
+        )
+        .timeout(_shortTimeout);
+    if (initiate.statusCode != HttpStatus.ok) {
+      throw _errorOf(initiate, 'Could not start the Drive upload');
+    }
+    final sessionUri = initiate.headers['location'];
+    if (sessionUri == null || sessionUri.isEmpty) {
+      throw const DriveApiException('Drive did not answer an upload session');
+    }
+
+    final client = HttpClient()
+      ..connectionTimeout = _shortTimeout
+      ..autoUncompress = false;
+    try {
+      final request = await client.openUrl('PUT', Uri.parse(sessionUri));
+      request.followRedirects = false;
+      request.contentLength = size;
+      request.headers.set(
+        HttpHeaders.contentTypeHeader,
+        'application/octet-stream',
+      );
+      try {
+        await request.addStream(
+          _counting(file.openRead(), size, onProgress),
+        );
+      } catch (error) {
+        request.abort();
+        rethrow;
+      }
+      final response = await request.close();
+      final body = await response.transform(utf8.decoder).join();
+      if (response.statusCode != HttpStatus.ok &&
+          response.statusCode != HttpStatus.created) {
+        throw DriveApiException(
+          _errorText(body, 'The Drive upload failed'),
+          statusCode: response.statusCode,
+          retryable: response.statusCode >= 500 || response.statusCode == 429,
+        );
+      }
+      final json = _decodeJson(body, 'The Drive upload answer was invalid');
+      final id = json['id'] as String?;
+      if (id == null || id.isEmpty) {
+        throw const DriveApiException('Drive did not answer a file id');
+      }
+      return DriveFileMeta(
+        id: id,
+        name: json['name'] as String? ?? name,
+        size: _optionalBytes(json['size']) ?? size,
+        mimeType: json['mimeType'] as String?,
+      );
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  void close() => _client.close();
+
+  // ---------------------------------------------------------------- helpers
+
+  Future<DriveTokens> _exchangeCode({
+    required String code,
+    required String verifier,
+    required String redirectUri,
+  }) async {
+    final response = await _postForm(_tokenEndpoint, {
+      'client_id': clientId,
+      'code': code,
+      'code_verifier': verifier,
+      'grant_type': 'authorization_code',
+      'redirect_uri': redirectUri,
+    });
+    final json = _jsonOf(response, 'Could not finish the Google sign-in');
+    return _tokensOf(json, fallbackRefreshToken: null);
+  }
+
+  Future<({String? code, String? error})> _awaitCode(
+    HttpServer server,
+    String expectedState,
+  ) async {
+    final completer = Completer<({String? code, String? error})>();
+    final subscription = server.listen((request) {
+      unawaited(() async {
+        void respond(int status, String title) {
+          request.response.statusCode = status;
+          request.response.headers.contentType = ContentType.html;
+          request.response.write(
+            '<!doctype html><meta charset="utf-8"><title>$title</title>'
+            '<body style="font-family: system-ui, sans-serif; display: grid; '
+            'place-items: center; height: 100vh; margin: 0">'
+            '<p style="font-size: 17px; text-align: center">$title</p></body>',
+          );
+          unawaited(request.response.close());
+        }
+
+        if (completer.isCompleted) {
+          respond(HttpStatus.ok, 'Mornye');
+          return;
+        }
+        final params = request.uri.queryParameters;
+        final state = params['state'];
+        if (state != expectedState ||
+            !(params.containsKey('code') || params.containsKey('error'))) {
+          // A favicon or prefetch: not the OAuth redirect.
+          respond(HttpStatus.notFound, 'Mornye');
+          return;
+        }
+        completer.complete((code: params['code'], error: params['error']));
+        respond(
+          HttpStatus.ok,
+          params['code'] != null
+              ? 'Signed in to Google Drive &mdash; return to Mornye'
+              : 'Not signed in',
+        );
+      }());
+    });
+    try {
+      return await completer.future.timeout(
+        _consentTimeout,
+        onTimeout: () => throw const DriveApiException(
+          'The Google sign-in did not finish in time',
+          retryable: true,
+        ),
+      );
+    } finally {
+      await subscription.cancel();
+    }
+  }
+
+  DriveTokens _tokensOf(
+    Map<String, dynamic> json, {
+    String? fallbackRefreshToken,
+  }) {
+    final accessToken = json['access_token'] as String?;
+    final expiresIn = (json['expires_in'] as num?)?.toInt();
+    if (accessToken == null || accessToken.isEmpty || expiresIn == null) {
+      throw const DriveApiException('The Google sign-in answer was invalid');
+    }
+    return DriveTokens(
+      accessToken: accessToken,
+      refreshToken: (json['refresh_token'] as String?) ?? fallbackRefreshToken,
+      expiresAt: _now().add(Duration(seconds: expiresIn)),
+    );
+  }
+
+  Future<http.Response> _postForm(Uri uri, Map<String, String> fields) async {
+    final response = await _client.post(uri, body: fields).timeout(
+      _shortTimeout,
+    );
+    if (response.statusCode != HttpStatus.ok) {
+      throw _errorOf(response, 'Google rejected the request');
+    }
+    return response;
+  }
+
+  Future<http.Response> _get(String accessToken, Uri uri) async {
+    final response = await _client
+        .get(uri, headers: {'Authorization': 'Bearer $accessToken'})
+        .timeout(_shortTimeout);
+    if (response.statusCode != HttpStatus.ok) {
+      throw _errorOf(response, 'Drive did not answer');
+    }
+    return response;
+  }
+
+  Future<http.Response> _postJson(
+    String accessToken,
+    Uri uri,
+    Map<String, dynamic> body,
+  ) async {
+    final response = await _client
+        .post(
+          uri,
+          headers: {
+            'Authorization': 'Bearer $accessToken',
+            'Content-Type': 'application/json; charset=utf-8',
+          },
+          body: jsonEncode(body),
+        )
+        .timeout(_shortTimeout);
+    if (response.statusCode != HttpStatus.ok &&
+        response.statusCode != HttpStatus.created) {
+      throw _errorOf(response, 'Drive rejected the request');
+    }
+    return response;
+  }
+
+  Map<String, dynamic> _jsonOf(http.Response response, String fallback) {
+    if (response.body.isEmpty) return const {};
+    return _decodeJson(response.body, fallback);
+  }
+
+  Map<String, dynamic> _decodeJson(String body, String fallback) {
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map<String, dynamic>) return decoded;
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    } catch (_) {}
+    throw DriveApiException(fallback);
+  }
+
+  static DriveApiException _errorOf(http.Response response, String fallback) {
+    return DriveApiException(
+      _errorText(response.body, fallback),
+      statusCode: response.statusCode,
+      retryable: response.statusCode >= 500 || response.statusCode == 429,
+    );
+  }
+
+  static String _errorText(String body, String fallback) {
+    try {
+      final json = jsonDecode(body);
+      if (json is Map) {
+        final error = json['error'];
+        if (error is Map) {
+          final detail = error['message'] as String?;
+          if (detail != null && detail.trim().isNotEmpty) return detail;
+        } else if (error is String && error.trim().isNotEmpty) {
+          return error;
+        }
+      }
+    } catch (_) {}
+    return fallback;
+  }
+
+  Stream<List<int>> _counting(
+    Stream<List<int>> bytes,
+    int total,
+    void Function(int sent, int total)? onProgress,
+  ) async* {
+    if (onProgress == null) {
+      yield* bytes;
+      return;
+    }
+    var sent = 0;
+    await for (final chunk in bytes) {
+      sent += chunk.length;
+      onProgress(sent, total);
+      yield chunk;
+    }
+  }
+
+  /// Quotes a value for a Drive `q` query: backslashes and apostrophes.
+  static String _queryEscape(String value) =>
+      value.replaceAll(r'\', r'\\').replaceAll("'", r"\'");
+
+  static String? _stringOf(Object? value) =>
+      value is String && value.isNotEmpty ? value : null;
+
+  static int? _optionalBytes(Object? value) {
+    if (value is num) return value.toInt();
+    if (value is String) return int.tryParse(value);
+    return null;
+  }
+
+  static final Random _random = Random.secure();
+
+  static String _randomHex() => List.generate(
+    16,
+    (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+  ).join();
+
+  static String _codeVerifier() {
+    const alphabet =
+        'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~';
+    return List.generate(
+      96,
+      (_) => alphabet[_random.nextInt(alphabet.length)],
+    ).join();
+  }
+}

@@ -1,0 +1,421 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import 'package:mornye/services/drive/drive_api.dart';
+import 'package:mornye/services/network_storage_service.dart';
+import 'package:mornye/services/secure_storage_options.dart';
+import 'package:mornye/utils/logger.dart';
+
+final _log = AppLogger('DriveService');
+
+/// The `network://` connection id Google Drive registers, so cloud tracks
+/// play through the same loopback proxy as SMB, WebDAV and Subsonic sources.
+const String driveConnectionId = 'drive';
+
+/// The Drive folder Mornye uploads into, at the account's Drive root.
+const String driveFolderName = 'Mornye';
+
+/// Google Drive as Mornye Cloud Storage: sign-in, token refresh, the upload
+/// target folder and the `network://drive/...` connection the player, the
+/// browse UI and the playback cache resolve through.
+///
+/// The account never leaves this service: the OAuth session sits in the
+/// platform secure store, the loopback proxy carries the Bearer token, and
+/// queue items keep only opaque `network://drive/<fileId>/<fileName>`
+/// sources. Follows the scrobbling services' lifecycle (Last.fm,
+/// ListenBrainz): a [ChangeNotifier] the settings page watches.
+class DriveService extends ChangeNotifier {
+  DriveService._();
+
+  static final DriveService instance = DriveService._();
+
+  static const _sessionKey = 'drive_session_v1';
+  static const _settingsKey = 'drive_settings_v1';
+  static const _storage = FlutterSecureStorage(
+    aOptions: secureStorageAndroidOptions,
+    mOptions: secureStorageMacOsOptions,
+  );
+
+  DriveApi? _api;
+  DriveTokens? _session;
+  DriveAccount? _account;
+  Future<void>? _initializing;
+  Future<String>? _refreshing;
+  bool _busy = false;
+  String? _problem;
+  String? _folderId;
+  bool _autoPush = false;
+  String? _clientId;
+  bool _settingsLoaded = false;
+
+  /// Whether [signIn] or [refreshQuota] is running, for the settings UI.
+  bool get busy => _busy;
+
+  /// The last sign-in or storage failure, shown until the next attempt.
+  String? get problem => _problem;
+
+  bool get connected => _session != null;
+
+  /// The signed-in account's e-mail address, or null.
+  String? get accountEmail => _account?.email;
+
+  /// Drive storage numbers of the signed-in account.
+  DriveAccount? get account => _account;
+
+  /// Whether finished downloads upload to Drive automatically. Off until
+  /// the user opts in, so nothing leaves the device unasked.
+  bool get autoPushToDrive => _autoPush;
+
+  /// The folder uploads land in; null until the connection is verified.
+  String? get folderId => _folderId;
+
+  /// The OAuth client ID in use: the user's Settings entry, else the
+  /// `DRIVE_CLIENT_ID` build define.
+  String get effectiveClientId => _clientId?.trim() ?? '';
+
+  String get _apiClientId => effectiveClientId.isNotEmpty
+      ? effectiveClientId
+      : DriveApi.defaultDriveClientId;
+
+  bool get clientIdConfigured => _apiClientId.trim().isNotEmpty;
+
+  /// The API client for the client ID in use.
+  DriveApi get _driveApi {
+    final wanted = _apiClientId;
+    final existing = _api;
+    if (existing != null && existing.clientId == wanted) {
+      return existing;
+    }
+    existing?.close();
+    return _api = DriveApi(clientId: wanted);
+  }
+
+  /// Reads the session and switches, once, from the secure store. Safe to
+  /// call from every entry point (upload queue, settings, network browse).
+  Future<void> initialize() =>
+      _initializing ??= _initialize().whenComplete(() {
+        _initializing = null;
+      });
+
+  Future<void> _initialize() async {
+    if (_settingsLoaded) return;
+    _settingsLoaded = true;
+    await _readSettings();
+    try {
+      final raw = await _storage.read(key: _sessionKey);
+      if (raw != null && raw.trim().isNotEmpty) {
+        _session = DriveTokens.fromJson(_jsonDecodeMap(raw));
+      }
+    } catch (error) {
+      _log.w('Could not restore the Drive session: $error');
+      _session = null;
+    }
+    if (_session != null) {
+      _installTokenHook();
+      unawaited(_registerConnection());
+      unawaited(refreshQuota());
+    }
+    notifyListeners();
+  }
+
+  /// Runs the loopback sign-in. Declining the consent page is not an error:
+  /// the state simply stays disconnected.
+  Future<void> connect() async {
+    await initialize();
+    if (_busy || connected) return;
+    if (_apiClientId.trim().isEmpty) {
+      _problem = 'Add your Google OAuth client ID first';
+      notifyListeners();
+      return;
+    }
+    _busy = true;
+    _problem = null;
+    notifyListeners();
+    try {
+      final tokens = await _driveApi.signIn(openBrowser: _openBrowser);
+      if (tokens == null) {
+        _problem = null;
+        return;
+      }
+      _session = tokens;
+      await _persistSession();
+      _installTokenHook();
+      await _registerConnection();
+      unawaited(refreshQuota());
+      unawaited(ensureFolder());
+    } on DriveApiException catch (error) {
+      _session = null;
+      _problem = error.message;
+    } catch (error) {
+      _session = null;
+      _problem = 'Google Drive sign-in failed';
+      _log.w('Drive sign-in failed: $error');
+    } finally {
+      _busy = false;
+      notifyListeners();
+    }
+  }
+
+  /// Signs out. The Drive files and the local cloud-track mappings stay, so
+  /// signing in again brings the cloud library straight back.
+  Future<void> disconnect() async {
+    _session = null;
+    _account = null;
+    _problem = null;
+    _refreshing = null;
+    try {
+      await _storage.delete(key: _sessionKey);
+    } catch (_) {}
+    NetworkStorageService.instance.driveAccessToken = null;
+    try {
+      await NetworkStorageService.instance.remove(driveConnectionId);
+    } catch (error) {
+      _log.w('Could not remove the Drive connection: $error');
+    }
+    notifyListeners();
+  }
+
+  /// Turns Auto-push after download on or off.
+  Future<void> setAutoPushToDrive(bool value) async {
+    if (_autoPush == value) return;
+    _autoPush = value;
+    await _saveSettings();
+    notifyListeners();
+  }
+
+  /// Sets the user's OAuth client ID (a Google Cloud "Desktop app" client).
+  Future<void> setClientId(String value) async {
+    final trimmed = value.trim();
+    if (_clientId == trimmed) return;
+    _clientId = trimmed;
+    _problem = null;
+    await _saveSettings();
+    notifyListeners();
+  }
+
+  /// Reloads the account and Drive storage numbers.
+  Future<void> refreshQuota() async {
+    if (_session == null) return;
+    try {
+      final token = await accessToken();
+      _account = await _driveApi.account(token);
+    } on DriveApiException catch (error) {
+      _log.w('Could not read the Drive account: ${error.message}');
+      if (error.statusCode == 401 || error.statusCode == 403) {
+        await _handleAuthorizationFailure();
+      }
+    } catch (error) {
+      _log.w('Could not read the Drive account: $error');
+    }
+    notifyListeners();
+  }
+
+  /// A currently valid access token, refreshing first when the stored one
+  /// is about to expire. Concurrent callers share one refresh.
+  Future<String> accessToken() async {
+    final session = _session;
+    if (session == null) {
+      throw const DriveApiException('Google Drive is not connected');
+    }
+    if (!session.expiresWithin(const Duration(minutes: 1))) {
+      return session.accessToken;
+    }
+    final pending = _refreshing ??= _refreshSession(session);
+    try {
+      return (await pending).accessToken;
+    } finally {
+      if (identical(_refreshing, pending)) _refreshing = null;
+    }
+  }
+
+  /// Drops the cached access token and forces a refresh, for a 401 answer.
+  Future<String> forceAccessToken() async {
+    final session = _session;
+    if (session == null) {
+      throw const DriveApiException('Google Drive is not connected');
+    }
+    final pending = _refreshing ??= _refreshSession(session);
+    try {
+      return (await pending).accessToken;
+    } finally {
+      if (identical(_refreshing, pending)) _refreshing = null;
+    }
+  }
+
+  /// Ensures the "Mornye" folder exists at the Drive root and returns its
+  /// id, creating it once. The id travels on the network connection, so
+  /// browsing needs no Drive call.
+  Future<String> ensureFolder() async {
+    final token = await accessToken();
+    final existing = _folderId ?? await _driveApi.findFolder(
+      token,
+      driveFolderName,
+    );
+    if (existing != null && existing.isNotEmpty) {
+      if (_folderId != existing) {
+        _folderId = existing;
+        await _saveSettings();
+        unawaited(_registerConnection());
+      }
+      return existing;
+    }
+    final created = await _driveApi.createFolder(token, driveFolderName);
+    _folderId = created;
+    await _saveSettings();
+    unawaited(_registerConnection());
+    return created;
+  }
+
+  /// Uploads [file] into the Mornye folder as [name], reconciling retries:
+  /// a same-named file of the same size in the folder is the finished
+  /// upload, and a same-named file of a different size receives a numbered
+  /// suffix, as network uploads do, instead of being replaced.
+  Future<DriveFileMeta> uploadFile(
+    File file, {
+    required String name,
+    void Function(int sent, int total)? onProgress,
+  }) async {
+    final folderId = await ensureFolder();
+    final size = await file.length();
+    var target = name;
+    for (var attempt = 2; attempt < 100; attempt++) {
+      final token = await accessToken();
+      final existing = await _driveApi.findFileInFolder(
+        token,
+        folderId: folderId,
+        name: target,
+      );
+      if (existing == null) {
+        return _driveApi.uploadFile(
+          token,
+          name: target,
+          folderId: folderId,
+          file: file,
+          onProgress: onProgress,
+        );
+      }
+      if (size > 0 && existing.size == size) {
+        // The interrupted upload finished on the server already.
+        _log.i('Drive upload of "$name" reconciled with an existing file');
+        return existing;
+      }
+      target = _suffixed(name, attempt);
+    }
+    throw const DriveApiException('Could not find a free file name on Drive');
+  }
+
+  // ---------------------------------------------------------------- helpers
+
+  Future<DriveTokens> _refreshSession(DriveTokens session) async {
+    try {
+      final refreshed = await _driveApi.refresh(session);
+      _session = refreshed;
+      await _persistSession();
+      return refreshed;
+    } on DriveApiException catch (error) {
+      if (!error.retryable && _session == session) {
+        // A revoked or expired grant: sign in again is the only way on.
+        await _handleAuthorizationFailure();
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> _handleAuthorizationFailure() async {
+    await disconnect();
+    _problem = 'Google Drive is signed out — connect it again';
+    notifyListeners();
+  }
+
+  void _installTokenHook() {
+    // The loopback proxy adds this Bearer token to every Drive media and
+    // listing request; no other layer ever sees it.
+    NetworkStorageService.instance.driveAccessToken = () => accessToken();
+  }
+
+  Future<void> _registerConnection() async {
+    final session = _session;
+    if (session == null) return;
+    try {
+      await NetworkStorageService.instance.save(
+        NetworkConnection(
+          id: driveConnectionId,
+          name: 'Google Drive',
+          protocol: NetworkProtocol.googleDrive,
+          // A syntactically valid https root; Drive URLs are built from the
+          // file ids in the path, never from this address.
+          address: 'https://www.googleapis.com/',
+          driveFolderId: _folderId,
+        ),
+      );
+    } catch (error) {
+      _log.w('Could not register the Drive connection: $error');
+    }
+  }
+
+  static Future<bool> _openBrowser(Uri url) =>
+      launchUrl(url, mode: LaunchMode.externalApplication);
+
+  Future<void> _persistSession() async {
+    final session = _session;
+    try {
+      if (session == null) {
+        await _storage.delete(key: _sessionKey);
+      } else {
+        await _storage.write(key: _sessionKey, value: jsonEncode(session.toJson()));
+      }
+    } catch (error) {
+      _log.w('Could not persist the Drive session: $error');
+    }
+  }
+
+  Future<void> _readSettings() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_settingsKey);
+      if (raw == null || raw.isEmpty) return;
+      final json = _jsonDecodeMap(raw);
+      _clientId = _stringOf(json['clientId']);
+      _autoPush = json['autoPush'] == true;
+      _folderId = _stringOf(json['folderId']);
+    } catch (error) {
+      _log.w('Could not read the Drive settings: $error');
+    }
+  }
+
+  Future<void> _saveSettings() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_settingsKey, jsonEncode({
+        if (_clientId != null && _clientId!.isNotEmpty) 'clientId': _clientId,
+        'autoPush': _autoPush,
+        if (_folderId != null && _folderId!.isNotEmpty) 'folderId': _folderId,
+      }));
+    } catch (error) {
+      _log.w('Could not save the Drive settings: $error');
+    }
+  }
+
+  static String _suffixed(String name, int attempt) {
+    final dot = name.lastIndexOf('.');
+    final base = dot > 0 ? name.substring(0, dot) : name;
+    final extension = dot > 0 ? name.substring(dot) : '';
+    return '$base ($attempt)$extension';
+  }
+
+  static String? _stringOf(Object? value) =>
+      value is String && value.trim().isNotEmpty ? value.trim() : null;
+
+  static Map<String, dynamic> _jsonDecodeMap(String raw) {
+    final decoded = jsonDecode(raw);
+    if (decoded is Map<String, dynamic>) return decoded;
+    if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    throw const FormatException('Not a JSON object');
+  }
+}
