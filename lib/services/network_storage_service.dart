@@ -1097,27 +1097,30 @@ class NetworkStorageService {
         response.statusCode == HttpStatus.unauthorized &&
         !driveAuthRefreshed) {
       await _discardResponse(response);
+      // The forced refresh failing (a revoked session disconnects) falls
+      // through to the 401; the replayed request keeps its own errors.
+      String? fresh;
       try {
-        final fresh = await driveAccessToken?.call(force: true);
-        if (fresh != null && fresh.isNotEmpty) {
-          return _request(
-            client,
-            c,
-            method,
-            uri,
-            range: range,
-            dav: dav,
-            davDepth: davDepth,
-            directoryListing: directoryListing,
-            redirects: redirects,
-            headers: headers,
-            upload: upload,
-            checkpoint: checkpoint,
-            progress: progress,
-            driveAuthRefreshed: true,
-          );
-        }
+        fresh = await driveAccessToken?.call(force: true);
       } catch (_) {}
+      if (fresh != null && fresh.isNotEmpty) {
+        return await _request(
+          client,
+          c,
+          method,
+          uri,
+          range: range,
+          dav: dav,
+          davDepth: davDepth,
+          directoryListing: directoryListing,
+          redirects: redirects,
+          headers: headers,
+          upload: upload,
+          checkpoint: checkpoint,
+          progress: progress,
+          driveAuthRefreshed: true,
+        );
+      }
       throw const HttpException('Server returned 401');
     }
     return response;

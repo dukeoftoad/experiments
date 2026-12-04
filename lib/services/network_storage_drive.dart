@@ -12,7 +12,7 @@ part of 'network_storage_service.dart';
 ///
 /// Sources built by earlier versions are plain `<fileId>/<fileName>`;
 /// [driveFileIdOf] and [driveEntryName] read both shapes.
-const RegExp _driveIdPattern = RegExp(r'^[A-Za-z0-9_-]{15,}$');
+final RegExp _driveIdPattern = RegExp(r'^[A-Za-z0-9_-]{15,}$');
 
 /// The path segment/path of Drive file [id] named [name].
 String driveEntryPath(String id, String name) => '$id~$name';
@@ -116,13 +116,13 @@ Uri driveListQuery(String folderId, String? pageToken) =>
   );
 }
 
-bool _isDriveFolder(Map raw) =>
+bool _isDriveFolder(Map<dynamic, dynamic> raw) =>
     raw['mimeType'] == 'application/vnd.google-apps.folder';
 
 /// Real files and folders only: Google-native documents cannot be streamed
 /// as audio, and names the network path rules reject would otherwise fail
 /// the whole listing downstream.
-bool _driveListable(Map raw) {
+bool _driveListable(Map<dynamic, dynamic> raw) {
   final mimeType = raw['mimeType'];
   if (mimeType is String &&
       mimeType.startsWith('application/vnd.google-apps.') &&
