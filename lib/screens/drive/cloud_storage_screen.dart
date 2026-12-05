@@ -34,8 +34,26 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
   /// keeps the last count but shows "counting" again — a hard-coded 0
   /// read like the folder losing its tracks.
   var _countKnown = false;
+
+  /// Whether the latest count attempt failed. An unanswered listing must
+  /// not sit on "counting tracks…" forever: the row says what happened
+  /// and offers the retry, instead of looking like an empty folder.
+  var _countFailed = false;
   var _counting = false;
   var _clearing = false;
+
+  /// The Drive folder line: the real count from Drive, a retry line for a
+  /// listing that did not answer, or the counting state in between.
+  String get _folderCountLine {
+    if (_countFailed && !_counting) {
+      return 'Mornye · could not count — tap to retry';
+    }
+    if (_countKnown) {
+      return 'Mornye · $_cloudTrackCount '
+          '${_cloudTrackCount == 1 ? 'track' : 'tracks'}';
+    }
+    return 'Mornye · counting tracks…';
+  }
 
   @override
   void initState() {
@@ -58,7 +76,7 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
     // Drive side alike — not just the tracks this app pushed itself. The
     // count runs through ensureFolder, so a folder deleted on Drive is
     // re-found (or recreated) before it is listed; a failed listing
-    // shows "counting" instead of pretending the folder is empty.
+    // shows a retry line instead of pretending the folder is empty.
     if (_counting) return;
     _counting = true;
     try {
@@ -67,10 +85,16 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
         setState(() {
           _cloudTrackCount = count;
           _countKnown = true;
+          _countFailed = false;
         });
       }
     } catch (_) {
-      if (mounted) setState(() => _countKnown = false);
+      if (mounted) {
+        setState(() {
+          _countKnown = false;
+          _countFailed = true;
+        });
+      }
     } finally {
       _counting = false;
     }
@@ -411,10 +435,7 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
           SettingsItem(
             icon: Icons.folder_outlined,
             title: 'Drive folder',
-            subtitle: _countKnown
-                ? 'Mornye · $_cloudTrackCount '
-                      '${_cloudTrackCount == 1 ? 'track' : 'tracks'}'
-                : 'Mornye · counting tracks…',
+            subtitle: _folderCountLine,
             onTap: _counting ? null : () => unawaited(_refreshCount()),
           ),
           SettingsItem(
@@ -433,8 +454,10 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
             SettingsItem(
               icon: Icons.schedule,
               title: 'Upload queue',
-              subtitle:
-                  '${uploads.pendingCount} waiting — tap to try again now',
+              subtitle: uploads.nextFileName != null
+                  ? '${uploads.pendingCount} waiting — next: '
+                        '${uploads.nextFileName} — tap to try again now'
+                  : '${uploads.pendingCount} waiting — tap to try again now',
               onTap: () => unawaited(uploads.retryFailed()),
             ),
           if (uploads.failedCount > 0)

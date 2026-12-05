@@ -55,8 +55,20 @@ class DriveUploadQueue extends ChangeNotifier {
   /// Bytes sent and total of [current], when the Drive session answers.
   ({int sent, int total})? currentProgress;
 
-  /// The most recent failure, shown with its retry action.
+  /// The most recent failure, shown with its retry action. Also carries
+  /// the journal's own reason across an app restart: the retry card would
+  /// otherwise say only "The last upload failed" for failures the user
+  /// cannot diagnose anymore.
   String? lastError;
+
+  /// The file name the queue will push next, when the journal recorded
+  /// one — the Cloud Storage page's waiting line. Restored rows without a
+  /// recorded name stay unnamed until their upload resolves it.
+  String? get nextFileName {
+    final job = _pending.isNotEmpty ? _pending.first : null;
+    final name = job?.fileName?.trim() ?? '';
+    return name.isEmpty ? null : name;
+  }
 
   /// The local path whose push last finished, and the one whose last
   /// attempt failed. A manual "upload to Drive" run tracks its own batch
@@ -271,9 +283,24 @@ class DriveUploadQueue extends ChangeNotifier {
 
   Future<void> _loadCounts() async {
     final rows = await HistoryDatabase.instance.pendingCloudUploads();
-    _failedCount = rows
-        .where((row) => ((row['attempts'] as num?) ?? 0) > 0)
-        .length;
+    var failed = 0;
+    String? journalError;
+    for (final row in rows) {
+      if (((row['attempts'] as num?) ?? 0) <= 0) continue;
+      failed++;
+      // The newest queued failure speaks for the whole card: rows come
+      // ordered oldest first, so the last failed row seen is the latest
+      // one the queue has.
+      final error = (row['last_error'] as String?)?.trim() ?? '';
+      if (error.isNotEmpty) {
+        journalError = error;
+      }
+    }
+    _failedCount = failed;
+    // A restart clears the in-memory error but never the journal's: keep
+    // the in-memory one when it is fresher, fall back to the journal's
+    // when there is nothing to show yet.
+    lastError ??= journalError;
   }
 
   Future<void> _drain() async {
@@ -414,7 +441,9 @@ class DriveUploadQueue extends ChangeNotifier {
         // accounted, or its progress would wait on a path that never
         // uploads again.
         _log.w('Cloud upload source is gone: $source');
-        lastError ??= 'The file is gone from the device';
+        // Direct, not ??=: a stale error from an earlier job must not
+        // stand in for this one's reason on the retry card.
+        lastError = 'The file is gone from the device';
         lastFinishedPath = null;
         lastFailedPath = source;
         await history.finishCloudUpload(source);

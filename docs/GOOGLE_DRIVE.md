@@ -62,6 +62,14 @@ network song uses, so the player's existing local-file → network fallback
 streams it from the cloud. A row that already carries another network
 origin keeps it.
 
+The Cloud Storage page reads its lines from the journal: the **Upload
+queue** line names the next file it will push, and the **Retry failed
+uploads** card shows the failure reason the queue recorded — including
+across an app restart, where the journal's own reason is shown instead of
+a generic message. A Drive listing that fails to answer leaves the **Drive
+folder** line on "could not count — tap to retry" rather than a number
+that would read as an empty folder.
+
 ## Setup (one time, in Google Cloud Console)
 
 1. Create a project (any name, e.g. "Mornye Drive") at
