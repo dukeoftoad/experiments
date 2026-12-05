@@ -206,6 +206,24 @@ Future<Uint8List?> _photo(_Side side) async {
   return path == null ? null : File(path).readAsBytes();
 }
 
+/// Waits until [side]'s picture reads as [bytes]: the profile leads
+/// across the link and the picture's bytes follow it, a few event-loop
+/// turns behind on a busy runner.
+Future<void> _photoArrives(_Side side, Uint8List bytes) async {
+  for (var attempt = 0; attempt < 300; attempt++) {
+    final photo = await _photo(side);
+    if (photo != null && photo.length == bytes.length) {
+      var same = true;
+      for (var i = 0; i < bytes.length && same; i++) {
+        if (photo[i] != bytes[i]) same = false;
+      }
+      if (same) return;
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+  fail('Timed out waiting for the picture to arrive');
+}
+
 Future<void> _edit(
   _Side side, {
   String? name,
@@ -354,7 +372,7 @@ void main() {
         'scope': LinkSyncScopes.profile,
       });
       await _eventually(() => phone.store.profile.name == 'Ann B');
-      expect(await _photo(phone), _png(2));
+      await _photoArrives(phone, _png(2));
       expect(client.posts, hasLength(posts + 1));
       expect(client.replies.last.containsKey('photo'), isTrue);
     });
@@ -384,7 +402,7 @@ void main() {
       await _edit(phone, name: 'Phone name', photo: _png(4));
       _connect(phone, desk);
       await _eventually(() => desk.store.profile.name == 'Phone name');
-      expect(await _photo(desk), _png(4));
+      await _photoArrives(desk, _png(4));
       expect(phone.store.profile.name, 'Phone name');
       expect(await _photo(phone), _png(4));
     });
