@@ -56,8 +56,8 @@ class DriveService extends ChangeNotifier {
 
   /// Whether [_folderId] was confirmed live on Drive this session. Resets
   /// on sign-out and on any 404, so a folder deleted on Drive re-finds or
-  /// recreates itself instead of failing every upload with `File not
-  /// found: <id>` forever.
+  /// recreates itself instead of failing every upload with Drive's
+  /// "File not found" 404 forever.
   bool _folderVerified = false;
   bool _autoPush = false;
   String? _clientId;
@@ -405,7 +405,7 @@ class DriveService extends ChangeNotifier {
   ///
   /// The stored id is never trusted blindly: a folder deleted on Drive —
   /// or one saved under a previous account — used to stay in settings
-  /// forever, and every upload then died on Drive's `File not found: <id>`
+  /// forever, and every upload then died on Drive's `File not found: fileId`
   /// while "Retry" kept repeating it. The id is verified once per session
   /// (and again after any 404) through [DriveApi.folderIsAlive]; a dead id
   /// is dropped and re-found by name, else the folder is created fresh.

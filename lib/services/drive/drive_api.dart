@@ -422,7 +422,7 @@ class DriveApi {
   /// Whether [folderId] still resolves to a live, non-trashed Drive
   /// folder. The upload path must not trust a stored folder id forever: a
   /// folder deleted on Drive (or left over from an earlier account) made
-  /// every upload die with Drive's `File not found: <id>` 404. False only
+  /// every upload die with Drive's `File not found: fileId` 404. False only
   /// on a definitive 404; any other failure rethrows — network trouble is
   /// no verdict, and the caller retries later.
   Future<bool> folderIsAlive(String accessToken, String folderId) async {
