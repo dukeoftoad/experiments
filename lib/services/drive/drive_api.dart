@@ -665,7 +665,9 @@ class DriveApi {
       );
       request.add(bytes);
       final response = await request.close().timeout(_chunkTimeout);
-      return _sessionStepOf(response, 'The Drive upload chunk failed');
+      // Awaited inside the try so the client stays open until the body
+      // is fully read; the finally would close it too early otherwise.
+      return await _sessionStepOf(response, 'The Drive upload chunk failed');
     } finally {
       client.close(force: true);
     }
@@ -687,12 +689,11 @@ class DriveApi {
       final request = await client.openUrl('PUT', Uri.parse(sessionUri));
       request.followRedirects = false;
       request.contentLength = 0;
-      request.headers.set(
-        'content-range',
-        'bytes */${total == null ? '*' : total}',
-      );
+      request.headers.set('content-range', 'bytes */${total ?? '*'}');
       final response = await request.close().timeout(_shortTimeout);
-      return _sessionStepOf(
+      // Awaited inside the try, like the chunk transfer above: the client
+      // must live until the answer's body is read.
+      return await _sessionStepOf(
         response,
         'The Drive upload session did not answer',
       );
@@ -749,7 +750,7 @@ class DriveApi {
   }
 
   static String _contentRange(int start, int end, int? total) =>
-      'bytes $start-$end/${total == null ? '*' : total}';
+      'bytes $start-$end/${total ?? '*'}';
 
   void close() => _client.close();
 
