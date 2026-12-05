@@ -8,6 +8,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:mornye/services/drive/drive_api.dart';
+import 'package:mornye/services/drive/drive_stream_upload.dart';
+import 'package:mornye/services/drive_stream_upload_journal.dart';
+import 'package:mornye/services/download_stream_service.dart';
 import 'package:mornye/services/network_storage_service.dart';
 import 'package:mornye/services/secure_storage_options.dart';
 import 'package:mornye/utils/logger.dart';
@@ -60,6 +63,7 @@ class DriveService extends ChangeNotifier {
   /// "File not found" 404 forever.
   bool _folderVerified = false;
   bool _autoPush = false;
+  bool _directStreaming = false;
   String? _clientId;
   String? _clientSecret;
   bool _settingsLoaded = false;
@@ -81,6 +85,13 @@ class DriveService extends ChangeNotifier {
   /// Whether finished downloads upload to Drive automatically. Off until
   /// the user opts in, so nothing leaves the device unasked.
   bool get autoPushToDrive => _autoPush;
+
+  /// Whether new downloads stream their bytes straight into Drive
+  /// (Direct Google Drive streaming): the transfer uploads through a
+  /// resumable session, no local audio file is kept, and the track plays
+  /// from the cloud. Needs a connected account; when Drive is signed
+  /// out, downloads fall back to the device's own storage.
+  bool get directStreamingDownloads => _directStreaming;
 
   /// The folder uploads land in; null until the connection is verified.
   String? get folderId => _folderId;
@@ -250,6 +261,20 @@ class DriveService extends ChangeNotifier {
   Future<void> setAutoPushToDrive(bool value) async {
     if (_autoPush == value) return;
     _autoPush = value;
+    await _saveSettings();
+    notifyListeners();
+  }
+
+  /// Turns Direct Google Drive streaming on or off. Turning it on turns
+  /// Auto-push off: with every new download landing in Drive already,
+  /// there is nothing left to push afterwards, and two switches racing
+  /// the same file would only confuse the queue.
+  Future<void> setDirectStreamingDownloads(bool value) async {
+    if (_directStreaming == value) return;
+    _directStreaming = value;
+    if (value && _autoPush) {
+      _autoPush = false;
+    }
     await _saveSettings();
     notifyListeners();
   }
@@ -540,6 +565,63 @@ class DriveService extends ChangeNotifier {
     throw const DriveApiException('Could not find a free file name on Drive');
   }
 
+  /// Streams a download's bytes straight into a Drive resumable upload
+  /// session — the direct-streaming upload. The transfer is journal-backed
+  /// through [journal] and [itemId]: an interruption continues from the
+  /// session's own confirmed offset on the next attempt, and the
+  /// same-name/same-size reconciliation makes retries idempotent.
+  ///
+  /// A 404 restarts the transfer once on a freshly resolved folder, the
+  /// same self-healing round [uploadFile] uses.
+  Future<DriveStreamUploadOutcome> uploadStream({
+    required DriveStreamUploadJournal journal,
+    required String itemId,
+    required DownloadStreamSource Function(int resumeOffset) openSource,
+    required String fileName,
+    required String stagedPath,
+    String? mimeType,
+    String? historyId,
+    String trackId = '',
+    String service = '',
+    void Function(int sent, int total)? onProgress,
+    void Function()? checkpoint,
+  }) async {
+    Future<DriveStreamUploadOutcome> run() async {
+      final folderId = await ensureFolder();
+      final uploader = DriveStreamUploader(
+        api: _driveApi,
+        tokenProvider: ({bool force = false}) =>
+            force ? forceAccessToken() : accessToken(),
+        folderId: folderId,
+        journal: journal,
+      );
+      return uploader.upload(
+        itemId: itemId,
+        openSource: openSource,
+        fileName: fileName,
+        stagedPath: stagedPath,
+        mimeType: mimeType,
+        historyId: historyId,
+        trackId: trackId,
+        service: service,
+        onProgress: onProgress,
+        checkpoint: checkpoint,
+      );
+    }
+
+    try {
+      return await run();
+    } on DriveApiException catch (error) {
+      if ((error.statusCode ?? 0) != 404) rethrow;
+      _log.w(
+        'Drive stream upload hit a missing target (${error.message}) — '
+        'resolving the folder again and retrying once',
+      );
+      await _invalidateFolder();
+      return await run();
+    }
+  }
+
   // ---------------------------------------------------------------- helpers
 
   /// [ensureFolder] without letting its failure land as an unhandled async
@@ -660,6 +742,7 @@ class DriveService extends ChangeNotifier {
       final json = _jsonDecodeMap(raw);
       _clientId = _stringOf(json['clientId']);
       _autoPush = json['autoPush'] == true;
+      _directStreaming = json['directStreaming'] == true;
       _folderId = _stringOf(json['folderId']);
     } catch (error) {
       _log.w('Could not read the Drive settings: $error');
@@ -674,6 +757,7 @@ class DriveService extends ChangeNotifier {
         jsonEncode({
           if (_clientId != null && _clientId!.isNotEmpty) 'clientId': _clientId,
           'autoPush': _autoPush,
+          'directStreaming': _directStreaming,
           if (_folderId != null && _folderId!.isNotEmpty) 'folderId': _folderId,
         }),
       );

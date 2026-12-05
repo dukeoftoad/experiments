@@ -133,6 +133,21 @@ class DriveFileMeta {
   final String? mimeType;
 }
 
+/// One answered step of a chunked resumable session transfer: how many
+/// bytes Drive itself has confirmed, and the finished file once Drive
+/// answers 200/201.
+class DriveSessionStep {
+  const DriveSessionStep({required this.confirmed, this.meta});
+
+  /// Bytes Drive reported holding (`Range: bytes=0-N` means N+1).
+  final int confirmed;
+
+  /// The finished file, present only when the step completed the upload.
+  final DriveFileMeta? meta;
+
+  bool get complete => meta != null;
+}
+
 /// The Google OAuth error codes worth naming, most frequent first. The
 /// codes live in Google's `authError` blob and error pages verbatim.
 const List<String> _authErrorCodes = [
@@ -200,6 +215,16 @@ class DriveApi {
   );
   static const _consentTimeout = Duration(minutes: 5);
   static const _shortTimeout = Duration(seconds: 30);
+
+  /// 308 Resume Incomplete — Drive's "got it, send more" answer, which
+  /// dart:io's [HttpStatus] does not name.
+  static const int _resumeIncomplete = 308;
+
+  /// One chunk of a streaming upload gets far more room than a metadata
+  /// call: an 8 MiB chunk on a struggling mobile connection legitimately
+  /// takes minutes, and a chunk that times out only fails its own step —
+  /// the session keeps its confirmed bytes and the retry continues.
+  static const _chunkTimeout = Duration(minutes: 5);
 
   /// The token exchange gets more room than an ordinary API call: it runs
   /// right after the browser returns, when Android may just have resumed the
@@ -566,6 +591,165 @@ class DriveApi {
       client.close(force: true);
     }
   }
+
+  /// Starts a resumable upload session for [name] inside [folderId] and
+  /// returns the opaque session URI. The URI is a live credential: anyone
+  /// holding it can append bytes to the upload, so callers journal it in
+  /// the platform secure store, never in plain files.
+  ///
+  /// [contentLength] and [mimeType], when known, become the
+  /// `X-Upload-Content-Length`/`X-Upload-Content-Type` hints Google uses
+  /// to validate the transfer up front.
+  Future<String> initiateResumableSession(
+    String accessToken, {
+    required String name,
+    required String folderId,
+    String mimeType = 'application/octet-stream',
+    int? contentLength,
+  }) async {
+    final response = await _client
+        .post(
+          Uri.https('www.googleapis.com', '/upload/drive/v3/files', {
+            'uploadType': 'resumable',
+          }),
+          headers: {
+            'Authorization': 'Bearer $accessToken',
+            'Content-Type': 'application/json; charset=utf-8',
+            if (contentLength != null && contentLength > 0)
+              'X-Upload-Content-Length': '$contentLength',
+            'X-Upload-Content-Type': mimeType,
+          },
+          body: jsonEncode({
+            'name': name,
+            'parents': [folderId],
+          }),
+        )
+        .timeout(_shortTimeout);
+    if (response.statusCode != HttpStatus.ok) {
+      throw _errorOf(response, 'Could not start the Drive upload');
+    }
+    final sessionUri = response.headers['location'];
+    if (sessionUri == null || sessionUri.isEmpty) {
+      throw const DriveApiException('Drive did not answer an upload session');
+    }
+    return sessionUri;
+  }
+
+  /// Sends [bytes] — one 256 KiB-multiple chunk except the last — to an
+  /// open resumable session at [start], and reports what Drive confirmed.
+  ///
+  /// A per-chunk timeout bounds a stalled connection; errors keep
+  /// Google's status: 401 answers a dead token, 404/410 an expired
+  /// session, 5xx/429 a retryable failure.
+  Future<DriveSessionStep> putSessionChunk(
+    String accessToken, {
+    required String sessionUri,
+    required List<int> bytes,
+    required int start,
+    int? total,
+  }) async {
+    final client = HttpClient()
+      ..connectionTimeout = _shortTimeout
+      ..autoUncompress = false;
+    try {
+      final request = await client.openUrl('PUT', Uri.parse(sessionUri));
+      request.followRedirects = false;
+      request.contentLength = bytes.length;
+      request.headers.set(
+        HttpHeaders.contentTypeHeader,
+        'application/octet-stream',
+      );
+      request.headers.set(
+        'content-range',
+        _contentRange(start, start + bytes.length - 1, total),
+      );
+      request.add(bytes);
+      final response = await request.close().timeout(_chunkTimeout);
+      return _sessionStepOf(response, 'The Drive upload chunk failed');
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// Asks a resumable session how many bytes it already holds, without
+  /// sending any: an empty `PUT` with `Content-Range: bytes */<total>`.
+  /// A 308 answers through the `Range` header; 200/201 mean the session
+  /// already finished and carry the file; 404/410 mean it is gone.
+  Future<DriveSessionStep> querySessionStatus(
+    String accessToken, {
+    required String sessionUri,
+    int? total,
+  }) async {
+    final client = HttpClient()
+      ..connectionTimeout = _shortTimeout
+      ..autoUncompress = false;
+    try {
+      final request = await client.openUrl('PUT', Uri.parse(sessionUri));
+      request.followRedirects = false;
+      request.contentLength = 0;
+      request.headers.set(
+        'content-range',
+        'bytes */${total == null ? '*' : total}',
+      );
+      final response = await request.close().timeout(_shortTimeout);
+      return _sessionStepOf(
+        response,
+        'The Drive upload session did not answer',
+      );
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// Turns a session PUT answer into a [DriveSessionStep]. 308 Resume
+  /// Incomplete is the healthy in-between: the `Range` header counts the
+  /// bytes Drive holds. 200/201 finish the file. Anything else keeps
+  /// Google's status on the error, so the caller can tell a dead token
+  /// (401) from an expired session (404/410) from a retryable failure.
+  Future<DriveSessionStep> _sessionStepOf(
+    HttpClientResponse response,
+    String fallback,
+  ) async {
+    final body = await response.transform(utf8.decoder).join();
+    final status = response.statusCode;
+    if (status == _resumeIncomplete ||
+        status == HttpStatus.ok ||
+        status == HttpStatus.created) {
+      final confirmed = _confirmedOfRange(
+        response.headers.value(HttpHeaders.rangeHeader),
+      );
+      if (status == HttpStatus.ok || status == HttpStatus.created) {
+        final json = _decodeJson(body, 'The Drive upload answer was invalid');
+        final id = json['id'] as String?;
+        if (id == null || id.isEmpty) {
+          throw const DriveApiException('Drive did not answer a file id');
+        }
+        return DriveSessionStep(
+          confirmed: confirmed,
+          meta: DriveFileMeta(
+            id: id,
+            name: json['name'] as String? ?? '',
+            size: _optionalBytes(json['size']),
+            mimeType: json['mimeType'] as String?,
+          ),
+        );
+      }
+      return DriveSessionStep(confirmed: confirmed);
+    }
+    throw _errorFromBody(body, status, fallback);
+  }
+
+  /// `Range: bytes=0-1234` means 1235 confirmed bytes; absent or
+  /// unparsable means none.
+  static int _confirmedOfRange(String? range) {
+    if (range == null) return 0;
+    final match = RegExp(r'^bytes=0-(\d+)$').firstMatch(range.trim());
+    if (match == null) return 0;
+    return (int.tryParse(match.group(1)!) ?? -1) + 1;
+  }
+
+  static String _contentRange(int start, int end, int? total) =>
+      'bytes $start-$end/${total == null ? '*' : total}';
 
   void close() => _client.close();
 

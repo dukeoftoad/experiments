@@ -305,27 +305,42 @@ jobs:
           Release of Mornye with the **Google Drive Cloud Storage integration**:
           auto-push of finished downloads to a Drive "Mornye" folder and
           stream-back playback of tracks whose local copy is gone, alongside
-          SMB, WebDAV, HTTP/HTTPS and Subsonic sources.
+          SMB, WebDAV, HTTP/HTTPS and Subsonic sources — now with **True
+          Direct Streaming to Google Drive**.
 
-          ### Continued Drive fixes and faster CI
+          ### Direct streaming downloads
 
-          - **The Retry card shows the journal's own failure reason across
-            app restarts** — the actual message the queue recorded, instead
-            of a generic "The last upload failed".
-          - **The Upload queue line names the next file** it will push.
-          - **A failed folder count says so and offers the retry** — an
-            unanswered Drive listing no longer sits on "counting tracks…"
-            or reads like an empty folder.
-          - **A file gone from the device reports its own reason** on the
-            retry card, not a stale error from an earlier job.
-          - **CI and release builds are faster**: the ten-thousand-test
-            suite runs across four parallel shards, and the release build
-            reuses the Rust build cache, cutting tag-to-APK time hard.
-          - Also carried from v1.0.6: the self-healing upload pipeline —
-            stale-folder 404s resolve and retry once, storage documents
-            stage into durable app storage for restart-proof retries, the
-            Drive folder count reads straight from Drive, and uploads show
-            their real track names.
+          - **New downloads can transfer straight into Drive** — no local
+            audio file is kept. The download runs its full native pipeline
+            (verification, decryption, conversion, tag embedding) into an
+            app-private staging directory, streams into a Google resumable
+            upload session in 8 MiB chunks, and the staged copy is deleted
+            the moment Drive confirms the final byte.
+          - **Interruptions resume from Drive's own confirmed bytes**: the
+            transfer journal (with session URIs held in the platform secure
+            store) records every confirmed chunk, so an app killed
+            mid-upload continues where it left off instead of starting
+            over. An expired session restarts cleanly, and the
+            same-name/same-size reconciliation keeps retries from ever
+            duplicating a file.
+          - **The track lands in Downloads pointing at the cloud**: the
+            history row's source is the Drive file itself, so playback
+            streams from Drive through the same loopback proxy the other
+            network sources use, and the Library's Cloud filter lists it
+            from the first moment.
+          - **Per-chunk reliability**: every chunk is signed with a fresh
+            token (a 401 mid-stream refreshes once and continues),
+            retryable failures back off and retry per chunk, and a
+            five-minute chunk timeout bounds stalled requests.
+          - Turn it on in Settings → Cloud Storage ("Direct streaming
+            downloads") or from Settings → Files → Download Location; it
+            takes over the download destination, so Auto-push (now
+            redundant) switches itself off. Turning it off restores the
+            previous destination for new downloads — nothing already in
+            Drive is touched.
+          - Also carried: the retry card's own journal reason, named
+            upload queue lines, honest folder counts, and the self-healing
+            upload pipeline from v1.0.6–v1.0.7.
 
           > Build note: this APK is a **Lite** build — the optional Discord
           > Social SDK is excluded (it ships only as an encrypted third-party

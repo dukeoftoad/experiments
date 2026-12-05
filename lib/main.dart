@@ -20,6 +20,7 @@ import 'package:mornye/models/settings.dart';
 import 'package:mornye/models/theme_settings.dart';
 import 'package:mornye/providers/download_queue_provider.dart';
 import 'package:mornye/providers/drive_upload_provider.dart';
+import 'package:mornye/services/drive/drive_stream_recovery.dart';
 import 'package:mornye/providers/extension_provider.dart';
 import 'package:mornye/providers/local_library_provider.dart';
 import 'package:mornye/providers/media_kinds_wiring.dart';
@@ -935,12 +936,16 @@ class _EagerInitializationState extends ConsumerState<EagerInitialization>
     // restart. Best-effort and quiet: a failed restore only leaves Drive
     // disconnected, as the Cloud Storage page would show. The upload queue
     // follows, so journaled pushes keep their "retried across restarts"
-    // promise without a visit to the Cloud Storage page.
+    // promise without a visit to the Cloud Storage page. The direct
+    // streaming journal follows the same beat: interrupted transfers
+    // surface on the Cloud Storage page, and staging debris from hard
+    // kills is swept.
     unawaited(
       DriveService.instance
           .initialize()
           .then((_) {
             ref.read(driveUploadQueueProvider);
+            return DriveStreamRecovery.instance.recover();
           })
           .catchError((Object error) {
             _log.w('Could not restore the Google Drive session: $error');

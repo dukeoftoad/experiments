@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:mornye/providers/drive_stream_download_provider.dart';
 import 'package:mornye/providers/drive_upload_provider.dart';
 import 'package:mornye/services/drive/drive_api.dart';
 import 'package:mornye/services/drive/drive_phone_cleanup.dart';
@@ -307,6 +308,7 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
   Widget build(BuildContext context) {
     final drive = DriveService.instance;
     final uploads = ref.watch(driveUploadQueueProvider);
+    final transfers = ref.watch(driveStreamTransfersProvider);
     return MornyeSettingsTheme(
       child: Scaffold(
         body: CustomScrollView(
@@ -321,8 +323,9 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
                   ),
                   SliverToBoxAdapter(
                     child: ListenableBuilder(
-                      listenable: Listenable.merge([drive, uploads]),
-                      builder: (context, _) => _group(context, drive, uploads),
+                      listenable: Listenable.merge([drive, uploads, transfers]),
+                      builder: (context, _) =>
+                          _group(context, drive, uploads, transfers),
                     ),
                   ),
                   const SliverToBoxAdapter(
@@ -338,11 +341,19 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
                         'any Library selection from the track menus, and '
                         'finished downloads upload while Auto-push is on — '
                         'every push waits in a queue that survives app '
-                        'restarts and retries from the entries above. Clear '
-                        'my phone deletes local copies whose Drive copy '
-                        'verifies, so the tracks keep streaming from Drive '
-                        'while the space comes back. Signing out keeps the '
-                        'files and the cloud library.',
+                        'restarts and retries from the entries above. '
+                        'Direct streaming sends new downloads straight '
+                        'into Drive instead: the transfer uploads through '
+                        'a resumable session in 8 MiB chunks, an '
+                        'interruption continues from the bytes Drive '
+                        'already confirmed, the staged copy is deleted '
+                        'the moment the upload lands, and the track '
+                        'streams from Drive — no local audio file is '
+                        'kept. Clear my phone deletes local copies whose '
+                        'Drive copy verifies, so the tracks keep '
+                        'streaming from Drive while the space comes back. '
+                        'Signing out keeps the files and the cloud '
+                        'library.',
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ),
@@ -360,6 +371,7 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
     BuildContext context,
     DriveService drive,
     DriveUploadQueue uploads,
+    DriveStreamTransfers transfers,
   ) {
     final connected = drive.connected;
     final account = drive.account;
@@ -426,9 +438,23 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
           title: 'Auto-push after download',
           subtitle: 'Uploads each finished download to Drive',
           value: drive.autoPushToDrive,
+          enabled: connected && !drive.directStreamingDownloads,
+          onChanged: connected && !drive.directStreamingDownloads
+              ? (value) => unawaited(drive.setAutoPushToDrive(value))
+              : null,
+        ),
+        SettingsSwitchItem(
+          icon: Icons.cloud_sync_outlined,
+          title: 'Direct streaming downloads',
+          subtitle: drive.directStreamingDownloads
+              ? 'New downloads go straight to Drive — nothing kept on the '
+                    'phone'
+              : 'Stream each new download into Drive instead of saving it '
+                    'locally',
+          value: drive.directStreamingDownloads,
           enabled: connected,
           onChanged: connected
-              ? (value) => unawaited(drive.setAutoPushToDrive(value))
+              ? (value) => unawaited(_setDirectStreaming(drive, value))
               : null,
         ),
         if (connected) ...[
@@ -443,6 +469,21 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
             title: 'Drive storage',
             subtitle: _storageLine(account),
           ),
+          if (transfers.active.isNotEmpty)
+            SettingsItem(
+              icon: Icons.cloud_sync,
+              title: 'Streaming to Drive',
+              subtitle: _driveStreamLine(transfers),
+              showDivider: transfers.failedCount > 0,
+            ),
+          if (transfers.failedCount > 0)
+            SettingsItem(
+              icon: Icons.refresh,
+              title: 'Interrupted direct transfers',
+              subtitle:
+                  transfers.lastError ??
+                  'The last direct streaming transfer was interrupted',
+            ),
           if (uploads.current != null)
             SettingsItem(
               icon: Icons.sync,
@@ -505,6 +546,43 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
     }
     final percent = (100 * used / limit).clamp(0, 100).toStringAsFixed(1);
     return '${formatBytes(used)} of ${formatBytes(limit)} · $percent%';
+  }
+
+  /// Enabling direct streaming takes over the download destination —
+  /// a confirmation first, because downloads that always went to the
+  /// phone's storage start landing in Drive instead.
+  Future<void> _setDirectStreaming(DriveService drive, bool value) async {
+    if (!value) {
+      await drive.setDirectStreamingDownloads(false);
+      return;
+    }
+    final proceed = await showAppConfirmDialog(
+      context,
+      title: 'Stream downloads to Google Drive?',
+      message:
+          'New downloads transfer straight into the Mornye folder on '
+          'Drive — the audio is never kept on this device, plays back '
+          'from the cloud, and an interrupted transfer continues from '
+          'where Drive confirmed the bytes. Existing downloads and the '
+          'local download folder are untouched.',
+      confirmLabel: 'Stream to Drive',
+      cancelLabel: 'Not now',
+    );
+    if (!proceed || !mounted) return;
+    await drive.setDirectStreamingDownloads(true);
+  }
+
+  static String _driveStreamLine(DriveStreamTransfers transfers) {
+    final active = transfers.active.values.toList();
+    if (active.isEmpty) return 'No transfer';
+    final first = active.first;
+    final prefix = active.length > 1 ? '${active.length} transfers — ' : '';
+    if (first.total <= 0) {
+      return '$prefix${first.fileName}';
+    }
+    final percent = (100 * first.sent / first.total).clamp(0, 100);
+    return '$prefix${first.fileName} • ${formatBytes(first.sent)} / '
+        '${formatBytes(first.total)} (${percent.toStringAsFixed(0)}%)';
   }
 
   static String _progressLine(DriveUploadQueue uploads) {

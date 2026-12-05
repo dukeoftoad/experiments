@@ -18,6 +18,20 @@ library stay, so signing in again brings everything straight back.
   database: an app killed mid-upload retries after the next start, without
   downloading the song again. A push failure never marks the download
   itself as failed — the Cloud Storage page shows the queue and a retry.
+- **Direct streaming downloads** (off until you turn it on, and it turns
+  Auto-push off): new downloads transfer straight into the **Mornye**
+  folder on Drive instead of landing on the device. The audio is staged in
+  the app's private cache while the native download finishes, streams into
+  a Google resumable upload session in 8 MiB chunks, and the staged copy
+  is deleted the moment Drive confirms the final byte — no local audio
+  file is kept. The track lands in Downloads with its
+  `network://drive/...` source and plays from the cloud. An interruption
+  (app killed, connection lost) continues from the bytes Drive itself has
+  confirmed — the transfer never restarts from zero while the staged bytes
+  survive, and an expired session re-uploads with the same-name/same-size
+  reconciliation so nothing duplicates. Download decryption, format
+  conversion, tag embedding and cover art all still run — on the staged
+  copy — before the upload.
 - **Stream back**: a track whose device copy is gone (deleted to free
   space, or after moving devices) plays straight from Drive. Playback,
   seeking, gapless prefetch and the offline copy all work through the same
@@ -69,6 +83,24 @@ across an app restart, where the journal's own reason is shown instead of
 a generic message. A Drive listing that fails to answer leaves the **Drive
 folder** line on "could not count — tap to retry" rather than a number
 that would read as an empty folder.
+
+## Direct streaming behavior
+
+Direct streaming changes the destination, not the download: the native
+provider pipeline — staged resumable download, verification, container
+probing, decryption, conversion, embedding — runs unchanged, into an
+app-private staging directory instead of the music folder. Only then do
+the bytes move on: the streaming uploader pipes them into a Drive
+resumable session (8 MiB chunks, each a 256 KiB multiple, the final chunk
+the remainder), Drive's `Range` answers advance a durable journal, and
+the staged file dies on confirmation. Turning direct streaming off
+restores the previous destination for new downloads; nothing already in
+Drive is touched, and the tracks keep streaming from the cloud either
+way. While direct streaming is on, the download queue row shows
+"Uploading to Google Drive" with a live percentage, and the Cloud Storage
+page shows the transfers in flight and the interrupted ones the journal
+holds. External `.lrc` lyric sidecars are not uploaded in this mode yet;
+embedded lyrics are.
 
 ## Setup (one time, in Google Cloud Console)
 

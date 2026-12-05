@@ -208,3 +208,124 @@ Modified:
   time.
 - Android: hold a foreground-service lease for long upload batches
   (`acquireNetworkEditWork`-style) if users report background kills.
+
+---
+
+# True Direct Streaming to Google Drive — Implementation Notes (v1.0.8)
+
+The direct-streaming proposal (provider bytes → Drive resumable upload
+session, never a complete local audio file) was implemented with the same
+"audit first" discipline as the 5.5.0 integration. The audit's decisive
+finding: **Mornye's provider bytes exist only inside the native Rust
+download engine** — the extension provider contract (`file.download(url,
+path)`) writes the staged, resumable, verified file, and every
+post-download step (decryption, FFmpeg conversion, tag embedding,
+ReplayGain) is file-based. A byte-for-byte provider→Drive pipe would need
+a new cross-boundary chunk channel (Rust → JNI → Kotlin → Dart), a new
+provider SDK surface, and would bypass every file-based guarantee.
+
+So the shipped architecture lands the user-visible contract through the
+proven `network://` destination machinery, with the **Drive side
+implemented as a true chunked resumable streaming upload**:
+
+- The download runs unchanged into an **app-private staging workdir**
+  (`<app support>/drive_stream/<sha256(id)>/`, the NetworkDownloadStaging
+  pattern) — never user-visible storage, deleted on confirmation.
+- The finalized audio streams into a Drive resumable session through
+  `DriveStreamUploader`: 8 MiB chunks (256 KiB multiples; final chunk the
+  remainder), one chunk in flight (pull-based source = backpressure =
+  bounded memory), per-chunk journal updates, per-chunk token freshness,
+  one forced refresh on 401, exponential backoff on 5xx/429, 404/410
+  answered by a fresh session.
+- Durability: `DriveStreamUploadJournal` — plain-JSON metadata under the
+  staging root, **session URIs in the platform secure store** (a session
+  URI is a live credential). The queue item persists across restarts,
+  short-circuits into staging, and the uploader resumes from **Drive's
+  own confirmed offset** (empty `Content-Range: bytes */total` probe,
+  `Range` answer). An expired session restarts the transfer; the
+  same-name/same-size reconciliation keeps retries from duplicating.
+- History: the row is written with `filePath = network://drive/...` and
+  `storageMode 'network'` (the NAS destination contract — zero player
+  changes), plus a `cloud_tracks` mapping so the Cloud filter lists it.
+- Recovery: the queue is the primary engine (its persisted item resumes);
+  `DriveStreamRecovery` sweeps orphaned staging dirs and marks
+  gone-staged-file journal entries as failures with their own reason.
+
+## Files
+
+Created:
+
+- `lib/models/download_destination.dart` — destination model + resolution
+  (direct streaming wins while connected; falls back on sign-out).
+- `lib/services/download_stream_service.dart` — `DownloadStreamSource`
+  abstraction (stream/length/name/mime/cancel), `FileDownloadStreamSource`
+  (resume-offset capable), audio MIME map.
+- `lib/services/drive/drive_upload_session.dart` — one session's state
+  machine: append with retries, 401 refresh, expiry detection.
+- `lib/services/drive/drive_stream_upload.dart` — `DriveStreamUploader`:
+  source factory → session → journal → progress; reconciliation.
+- `lib/services/drive_stream_upload_journal.dart` — durable journal +
+  secure-store session URIs + staging workdir helper.
+- `lib/services/drive_stream_staging.dart` — the queue-side handoff
+  (NetworkDownloadStaging's Drive sibling): prepare/read/publish/discard.
+- `lib/services/drive/drive_stream_recovery.dart` — startup sweep.
+- `lib/providers/drive_stream_download_provider.dart` — live transfer
+  state for the Cloud Storage page.
+- Tests: `test/drive_stream_upload_protocol_test.dart` (a loopback
+  stand-in for Google's resumable protocol: 308/Range handshake,
+  Content-Range arithmetic, 401 refresh, expiry restart, resume-from-
+  confirmed-offset, reconciliation), `test/drive_stream_upload_journal_test.dart`,
+  `test/download_stream_service_test.dart`.
+
+Modified:
+
+- `lib/services/drive/drive_api.dart` — resumable session transport:
+  `initiateResumableSession` (X-Upload-Content-Length/Type hints),
+  `putSessionChunk` (Content-Range, per-chunk timeout), `querySessionStatus`
+  (`bytes */total`), 308 `Range` parsing, `DriveSessionStep`.
+- `lib/services/drive/drive_service.dart` — `directStreamingDownloads`
+  setting (drive_settings_v1, turns Auto-push off), `uploadStream` facade
+  (folder ensure + one 404 self-heal round).
+- `lib/models/download_item.dart` (+ `.g.dart`, hand-matched to the
+  generator's shape) — `driveStream` flag, captured at enqueue.
+- `lib/providers/download_queue_provider.dart` — enqueue-time destination
+  resolution; imports.
+- `lib/providers/download_queue_provider_single_item.dart` — staging
+  output target, restart short-circuit, completion branch
+  (prepare → publish with checkpoint/progress → history), replay-gain and
+  discard parity with network downloads.
+- `lib/screens/drive/cloud_storage_screen.dart` — Direct streaming
+  switch (with confirmation), live transfers, interrupted transfers.
+- `lib/screens/settings/files_settings_page.dart` — destination row.
+- `lib/screens/queue_tab_item_widgets.dart` — "Uploading to Google Drive"
+  progress line.
+- `lib/main.dart` — `DriveStreamRecovery` after the Drive session restore.
+
+## Design decisions worth reviewing
+
+- **Staged streaming, not byte-piping.** The staged file is the provider
+  contract's own output; deleting it on confirmation delivers the "no
+  local audio kept" contract without breaking extensions, decryption,
+  conversion or verification. A future native chunk channel can replace
+  the source half of `DownloadStreamSource` without touching the uploader.
+- **The queue is the recovery engine** (as for NAS destinations): its
+  persisted item re-runs, staging short-circuits, the uploader resumes
+  from Drive's confirmed offset. Journal-level re-publish was rejected:
+  history building is queue-internal (`_historyItemFromResult`).
+- **`driveStream` is captured at enqueue** so a mid-queue settings change
+  never reroutes an item already in flight toward Drive.
+- **Auto-push turns off when direct streaming turns on** — one
+  destination, one switch racing the files.
+- **No schema v21**: `cloud_tracks.local_path` keys the `network://drive/`
+  source itself; the v20 contract stays untouched.
+
+## Suggested follow-ups (streaming)
+
+- Native provider chunk channel (`file.stream(url)` or a sink mode in
+  `crates/extensions/src/download.rs`) for true no-staging streaming;
+  `DownloadStreamSource` is ready for it.
+- Re-download recovery: journal records carry `trackId`/`service`; a
+  "re-fetch" strategy could re-enqueue the download instead of failing
+  when the staged file is gone.
+- ARB strings for the direct-streaming rows.
+- `.lrc` sidecar uploads (a second small resumable session per track).

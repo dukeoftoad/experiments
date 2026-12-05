@@ -130,7 +130,13 @@ class _DownloadRun {
   bool externalLrcWritten = false;
   final Map<String, String> _directoryScopes = {};
   bool fakeHiResChecked = false;
-  bool get isNetworkDownload => item.networkDownloadFolder.isNotEmpty;
+  bool get isNetworkDownload =>
+      !item.driveStream && item.networkDownloadFolder.isNotEmpty;
+
+  /// Direct Google Drive streaming: the item downloads toward a Drive
+  /// resumable upload session; the staged file dies as soon as Drive
+  /// confirms the bytes, and history registers the cloud source.
+  bool get isDriveStreamDownload => item.driveStream;
   String networkRelativeDir = '';
   String? fakeHiResOriginalPath;
 
@@ -150,7 +156,9 @@ class _DownloadRun {
       n._saveQueueToStorage();
     }
 
-    if (!isNetworkDownload && !n._hasActiveDownloadProvider(item.service)) {
+    if (!isNetworkDownload &&
+        !isDriveStreamDownload &&
+        !n._hasActiveDownloadProvider(item.service)) {
       _log.w('No active download provider "${item.service}" for ${item.id}');
       n._recordFailedDownload(
         item.id,
@@ -195,8 +203,36 @@ class _DownloadRun {
           );
           filePath = prepared['localPath'] as String;
           actualQuality = prepared['quality'] as String;
+          // The requested quality rides with the prepared record: the
+          // short-circuit below skips the output resolution that would
+          // otherwise initialize it.
+          quality = actualQuality;
           externalLrcWritten = prepared['externalLrcWritten'] == true;
           networkRelativeDir = prepared['relativeDir'] as String;
+          await _persistCompletionAndNotify();
+          return;
+        }
+        if (!n._hasActiveDownloadProvider(item.service)) {
+          throw StateError('Download provider is no longer available');
+        }
+      }
+
+      // A Drive-streaming item interrupted mid-transfer resumes from its
+      // staging record — the journal's Drive-confirmed offset keeps the
+      // upload from starting over — instead of re-downloading the song.
+      if (isDriveStreamDownload) {
+        final prepared = await DriveStreamStaging.instance.read(item.id);
+        if (prepared != null) {
+          trackToDownload = Track.fromJson(
+            Map<String, dynamic>.from(prepared['track'] as Map),
+          );
+          result = DownloadResult.fromMap(
+            Map<String, dynamic>.from(prepared['result'] as Map),
+          );
+          filePath = prepared['localPath'] as String;
+          actualQuality = prepared['quality'] as String;
+          quality = actualQuality;
+          externalLrcWritten = prepared['externalLrcWritten'] == true;
           await _persistCompletionAndNotify();
           return;
         }
@@ -283,11 +319,16 @@ class _DownloadRun {
     } catch (e, stackTrace) {
       await _handleRunException(e, stackTrace);
     } finally {
-      if (isNetworkDownload && n._findItemById(item.id) == null) {
+      if ((isNetworkDownload || isDriveStreamDownload) &&
+          n._findItemById(item.id) == null) {
         try {
-          await NetworkDownloadStaging.instance.discard(item.id);
+          if (isNetworkDownload) {
+            await NetworkDownloadStaging.instance.discard(item.id);
+          } else {
+            await DriveStreamStaging.instance.discard(item.id);
+          }
         } catch (e) {
-          _log.w('Could not remove dismissed network staging: $e');
+          _log.w('Could not remove dismissed staging: $e');
         }
       }
       for (final token in _directoryScopes.values) {
@@ -347,7 +388,8 @@ class _DownloadRun {
       settings,
       quality,
     );
-    final isSafMode = !isNetworkDownload && n._isSafMode(settings);
+    final isSafMode =
+        !isNetworkDownload && !isDriveStreamDownload && n._isSafMode(settings);
     final relativeOutputDir = isSafMode || isNetworkDownload
         ? n._buildRelativeOutputDir(
             trackToDownload,
@@ -359,6 +401,8 @@ class _DownloadRun {
     networkRelativeDir = relativeOutputDir;
     final initialOutputDir = isNetworkDownload
         ? (await NetworkDownloadStaging.instance.workDirectory(item.id)).path
+        : isDriveStreamDownload
+        ? (await DriveStreamStaging.instance.workDirectory(item.id)).path
         : isSafMode
         ? relativeOutputDir
         : await n._buildOutputDir(
@@ -557,6 +601,7 @@ class _DownloadRun {
     );
 
     if (!isNetworkDownload &&
+        !isDriveStreamDownload &&
         !result.success &&
         isStorageWriteFailure(
           errorType: result['error_type']?.toString(),
@@ -1676,6 +1721,73 @@ class _DownloadRun {
         onStageCompleted?.call('network upload');
       }
 
+      // Direct Google Drive streaming: the finalized audio streams into
+      // a Drive resumable session, the staged file is deleted on
+      // confirmation, and the history row points at the cloud source so
+      // playback streams from Drive.
+      if (isDriveStreamDownload) {
+        final staging = DriveStreamStaging.instance;
+        await staging.prepareCompletion(
+          id: item.id,
+          localPath: path,
+          quality: actualQuality,
+          track: trackToDownload.toJson(),
+          externalLrcWritten: externalLrcWritten,
+          result: result,
+        );
+        void checkpoint() {
+          if (n._findItemById(item.id) == null ||
+              n._isLocallyCancelled(item.id) ||
+              n._isPausePending(item.id)) {
+            throw StateError('Drive stream upload interrupted');
+          }
+        }
+
+        n.updateItemStatus(
+          item.id,
+          DownloadStatus.finalizing,
+          progress: 0.99,
+          preparationStage: 'drive_upload',
+        );
+        var lastProgress = DateTime.fromMillisecondsSinceEpoch(0);
+        final transfers = n.ref.read(driveStreamTransfersProvider);
+        final DriveStreamPublishResult published;
+        try {
+          published = await staging.publish(
+            item.id,
+            checkpoint: checkpoint,
+            progress: (sent, total) {
+              final now = DateTime.now();
+              if (sent != total &&
+                  now.difference(lastProgress).inMilliseconds < 250) {
+                return;
+              }
+              lastProgress = now;
+              n.updateItemStatus(
+                item.id,
+                DownloadStatus.finalizing,
+                progress: 0.99,
+                preparationStage: 'drive_upload',
+                bytesReceived: sent,
+                bytesTotal: total,
+              );
+            },
+            onTransfer: transfers.report,
+          );
+        } catch (e) {
+          transfers.fail(item.id, e);
+          rethrow;
+        }
+        transfers.end(item.id);
+        unawaited(transfers.refreshFromJournal());
+        historyFilePath = published.source;
+        // Library rows pick the new cloud source up on the next reload.
+        unawaited(
+          historyNotifier.refreshFromStorage().catchError((Object _) {}),
+        );
+        onStageCompleted?.call('drive stream upload');
+      }
+
       await n._saveDownloadedAlbumFiles(
         n.ref,
         item,
@@ -1734,7 +1846,7 @@ class _DownloadRun {
       onStageCompleted?.call('durable history and completed state');
       // Only durable completions can unblock an album. Checking while this
       // item is still finalizing makes the final track block its own album.
-      if (!isNetworkDownload) {
+      if (!isNetworkDownload && !isDriveStreamDownload) {
         await n._checkAndWriteAlbumReplayGain(trackToDownload);
       }
       onStageCompleted?.call('album ReplayGain');
@@ -1752,12 +1864,16 @@ class _DownloadRun {
         _log.w('Download completed but notification failed: $e');
       }
       onStageCompleted?.call('completion notification');
-      if (isNetworkDownload) {
+      if (isNetworkDownload || isDriveStreamDownload) {
         n._purgeAlbumRgEntry(trackToDownload);
         try {
-          await NetworkDownloadStaging.instance.discard(item.id);
+          if (isNetworkDownload) {
+            await NetworkDownloadStaging.instance.discard(item.id);
+          } else {
+            await DriveStreamStaging.instance.discard(item.id);
+          }
         } catch (e) {
-          _log.w('Could not clean uploaded network staging: $e');
+          _log.w('Could not clean uploaded staging: $e');
         }
       }
       n.removeItem(item.id);
@@ -1832,6 +1948,15 @@ class _DownloadRun {
       n._recordFailedDownload(
         item.id,
         error: 'Network download failed. Retry keeps prepared audio: $e',
+        errorType: DownloadErrorType.unknown,
+      );
+      return;
+    }
+
+    if (isDriveStreamDownload) {
+      n._recordFailedDownload(
+        item.id,
+        error: 'Drive streaming failed. Retry keeps prepared audio: $e',
         errorType: DownloadErrorType.unknown,
       );
       return;
