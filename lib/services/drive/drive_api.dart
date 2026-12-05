@@ -419,6 +419,59 @@ class DriveApi {
     );
   }
 
+  /// Whether [folderId] still resolves to a live, non-trashed Drive
+  /// folder. The upload path must not trust a stored folder id forever: a
+  /// folder deleted on Drive (or left over from an earlier account) made
+  /// every upload die with Drive's `File not found: <id>` 404. False only
+  /// on a definitive 404; any other failure rethrows — network trouble is
+  /// no verdict, and the caller retries later.
+  Future<bool> folderIsAlive(String accessToken, String folderId) async {
+    try {
+      final response = await _get(
+        accessToken,
+        Uri.https('www.googleapis.com', '/drive/v3/files/$folderId', {
+          'fields': 'id, mimeType, trashed',
+        }),
+      );
+      final json = _jsonOf(response, 'Could not read the Drive folder');
+      final trashed = json['trashed'];
+      return json['mimeType'] == 'application/vnd.google-apps.folder' &&
+          trashed != true;
+    } on DriveApiException catch (error) {
+      if ((error.statusCode ?? 0) == 404) return false;
+      rethrow;
+    }
+  }
+
+  /// Counts the non-folder, non-shortcut children of [folderId] — the
+  /// truth behind the Cloud Storage page's folder line. Pagination keeps
+  /// folders past Drive's 1000-file page honest; only a failed listing
+  /// throws, so the page can tell "empty" from "unanswered".
+  Future<int> countChildren(String accessToken, String folderId) async {
+    var count = 0;
+    String? pageToken;
+    do {
+      final response = await _get(
+        accessToken,
+        Uri.https('www.googleapis.com', '/drive/v3/files', {
+          'q':
+              "'${_queryEscape(folderId)}' in parents and trashed = false "
+              "and mimeType != 'application/vnd.google-apps.folder' and "
+              "mimeType != 'application/vnd.google-apps.shortcut'",
+          'fields': 'nextPageToken, files(id)',
+          'pageSize': '1000',
+          if (pageToken != null && pageToken.isNotEmpty)
+            'pageToken': pageToken,
+        }),
+      );
+      final json = _jsonOf(response, 'Could not count the Drive folder');
+      final files = json['files'] as List? ?? const [];
+      count += files.length;
+      pageToken = json['nextPageToken'] as String?;
+    } while (pageToken != null && pageToken.isNotEmpty);
+    return count;
+  }
+
   /// Streams [file] into [folderId] as [name] through a resumable upload
   /// session, reporting bytes sent through [onProgress]. A single PUT of the
   /// whole file over dart:io's HttpClient — the transport the network

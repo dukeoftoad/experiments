@@ -53,6 +53,12 @@ class DriveService extends ChangeNotifier {
   bool _busy = false;
   String? _problem;
   String? _folderId;
+
+  /// Whether [_folderId] was confirmed live on Drive this session. Resets
+  /// on sign-out and on any 404, so a folder deleted on Drive re-finds or
+  /// recreates itself instead of failing every upload with `File not
+  /// found: <id>` forever.
+  bool _folderVerified = false;
   bool _autoPush = false;
   String? _clientId;
   String? _clientSecret;
@@ -224,6 +230,9 @@ class DriveService extends ChangeNotifier {
     _account = null;
     _problem = null;
     _refreshing = null;
+    // The stored folder id stays: reconnecting verifies it and keeps the
+    // same folder. Only the per-session health mark resets.
+    _folderVerified = false;
     try {
       await _storage.delete(key: _sessionKey);
     } catch (_) {}
@@ -393,23 +402,71 @@ class DriveService extends ChangeNotifier {
   /// Ensures the "Mornye" folder exists at the Drive root and returns its
   /// id, creating it once. The id travels on the network connection, so
   /// browsing needs no Drive call.
+  ///
+  /// The stored id is never trusted blindly: a folder deleted on Drive —
+  /// or one saved under a previous account — used to stay in settings
+  /// forever, and every upload then died on Drive's `File not found: <id>`
+  /// while "Retry" kept repeating it. The id is verified once per session
+  /// (and again after any 404) through [DriveApi.folderIsAlive]; a dead id
+  /// is dropped and re-found by name, else the folder is created fresh.
   Future<String> ensureFolder() async {
     final token = await accessToken();
-    final existing =
-        _folderId ?? await _driveApi.findFolder(token, driveFolderName);
-    if (existing != null && existing.isNotEmpty) {
-      if (_folderId != existing) {
-        _folderId = existing;
-        await _saveSettings();
-        unawaited(_registerConnection());
+    final stored = _folderId;
+    if (stored != null && stored.isNotEmpty && _folderVerified) {
+      return stored;
+    }
+    if (stored != null && stored.isNotEmpty) {
+      bool alive;
+      try {
+        alive = await _driveApi.folderIsAlive(token, stored);
+      } on DriveApiException {
+        // Unverifiable right now (offline, 403): keep the stored id —
+        // dropping it on an inconclusive answer could orphan a good
+        // folder. The upload attempt itself reports the real failure.
+        rethrow;
       }
+      if (alive) {
+        _folderVerified = true;
+        return stored;
+      }
+      _log.w('The stored Mornye folder id no longer resolves on Drive — '
+          're-finding or recreating it');
+      await _invalidateFolder();
+    }
+    final existing = await _driveApi.findFolder(token, driveFolderName);
+    if (existing != null && existing.isNotEmpty) {
+      _folderId = existing;
+      _folderVerified = true;
+      await _saveSettings();
+      unawaited(_registerConnection());
       return existing;
     }
     final created = await _driveApi.createFolder(token, driveFolderName);
     _folderId = created;
+    _folderVerified = true;
     await _saveSettings();
     unawaited(_registerConnection());
     return created;
+  }
+
+  /// Forgets the stored folder id: gone from settings and from the
+  /// network connection, so the next [ensureFolder] re-finds or recreates
+  /// it and browsing follows.
+  Future<void> _invalidateFolder() async {
+    _folderId = null;
+    _folderVerified = false;
+    await _saveSettings();
+    unawaited(_registerConnection());
+  }
+
+  /// The number of files in the Mornye folder, straight from Drive — the
+  /// Cloud Storage page's folder line. Only a failed listing throws: an
+  /// empty folder and an unanswered one must stay distinguishable, or a
+  /// network hiccup would read as the folder losing its tracks.
+  Future<int> folderTrackCount() async {
+    final folderId = await ensureFolder();
+    final token = await accessToken();
+    return _driveApi.countChildren(token, folderId);
   }
 
   /// The Drive file [fileId], with a fresh-enough token: the check "clear
@@ -424,7 +481,28 @@ class DriveService extends ChangeNotifier {
   /// a same-named file of the same size in the folder is the finished
   /// upload, and a same-named file of a different size receives a numbered
   /// suffix, as network uploads do, instead of being replaced.
+  ///
+  /// A 404 restarts the upload once on a freshly resolved folder: the
+  /// target can be deleted on Drive between the health check and the
+  /// byte stream, and one self-healing round beats a failed journal row
+  /// that only a manual retry would clear.
   Future<DriveFileMeta> uploadFile(
+    File file, {
+    required String name,
+    void Function(int sent, int total)? onProgress,
+  }) async {
+    try {
+      return await _uploadFileInto(file, name: name, onProgress: onProgress);
+    } on DriveApiException catch (error) {
+      if ((error.statusCode ?? 0) != 404) rethrow;
+      _log.w('Drive upload hit a missing target (${error.message}) — '
+          'resolving the folder again and retrying once');
+      await _invalidateFolder();
+      return await _uploadFileInto(file, name: name, onProgress: onProgress);
+    }
+  }
+
+  Future<DriveFileMeta> _uploadFileInto(
     File file, {
     required String name,
     void Function(int sent, int total)? onProgress,

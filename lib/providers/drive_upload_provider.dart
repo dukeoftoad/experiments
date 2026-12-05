@@ -1,9 +1,13 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 import 'package:mornye/providers/download_history_provider.dart';
 import 'package:mornye/services/drive/drive_api.dart';
@@ -107,6 +111,10 @@ class DriveUploadQueue extends ChangeNotifier {
     for (final job in jobs) {
       final path = job.localPath;
       if (path.isEmpty || path.startsWith('network://')) continue;
+      // Stage while the storage document's read grant is alive — this is
+      // the freshest it will ever be. The journal row keeps the original
+      // path either way; the staged copy is the retry's fallback bytes.
+      await _stageContentSource(path);
       await HistoryDatabase.instance.enqueueCloudUpload(
         localPath: path,
         historyId: job.historyId,
@@ -134,6 +142,12 @@ class DriveUploadQueue extends ChangeNotifier {
         await HistoryDatabase.instance.finishCloudUpload(path);
       } catch (_) {}
       _pending.removeWhere((job) => job.localPath == path);
+      if (path.startsWith('content://')) {
+        try {
+          final staged = await _stagedFileFor(path);
+          if (await staged.exists()) await staged.delete();
+        } catch (_) {}
+      }
     }
     await _loadCounts();
     notifyListeners();
@@ -143,6 +157,7 @@ class DriveUploadQueue extends ChangeNotifier {
   /// queue picks the job up, so a fast drain can never finish an upload
   /// its journal entry has not yet recorded.
   Future<void> _admit(DriveUploadJob job) async {
+    await _stageContentSource(job.localPath);
     await HistoryDatabase.instance.enqueueCloudUpload(
       localPath: job.localPath,
       historyId: job.historyId,
@@ -206,8 +221,12 @@ class DriveUploadQueue extends ChangeNotifier {
         // (attempts == 0, the app was killed mid-upload) and failed ones
         // (attempts > 0) alike come back in line here.
         await _loadJournal();
+        unawaited(_sweepStagedOrphans());
         notifyListeners();
         _drain();
+      } else {
+        // Orphan sweeping needs the journal, not a connection.
+        unawaited(_sweepStagedOrphans());
       }
     } catch (error) {
       _log.w('Could not restore the Drive upload journal: $error');
@@ -352,21 +371,40 @@ class DriveUploadQueue extends ChangeNotifier {
         'Could not determine the file name of the download',
       );
     }
+    // Restored jobs usually start with a null fileName, and the Cloud
+    // Storage page would sit on the generic "A track" for the whole
+    // transfer. The resolved name goes back into the in-flight job.
+    if (current != null && current!.localPath == job.localPath) {
+      current = (
+        localPath: job.localPath,
+        historyId: job.historyId,
+        fileName: fileName,
+      );
+      notifyListeners();
+    }
 
-    // The bytes: directly, or through a temp copy of an Android storage
-    // document, as the network upload staging does.
+    // The bytes: a plain file directly, an Android storage document
+    // through its durable staged copy. The staged copy is what survives
+    // restarts — a `content://` read grant dies with the process that
+    // received it, so a retry that rereads the document after an app
+    // restart failed forever with "Could not open the downloaded storage
+    // document". Staging happens at journal time (grant alive); the
+    // upload falls back to a fresh copy, and only gives up when both the
+    // document and its staged copy are unreadable.
     final source = job.localPath;
-    File? file;
-    String? tempCopy;
+    File file;
+    String? stagedCopy;
     if (source.startsWith('content://')) {
-      final temp = await PlatformBridge.copyContentUriToTemp(source);
-      if (temp == null) {
+      final staged = await _stageContentSource(source);
+      if (staged == null) {
         throw const DriveApiException(
-          'Could not open the downloaded storage document',
+          'Could not open the downloaded storage document — its storage '
+          'access was lost. Re-download the song, or pick the file again '
+          'from the Library to upload it',
         );
       }
-      file = File(temp);
-      tempCopy = temp;
+      file = staged;
+      stagedCopy = staged.path;
     } else {
       file = File(source);
       if (!await file.exists()) {
@@ -384,6 +422,7 @@ class DriveUploadQueue extends ChangeNotifier {
       }
     }
 
+    var reached = false;
     try {
       final meta = await DriveService.instance.uploadFile(
         file,
@@ -417,12 +456,97 @@ class DriveUploadQueue extends ChangeNotifier {
             .refreshFromStorage()
             .catchError((Object _) {}),
       );
+      reached = true;
     } finally {
-      if (tempCopy != null) {
+      // A staged copy whose upload completed is device space wasted —
+      // drop it, including the reconciled case where Drive already held
+      // the file. A failed attempt keeps its copy: the next retry reads
+      // those bytes instead of facing the storage document again.
+      if (reached && stagedCopy != null) {
         try {
-          await File(tempCopy).delete();
+          await File(stagedCopy).delete();
         } catch (_) {}
       }
+    }
+  }
+
+  // ------------------------------------------------------------- staging
+
+  /// The durable staged copy of a `content://` source, or null when the
+  /// document and every fallback are unreadable. Lives in the app's
+  /// support directory — not the provider temp cache, which Android may
+  /// clear at any moment — keyed by the URI's hash, reused across
+  /// retries, deleted once the upload lands.
+  Future<File?> _stageContentSource(String source) async {
+    try {
+      final staged = await _stagedFileFor(source);
+      final existing = File(staged.path);
+      if (await existing.exists() && await existing.length() > 0) {
+        return existing;
+      }
+      final temp = await PlatformBridge.copyContentUriToTemp(source);
+      if (temp == null) {
+        return existing.existsSync() ? existing : null;
+      }
+      final tempFile = File(temp);
+      try {
+        // Move, not copy: the temp cache is exactly the storage the OS
+        // reclaims; keeping the bytes there would re-create the bug.
+        return await tempFile.rename(staged.path);
+      } catch (_) {
+        try {
+          await tempFile.copy(staged.path);
+          try {
+            await tempFile.delete();
+          } catch (_) {}
+          return staged;
+        } catch (error) {
+          _log.w('Could not keep the staged copy of $source: $error');
+          return null;
+        }
+      }
+    } catch (error) {
+      _log.w('Could not stage $source: $error');
+      return null;
+    }
+  }
+
+  /// The staged file's fixed path for [source]: the URI's SHA-1 with a
+  /// uniform extension. The name on Drive comes from [upload]'s `name`,
+  /// never from this file, so every caller — journal time without a file
+  /// name, upload time with one — must agree on one path.
+  Future<File> _stagedFileFor(String source) async {
+    final support = await getApplicationSupportDirectory();
+    final dir = Directory(p.join(support.path, 'drive_upload_stage'));
+    await dir.create(recursive: true);
+    final key = sha1.convert(utf8.encode(source)).toString();
+    return File(p.join(dir.path, '$key.audio'));
+  }
+
+  /// Removes staged copies no pending journal row can ever reach again:
+  /// uploads that finished, were cancelled, or whose journal rows were
+  /// dropped. Runs once at restore, after the journal is read.
+  Future<void> _sweepStagedOrphans() async {
+    try {
+      final support = await getApplicationSupportDirectory();
+      final dir = Directory(p.join(support.path, 'drive_upload_stage'));
+      if (!await dir.exists()) return;
+      final rows = await HistoryDatabase.instance.pendingCloudUploads();
+      final liveKeys = {
+        for (final row in rows)
+          if ((row['local_path'] as String?) case final path?)
+            if (path.startsWith('content://')) sha1.convert(utf8.encode(path)).toString(),
+      };
+      await for (final entry in dir.list()) {
+        if (entry is! File) continue;
+        final key = p.basenameWithoutExtension(entry.path);
+        if (liveKeys.contains(key)) continue;
+        try {
+          await entry.delete();
+        } catch (_) {}
+      }
+    } catch (error) {
+      _log.w('Could not sweep the upload staging: $error');
     }
   }
 

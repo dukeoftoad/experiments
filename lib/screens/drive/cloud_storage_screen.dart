@@ -7,7 +7,6 @@ import 'package:mornye/providers/drive_upload_provider.dart';
 import 'package:mornye/services/drive/drive_api.dart';
 import 'package:mornye/services/drive/drive_phone_cleanup.dart';
 import 'package:mornye/services/drive/drive_service.dart';
-import 'package:mornye/services/network_storage_service.dart';
 import 'package:mornye/theme/mornye_theme.dart';
 import 'package:mornye/utils/string_utils.dart';
 import 'package:mornye/widgets/app_alert_dialog.dart';
@@ -30,6 +29,12 @@ class CloudStorageScreen extends ConsumerStatefulWidget {
 
 class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
   var _cloudTrackCount = 0;
+
+  /// Whether the folder count ever came back from Drive. A failed listing
+  /// keeps the last count but shows "counting" again — a hard-coded 0
+  /// read like the folder losing its tracks.
+  var _countKnown = false;
+  var _counting = false;
   var _clearing = false;
 
   @override
@@ -48,20 +53,27 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
   }
 
   Future<void> _refreshCount() async {
-    // The folder's own listing is the truth: what the account's Mornye
-    // folder holds — uploads from here and files added from the Drive
-    // side alike — not just the tracks this app pushed itself. A failed
-    // listing keeps the last count; a wrong zero would read like the
-    // folder lost its tracks.
+    // The folder's own Drive listing is the truth: what the account's
+    // Mornye folder holds — uploads from here and files added from the
+    // Drive side alike — not just the tracks this app pushed itself. The
+    // count runs through ensureFolder, so a folder deleted on Drive is
+    // re-found (or recreated) before it is listed; a failed listing
+    // shows "counting" instead of pretending the folder is empty.
+    if (_counting) return;
+    _counting = true;
     try {
-      final storage = NetworkStorageService.instance;
-      final connection = await storage.connection(driveConnectionId);
-      final entries = await storage.list(connection, 'Mornye/');
-      final count = entries.where((entry) => entry.audio).length;
+      final count = await DriveService.instance.folderTrackCount();
       if (mounted) {
-        setState(() => _cloudTrackCount = count);
+        setState(() {
+          _cloudTrackCount = count;
+          _countKnown = true;
+        });
       }
-    } catch (_) {}
+    } catch (_) {
+      if (mounted) setState(() => _countKnown = false);
+    } finally {
+      _counting = false;
+    }
   }
 
   /// The "clear my phone" flow: every local file whose Drive copy the
@@ -399,7 +411,11 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
           SettingsItem(
             icon: Icons.folder_outlined,
             title: 'Drive folder',
-            subtitle: 'Mornye · $_cloudTrackCount tracks',
+            subtitle: _countKnown
+                ? 'Mornye · $_cloudTrackCount '
+                    '${_cloudTrackCount == 1 ? 'track' : 'tracks'}'
+                : 'Mornye · counting tracks…',
+            onTap: _counting ? null : () => unawaited(_refreshCount()),
           ),
           SettingsItem(
             icon: Icons.storage_outlined,

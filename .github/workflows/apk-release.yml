@@ -22,6 +22,13 @@ on:
 permissions:
   contents: write
 
+# One release build per tag: re-releasing a tag (delete tag → re-tag) can
+# race a still-running build of the old commit; the newest run must win and
+# publish, the stale one must not overwrite its release assets.
+concurrency:
+  group: apk-release-${{ github.event_name == 'workflow_dispatch' && github.event.inputs.version || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   get-version:
     runs-on: ubuntu-latest
@@ -284,6 +291,23 @@ jobs:
           auto-push of finished downloads to a Drive "Mornye" folder and
           stream-back playback of tracks whose local copy is gone, alongside
           SMB, WebDAV, HTTP/HTTPS and Subsonic sources.
+
+          ### Upload pipeline fixes (re-release)
+
+          - **Uploads no longer fail with Drive's "File not found"**: the
+            stored Mornye folder id is verified against Drive and
+            re-found/recreated when it no longer resolves (folder deleted
+            on Drive, or saved under a previous account). A 404 mid-upload
+            self-heals by re-resolving the folder and retrying once.
+          - **Upload retries survive app restarts**: Android storage
+            documents (content:// downloads) are staged into durable app
+            storage while their read grant is alive; retries read the
+            staged copy instead of dying with "Could not open the
+            downloaded storage document".
+          - **The Drive folder line shows the real track count** straight
+            from Drive (with a "counting…" state), instead of a stuck 0.
+          - **The Uploading row shows the actual track name and progress**
+            for queue-restored jobs, not a generic "A track".
 
           > Build note: this APK is a **Lite** build — the optional Discord
           > Social SDK is excluded (it ships only as an encrypted third-party
