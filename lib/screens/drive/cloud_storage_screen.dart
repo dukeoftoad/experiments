@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:mornye/providers/drive_upload_provider.dart';
 import 'package:mornye/services/drive/drive_api.dart';
+import 'package:mornye/services/drive/drive_phone_cleanup.dart';
 import 'package:mornye/services/drive/drive_service.dart';
 import 'package:mornye/services/history_database.dart';
 import 'package:mornye/theme/mornye_theme.dart';
@@ -29,6 +30,7 @@ class CloudStorageScreen extends ConsumerStatefulWidget {
 
 class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
   var _cloudTrackCount = 0;
+  var _clearing = false;
 
   @override
   void initState() {
@@ -45,6 +47,91 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
         setState(() => _cloudTrackCount = count);
       }
     } catch (_) {}
+  }
+
+  /// The "clear my phone" flow: every local file whose Drive copy the
+  /// account holds, verified one last time, then deleted — the tracks keep
+  /// streaming from Drive, the phone keeps the space.
+  Future<void> _clearPhone() async {
+    if (_clearing) return;
+    const cleanup = DrivePhoneCleanup();
+    final DriveCleanupPlan plan;
+    try {
+      plan = await cleanup.plan();
+    } catch (_) {
+      if (mounted) {
+        showAppSnackBar(
+          context,
+          content: const Text('Could not read the cloud upload list'),
+        );
+      }
+      return;
+    }
+    if (!mounted) return;
+    if (plan.targets.isEmpty) {
+      await showAppDialog<void>(
+        context: context,
+        builder: (context) => AppAlertDialog(
+          title: const Text('Clear my phone'),
+          content: const Text(
+            plan.contentCopies > 0
+                ? 'Nothing to clear yet. Files saved through Android\'s '
+                      'storage access stay on the device; uploads to Drive '
+                      'still count against its storage.'
+                : 'Nothing to clear yet. Tracks appear here after they are '
+                      'uploaded to Drive and their device copy is still '
+                      'around.',
+          ),
+          actions: [
+            AppDialogAction(
+              filled: true,
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Got it'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    final confirmed = await showAppConfirmDialog(
+      context,
+      title: 'Clear my phone',
+      message:
+          'Delete ${plan.targets.length} local file(s) '
+          '(${formatBytes(plan.totalBytes)}) whose copies are on Google '
+          'Drive?\n\nThe tracks keep streaming from Drive, and anything '
+          'Drive cannot confirm right now stays on the device.',
+      confirmLabel: 'Clear',
+      destructive: true,
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _clearing = true);
+    try {
+      final result = await cleanup.clear(plan);
+      await _refreshCount();
+      if (!mounted) return;
+      final kept = result.keptNoCloud + result.contentCopies;
+      showAppSnackBar(
+        context,
+        content: Text(
+          result.failed > 0
+              ? 'Freed ${formatBytes(result.freedBytes)} · '
+                    '${result.deleted} deleted, ${result.failed} failed'
+              : 'Freed ${formatBytes(result.freedBytes)} · '
+                    '${result.deleted} file(s) deleted'
+                    '${kept > 0 ? ', $kept kept (not confirmed on Drive)' : ''}',
+        ),
+      );
+    } catch (error) {
+      if (mounted) {
+        showAppSnackBar(
+          context,
+          content: Text('Could not clear the device: $error'),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _clearing = false);
+    }
   }
 
   Future<void> _connect() async {
@@ -196,13 +283,15 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
                       child: Text(
                         'Browsing, Library scans and streaming read every '
                         'file of your Drive (a read-only permission); '
-                        'uploads write only into the Mornye folder. Finished '
-                        'downloads upload while Auto-push is on, retried '
-                        'across restarts. A track whose device copy is gone '
-                        'plays straight from Drive through the same private '
-                        'stream the NAS sources use; the Library filter '
-                        'Cloud lists every track the account holds. Signing '
-                        'out keeps the files and the cloud library.',
+                        'uploads write only into the Mornye folder. Upload '
+                        'any Library selection from the track menus, and '
+                        'finished downloads upload while Auto-push is on — '
+                        'every push waits in a queue that survives app '
+                        'restarts and retries from the entries above. Clear '
+                        'my phone deletes local copies whose Drive copy '
+                        'verifies, so the tracks keep streaming from Drive '
+                        'while the space comes back. Signing out keeps the '
+                        'files and the cloud library.',
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ),
@@ -313,7 +402,9 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
             SettingsItem(
               icon: Icons.schedule,
               title: 'Upload queue',
-              subtitle: '${uploads.pendingCount} waiting',
+              subtitle:
+                  '${uploads.pendingCount} waiting — tap to try again now',
+              onTap: () => unawaited(uploads.retryFailed()),
             ),
           if (uploads.failedCount > 0)
             SettingsItem(
@@ -322,6 +413,18 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
               subtitle: uploads.lastError ?? 'The last upload failed',
               onTap: () => unawaited(uploads.retryFailed()),
             ),
+          SettingsItem(
+            icon: Icons.phone_android_outlined,
+            title: 'Clear my phone',
+            subtitle: _cloudTrackCount > 0
+                ? 'Delete local copies that are on Drive'
+                : 'Free space once tracks are uploaded',
+            showDivider: true,
+            trailing: _clearing
+                ? const AppLoadingIndicator(size: 18, strokeWidth: 2)
+                : null,
+            onTap: _clearing ? null : () => unawaited(_clearPhone()),
+          ),
           SettingsItem(
             icon: Icons.link_off,
             title: 'Disconnect',

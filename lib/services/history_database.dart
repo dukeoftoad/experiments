@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:sqflite/sqflite.dart';
 import 'package:path_provider/path_provider.dart';
@@ -573,6 +574,12 @@ class HistoryDatabase {
       'SELECT COUNT(*) AS count FROM cloud_tracks',
     );
     return (rows.isEmpty ? 0 : (rows.first['count'] as num?)?.toInt()) ?? 0;
+  }
+
+  /// Every cloud-track mapping, oldest upload first: the "clear my phone"
+  /// candidate list (which local files have a verified Drive copy).
+  Future<List<Map<String, dynamic>>> cloudTracks() async {
+    return (await database).query('cloud_tracks', orderBy: 'uploaded_at');
   }
 
   /// Records (or refreshes) the mapping of [localPath] to its Drive file.

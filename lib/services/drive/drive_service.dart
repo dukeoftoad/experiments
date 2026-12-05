@@ -412,6 +412,14 @@ class DriveService extends ChangeNotifier {
     return created;
   }
 
+  /// The Drive file [fileId], with a fresh-enough token: the check "clear
+  /// my phone" makes before deleting a local copy its cloud twin must
+  /// replace. A dead session throws; the caller keeps the local file.
+  Future<DriveFileMeta> fileMeta(String fileId) async {
+    final token = await accessToken();
+    return _driveApi.fileMeta(token, fileId);
+  }
+
   /// Uploads [file] into the Mornye folder as [name], reconciling retries:
   /// a same-named file of the same size in the folder is the finished
   /// upload, and a same-named file of a different size receives a numbered

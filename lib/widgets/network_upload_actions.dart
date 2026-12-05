@@ -4,10 +4,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mornye/l10n/l10n.dart';
 import 'package:mornye/models/unified_library_item.dart';
+import 'package:mornye/providers/drive_upload_provider.dart';
 import 'package:mornye/providers/network_offline_provider.dart';
 import 'package:mornye/providers/network_upload_provider.dart';
 import 'package:mornye/providers/settings_provider.dart';
 import 'package:mornye/screens/network_storage_screen.dart';
+import 'package:mornye/services/drive/drive_service.dart';
 import 'package:mornye/services/network_library_upload.dart';
 import 'package:mornye/services/network_storage_service.dart';
 import 'package:mornye/widgets/app_bottom_sheet.dart';
@@ -137,6 +139,12 @@ Future<String?> chooseNetworkUploadFolder(
       canUploadToNetworkFolder(settings.networkDownloadFolder, connections)
       ? settings.networkDownloadFolder
       : null;
+  // Drive joins as a direct destination: every upload lands in the
+  // account's Mornye folder, the one the Library scans and "clear my
+  // phone" maps against, so no folder browser for it.
+  final driveConnected =
+      connections.any((c) => c.id == driveConnectionId) &&
+      DriveService.instance.connected;
   final choice = await showAppBottomSheet<Object>(
     context: context,
     useRootNavigator: true,
@@ -153,14 +161,22 @@ Future<String?> chooseNetworkUploadFolder(
                 subtitle: Text(sheetContext.l10n.networkDownloadDestination),
                 onTap: () => Navigator.pop(sheetContext, destination),
               ),
-            for (final connection in connections)
+            if (driveConnected)
               AppSheetOption(
-                leading: const AppIcon.adaptive(Icons.dns_outlined),
-                title: Text(connection.name),
-                subtitle: Text(sheetContext.l10n.networkUploadChooseFolder),
-                trailing: const AppIcon.adaptive(Icons.chevron_right),
-                onTap: () => Navigator.pop(sheetContext, connection),
+                leading: const AppIcon.adaptive(Icons.cloud_upload_outlined),
+                title: const Text('Google Drive'),
+                subtitle: const Text('Uploads into the Mornye folder'),
+                onTap: () => Navigator.pop(sheetContext, driveUploadFolder),
               ),
+            for (final connection in connections)
+              if (connection.id != driveConnectionId)
+                AppSheetOption(
+                  leading: const AppIcon.adaptive(Icons.dns_outlined),
+                  title: Text(connection.name),
+                  subtitle: Text(sheetContext.l10n.networkUploadChooseFolder),
+                  trailing: const AppIcon.adaptive(Icons.chevron_right),
+                  onTap: () => Navigator.pop(sheetContext, connection),
+                ),
           ],
         ),
         const SizedBox(height: 8),

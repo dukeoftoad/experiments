@@ -53,8 +53,19 @@ class DriveUploadQueue extends ChangeNotifier {
   /// The most recent failure, shown with its retry action.
   String? lastError;
 
+  /// The local path whose push last finished, and the one whose last
+  /// attempt failed. A manual "upload to Drive" run tracks its own batch
+  /// against these to show per-file progress; they are otherwise unused.
+  String? lastFinishedPath;
+  String? lastFailedPath;
+
   /// Uploads waiting or in flight.
   int get pendingCount => _pending.length + (current == null ? 0 : 1);
+
+  Set<String> get _pendingPaths => {
+    if (current != null) current!.localPath,
+    for (final job in _pending) job.localPath,
+  };
 
   var _failedCount = 0;
 
@@ -66,7 +77,7 @@ class DriveUploadQueue extends ChangeNotifier {
   /// Uploads finished since the app started.
   int get uploadedCount => _uploadedCount;
 
-  /// Queues [job] when Auto-push after download is on. Network-stored
+  /// Whether [job] should go to Drive now: Auto-push is on. Network-stored
   /// downloads are left out: their files sit on a server already. The
   /// journal row lands before the queue picks the job up, so a fast drain
   /// can never finish an upload its journal entry has not yet recorded.
@@ -78,16 +89,67 @@ class DriveUploadQueue extends ChangeNotifier {
       DriveService.instance.initialize().then((_) async {
         if (_disposed) return;
         if (!DriveService.instance.autoPushToDrive) return;
-        await HistoryDatabase.instance.enqueueCloudUpload(
-          localPath: path,
-          historyId: job.historyId,
-          fileName: job.fileName,
-        );
-        _pending.add(job);
-        notifyListeners();
-        _drain();
+        await _admit(job);
       }),
     );
+  }
+
+  /// Journals [jobs] regardless of the Auto-push switch — the manual
+  /// "upload to Drive" flow — and starts the queue. Returns the paths the
+  /// queue actually took on: a path already uploaded (its journal row is
+  /// gone) or already waiting is left out, so the caller's progress only
+  /// counts work that will happen.
+  Future<Set<String>> enqueueBatch(List<DriveUploadJob> jobs) async {
+    if (_disposed) return const {};
+    await DriveService.instance.initialize();
+    final accepted = <String>{};
+    for (final job in jobs) {
+      final path = job.localPath;
+      if (path.isEmpty || path.startsWith('network://')) continue;
+      await HistoryDatabase.instance.enqueueCloudUpload(
+        localPath: path,
+        historyId: job.historyId,
+        fileName: job.fileName,
+      );
+      accepted.add(path);
+    }
+    await _loadJournal();
+    notifyListeners();
+    _drain();
+    // Rows the journal no longer holds were uploaded before; rows held by
+    // the in-flight upload finish on their own.
+    return accepted.intersection(_pendingPaths);
+  }
+
+  /// Stops waiting on [paths]: their journal rows and queue entries go, so
+  /// a cancelled manual upload never starts the rest of its batch. The
+  /// upload in flight keeps going — its file lands on Drive and maps into
+  /// the cloud library all the same.
+  Future<void> cancelBatch(Iterable<String> paths) async {
+    if (_disposed) return;
+    final drop = paths.toSet();
+    for (final path in drop) {
+      try {
+        await HistoryDatabase.instance.finishCloudUpload(path);
+      } catch (_) {}
+      _pending.removeWhere((job) => job.localPath == path);
+    }
+    await _loadCounts();
+    notifyListeners();
+  }
+
+  /// Journals [job] and lines it up. The journal row lands before the
+  /// queue picks the job up, so a fast drain can never finish an upload
+  /// its journal entry has not yet recorded.
+  Future<void> _admit(DriveUploadJob job) async {
+    await HistoryDatabase.instance.enqueueCloudUpload(
+      localPath: job.localPath,
+      historyId: job.historyId,
+      fileName: job.fileName,
+    );
+    _pending.add(job);
+    notifyListeners();
+    _drain();
   }
 
   /// Puts every failed push back in line, as the Retry action does.
@@ -112,24 +174,62 @@ class DriveUploadQueue extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    if (_driveListenerAttached) {
+      DriveService.instance.removeListener(_onDriveChanged);
+      _driveListenerAttached = false;
+    }
     _pending.clear();
     super.dispose();
   }
 
   // ---------------------------------------------------------------- private
 
+  var _driveListenerAttached = false;
+
   Future<void> _restore() async {
     if (_disposed) return;
+    // The listener goes on first: whatever initialization does — restore a
+    // session, fail offline — a later connect must still wake this queue.
+    if (!_driveListenerAttached) {
+      _driveListenerAttached = true;
+      // Connecting later must wake the queue: jobs journaled while Drive
+      // was off wait exactly until this fires, whether the connection
+      // comes back from a sign-in or from the restored session.
+      DriveService.instance.addListener(_onDriveChanged);
+    }
     try {
       await DriveService.instance.initialize();
       await _loadCounts();
-      if (DriveService.instance.connected && _failedCount > 0) {
-        // A previous run's failed pushes try again once the app is back.
-        await retryFailed();
+      if (DriveService.instance.connected) {
+        // The journal is the authority across restarts: interrupted pushes
+        // (attempts == 0, the app was killed mid-upload) and failed ones
+        // (attempts > 0) alike come back in line here.
+        await _loadJournal();
+        notifyListeners();
+        _drain();
       }
     } catch (error) {
       _log.w('Could not restore the Drive upload journal: $error');
     }
+  }
+
+  /// A Drive state change with a live session reloads the journal and
+  /// drains: the connect-time catch-up for everything queued while the
+  /// account was offline. No-op while a drain is already running — its
+  /// loop picks up whatever is queued.
+  void _onDriveChanged() {
+    if (_disposed || _draining) return;
+    if (!DriveService.instance.connected) return;
+    unawaited(() async {
+      try {
+        await _loadJournal();
+        await _loadCounts();
+        notifyListeners();
+        _drain();
+      } catch (error) {
+        _log.w('Could not resume the Drive upload journal: $error');
+      }
+    }());
   }
 
   Future<void> _loadJournal() async {
@@ -192,6 +292,8 @@ class DriveUploadQueue extends ChangeNotifier {
           await _fail(job, error);
         }
         if (finished) {
+          lastFinishedPath = job.localPath;
+          lastFailedPath = null;
           await HistoryDatabase.instance.finishCloudUpload(job.localPath);
         }
         current = null;
@@ -209,6 +311,8 @@ class DriveUploadQueue extends ChangeNotifier {
     lastError = error is DriveApiException
         ? error.message
         : 'The Drive upload failed';
+    lastFinishedPath = null;
+    lastFailedPath = job.localPath;
     _log.w('Could not push ${job.localPath} to Drive: $error');
     try {
       await HistoryDatabase.instance.recordCloudUploadFailure(
@@ -263,8 +367,14 @@ class DriveUploadQueue extends ChangeNotifier {
       file = File(source);
       if (!await file.exists()) {
         // The file is gone for good: no retry can ever push it, so the
-        // journal entry is dropped without a failure.
+        // journal entry is dropped without a failure. The dropped marker
+        // still goes out — a manual upload tracking this path must see it
+        // accounted, or its progress would wait on a path that never
+        // uploads again.
         _log.w('Cloud upload source is gone: $source');
+        lastError ??= 'The file is gone from the device';
+        lastFinishedPath = null;
+        lastFailedPath = source;
         await history.finishCloudUpload(source);
         return;
       }

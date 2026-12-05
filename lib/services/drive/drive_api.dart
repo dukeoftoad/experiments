@@ -396,6 +396,29 @@ class DriveApi {
     return null;
   }
 
+  /// The Drive file [fileId], for verifying a cloud copy still exists
+  /// before the device deletes its local one. Throws — including 404 for
+  /// a trashed or deleted file — so the caller keeps the local copy.
+  Future<DriveFileMeta> fileMeta(String accessToken, String fileId) async {
+    final response = await _get(
+      accessToken,
+      Uri.https('www.googleapis.com', '/drive/v3/files/$fileId', {
+        'fields': 'id, name, size, mimeType',
+      }),
+    );
+    final json = _jsonOf(response, 'Could not read the Drive file');
+    final id = json['id'] as String?;
+    if (id == null || id.isEmpty) {
+      throw const DriveApiException('Drive did not answer the file');
+    }
+    return DriveFileMeta(
+      id: id,
+      name: json['name'] as String? ?? '',
+      size: _optionalBytes(json['size']),
+      mimeType: json['mimeType'] as String?,
+    );
+  }
+
   /// Streams [file] into [folderId] as [name] through a resumable upload
   /// session, reporting bytes sent through [onProgress]. A single PUT of the
   /// whole file over dart:io's HttpClient — the transport the network
