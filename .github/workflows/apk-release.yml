@@ -92,6 +92,21 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libclang-dev
 
+      # The cargo build of the mobile backend for Android is the longest
+      # step of the release; reusing the target dir across runs cuts the
+      # rebuild down to the crates the tag actually changed. Keyed on the
+      # build script too — linker and bindgen env changes are build inputs.
+      - name: Cache Cargo registry and build output
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust_backend/target
+          key: cargo-${{ runner.os }}-rust-android-${{ hashFiles('rust_backend/rust-toolchain.toml', 'scripts/build_rust_backend.sh') }}-${{ hashFiles('rust_backend/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-rust-android-${{ hashFiles('rust_backend/rust-toolchain.toml', 'scripts/build_rust_backend.sh') }}-
+
       - name: Cache Gradle
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -292,22 +307,25 @@ jobs:
           stream-back playback of tracks whose local copy is gone, alongside
           SMB, WebDAV, HTTP/HTTPS and Subsonic sources.
 
-          ### Upload pipeline fixes (re-release)
+          ### Continued Drive fixes and faster CI
 
-          - **Uploads no longer fail with Drive's "File not found"**: the
-            stored Mornye folder id is verified against Drive and
-            re-found/recreated when it no longer resolves (folder deleted
-            on Drive, or saved under a previous account). A 404 mid-upload
-            self-heals by re-resolving the folder and retrying once.
-          - **Upload retries survive app restarts**: Android storage
-            documents (content:// downloads) are staged into durable app
-            storage while their read grant is alive; retries read the
-            staged copy instead of dying with "Could not open the
-            downloaded storage document".
-          - **The Drive folder line shows the real track count** straight
-            from Drive (with a "counting…" state), instead of a stuck 0.
-          - **The Uploading row shows the actual track name and progress**
-            for queue-restored jobs, not a generic "A track".
+          - **The Retry card shows the journal's own failure reason across
+            app restarts** — the actual message the queue recorded, instead
+            of a generic "The last upload failed".
+          - **The Upload queue line names the next file** it will push.
+          - **A failed folder count says so and offers the retry** — an
+            unanswered Drive listing no longer sits on "counting tracks…"
+            or reads like an empty folder.
+          - **A file gone from the device reports its own reason** on the
+            retry card, not a stale error from an earlier job.
+          - **CI and release builds are faster**: the ten-thousand-test
+            suite runs across four parallel shards, and the release build
+            reuses the Rust build cache, cutting tag-to-APK time hard.
+          - Also carried from v1.0.6: the self-healing upload pipeline —
+            stale-folder 404s resolve and retry once, storage documents
+            stage into durable app storage for restart-proof retries, the
+            Drive folder count reads straight from Drive, and uploads show
+            their real track names.
 
           > Build note: this APK is a **Lite** build — the optional Discord
           > Social SDK is excluded (it ships only as an encrypted third-party

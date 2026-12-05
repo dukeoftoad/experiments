@@ -130,10 +130,17 @@ jobs:
         run: python3 -m unittest discover -s scripts -p 'test_release_notes.py'
 
   flutter:
-    name: Flutter analyze & test
+    name: Flutter analyze & test (shard ${{ matrix.shard-index }})
     runs-on: ubuntu-latest
     needs: changes
     if: needs.changes.outputs.dart == 'true'
+    # The suite runs ten-thousand-plus tests; one runner spent most of an
+    # hour on them. Four shards split the wall time by the shard count,
+    # sharing the same setup steps.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard-index: [0, 1, 2, 3]
 
     steps:
       - name: Checkout repository
@@ -161,10 +168,13 @@ jobs:
           flutter pub get
           dart scripts/gen_l10n.dart
 
+      # Lints run once — on the first shard — instead of four times.
       - name: Check formatting
+        if: matrix.shard-index == 0
         run: dart format --output=none --set-exit-if-changed lib test integration_test scripts/prepare_flutter_sdk.dart scripts/gen_l10n.dart
 
       - name: Analyze
+        if: matrix.shard-index == 0
         run: flutter analyze
 
       - name: Install media test tools
@@ -174,8 +184,8 @@ jobs:
           ffmpeg -version
           ffprobe -version
 
-      - name: Run tests
-        run: flutter test
+      - name: Run tests (shard ${{ matrix.shard-index }} of 4)
+        run: flutter test --total-shards 4 --shard-index ${{ matrix.shard-index }}
 
   rust:
     name: Rust checks & Android libraries
