@@ -460,8 +460,7 @@ class DriveApi {
               "mimeType != 'application/vnd.google-apps.shortcut'",
           'fields': 'nextPageToken, files(id)',
           'pageSize': '1000',
-          if (pageToken != null && pageToken.isNotEmpty)
-            'pageToken': pageToken,
+          if (pageToken != null && pageToken.isNotEmpty) 'pageToken': pageToken,
         }),
       );
       final json = _jsonOf(response, 'Could not count the Drive folder');

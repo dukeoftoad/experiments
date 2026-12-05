@@ -413,7 +413,7 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
             title: 'Drive folder',
             subtitle: _countKnown
                 ? 'Mornye · $_cloudTrackCount '
-                    '${_cloudTrackCount == 1 ? 'track' : 'tracks'}'
+                      '${_cloudTrackCount == 1 ? 'track' : 'tracks'}'
                 : 'Mornye · counting tracks…',
             onTap: _counting ? null : () => unawaited(_refreshCount()),
           ),

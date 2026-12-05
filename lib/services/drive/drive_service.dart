@@ -429,8 +429,10 @@ class DriveService extends ChangeNotifier {
         _folderVerified = true;
         return stored;
       }
-      _log.w('The stored Mornye folder id no longer resolves on Drive — '
-          're-finding or recreating it');
+      _log.w(
+        'The stored Mornye folder id no longer resolves on Drive — '
+        're-finding or recreating it',
+      );
       await _invalidateFolder();
     }
     final existing = await _driveApi.findFolder(token, driveFolderName);
@@ -495,8 +497,10 @@ class DriveService extends ChangeNotifier {
       return await _uploadFileInto(file, name: name, onProgress: onProgress);
     } on DriveApiException catch (error) {
       if ((error.statusCode ?? 0) != 404) rethrow;
-      _log.w('Drive upload hit a missing target (${error.message}) — '
-          'resolving the folder again and retrying once');
+      _log.w(
+        'Drive upload hit a missing target (${error.message}) — '
+        'resolving the folder again and retrying once',
+      );
       await _invalidateFolder();
       return await _uploadFileInto(file, name: name, onProgress: onProgress);
     }

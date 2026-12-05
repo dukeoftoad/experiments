@@ -535,7 +535,8 @@ class DriveUploadQueue extends ChangeNotifier {
       final liveKeys = {
         for (final row in rows)
           if ((row['local_path'] as String?) case final path?)
-            if (path.startsWith('content://')) sha1.convert(utf8.encode(path)).toString(),
+            if (path.startsWith('content://'))
+              sha1.convert(utf8.encode(path)).toString(),
       };
       await for (final entry in dir.list()) {
         if (entry is! File) continue;
