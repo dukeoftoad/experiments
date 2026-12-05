@@ -185,7 +185,20 @@ jobs:
           ffprobe -version
 
       - name: Run tests (shard ${{ matrix.shard-index }} of 4)
-        run: flutter test --total-shards 4 --shard-index ${{ matrix.shard-index }}
+        env:
+          SHARD_INDEX: ${{ matrix.shard-index }}
+        run: |
+          # Whole-file sharding. package:test's own --total-shards splits a
+          # file's tests across shards, and suites whose tests lean on one
+          # another (state an earlier test set up, a fixture the next test
+          # reads) then fail on state their shard never ran. Passing an
+          # explicit file list runs each suite whole, in exactly one shard.
+          files=$(git ls-files 'test/' | grep '_test\.dart$' | sort \
+            | awk -v i="$SHARD_INDEX" 'NR % 4 == i')
+          test -n "$files"
+          # File names are snake_case without spaces; word splitting is the
+          # file list.
+          flutter test $files
 
   rust:
     name: Rust checks & Android libraries
