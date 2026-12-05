@@ -112,7 +112,10 @@ void main() {
     arriving: () => arriving,
     readTags: (path) async =>
         tags[path] ?? (throw const FileSystemException('unreadable')),
-    answerTimeout: answerTimeout ?? const Duration(seconds: 15),
+    // 30 s, not 15: a loaded CI runner can starve the event loop between
+    // the request and the test's own onMessage delivery long enough to
+    // burn a tighter timeout — the waits are patience, not assertions.
+    answerTimeout: answerTimeout ?? const Duration(seconds: 30),
     lyricsTimeout: lyricsTimeout,
     deleteTimeout: deleteTimeout,
   );
