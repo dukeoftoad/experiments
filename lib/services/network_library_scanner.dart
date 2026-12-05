@@ -31,6 +31,7 @@ class NetworkLibraryScanner {
     Future<Directory> Function()? temporaryDirectory,
     Future<RandomAccessFile> Function(File)? openOutput,
     int? metadataConcurrency,
+    Set<String>? skipFolderPaths,
   }) : _storage = storage ?? NetworkStorageService.instance,
        _readMetadata = readMetadata,
        _readCachedRows = readCachedRows,
@@ -39,7 +40,11 @@ class NetworkLibraryScanner {
            : RangeError.checkValueInInterval(metadataConcurrency, 1, 4),
        _supportDirectory = supportDirectory ?? getApplicationSupportDirectory,
        _temporaryDirectory = temporaryDirectory ?? getTemporaryDirectory,
-       _openOutput = openOutput ?? ((file) => file.open(mode: FileMode.write));
+       _openOutput = openOutput ?? _defaultOpenOutput,
+       skipFolderPaths = skipFolderPaths ?? const {};
+
+  static Future<RandomAccessFile> _defaultOpenOutput(File file) =>
+      file.open(mode: FileMode.write);
 
   final NetworkStorageService _storage;
   final Future<Map<String, dynamic>> Function(String)? _readMetadata;
@@ -48,6 +53,10 @@ class NetworkLibraryScanner {
   final int? _metadataConcurrency;
   final Future<Directory> Function() _supportDirectory, _temporaryDirectory;
   final Future<RandomAccessFile> Function(File) _openOutput;
+
+  /// Folder source paths the walk leaves alone: folders that are library
+  /// sources of their own are scanned by their own source.
+  final Set<String> skipFolderPaths;
   NetworkMetadataService? _activeMetadata;
   SubsonicClient? _activeSubsonic;
   bool _running = false;
@@ -283,7 +292,15 @@ class NetworkLibraryScanner {
                   if (!path.endsWith('/')) {
                     throw const FormatException('Invalid folder entry');
                   }
-                  pending.add(path);
+                  // A folder that is a library source of its own is
+                  // scanned by its own source; walking into it here as
+                  // well moves its files to this source on every scan and
+                  // back on theirs, flapping the counts between the two.
+                  if (!skipFolderPaths.contains(
+                    NetworkStorageService.source(connection.id, path),
+                  )) {
+                    pending.add(path);
+                  }
                   continue;
                 }
                 if (!entry.audio || !seenFiles.add(path)) continue;

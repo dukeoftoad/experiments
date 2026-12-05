@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mornye/providers/download_history_provider.dart';
 import 'package:mornye/services/drive/drive_api.dart';
 import 'package:mornye/services/drive/drive_service.dart';
+import 'package:mornye/services/folder_path_template.dart';
 import 'package:mornye/services/history_database.dart';
 import 'package:mornye/services/network_storage_service.dart';
 import 'package:mornye/services/platform_bridge.dart';
@@ -327,18 +328,21 @@ class DriveUploadQueue extends ChangeNotifier {
   Future<void> _upload(DriveUploadJob job) async {
     final history = HistoryDatabase.instance;
 
-    // The file name: what the download finished with, else the history
-    // row's own record of it.
+    // The file name: what the journal kept, else the history row's own
+    // record of it — the storage document's name, its path's last segment
+    // or the song's own `Title - Artist.ext` — else the local path's. A
+    // `content://` URI hides its name from its path, so the row matters.
     var fileName = job.fileName;
     final historyId = job.historyId;
     if ((fileName == null || fileName.trim().isEmpty) && historyId != null) {
-      final row = await history.getById(historyId);
-      if (row != null) {
-        fileName = row['saf_file_name'] as String?;
-        if (fileName == null || fileName.trim().isEmpty) {
-          fileName = _fileNameOf(row['file_path'] as String? ?? '');
-        }
+      var row = await history.getById(historyId);
+      if (row == null) {
+        // The journal can outrun the history write of a download that
+        // just finished; give the row one moment to land first.
+        await Future<void>.delayed(const Duration(milliseconds: 1500));
+        row = await history.getById(historyId);
       }
+      if (row != null) fileName = _nameOfRow(row);
     }
     if (fileName == null || fileName.trim().isEmpty) {
       fileName = _fileNameOf(job.localPath);
@@ -424,8 +428,35 @@ class DriveUploadQueue extends ChangeNotifier {
 
   static String? _fileNameOf(String path) {
     if (path.isEmpty) return null;
-    if (path.startsWith('content://')) return null;
+    if (path.startsWith('content://')) {
+      // A document URI keeps its file name, when it carries one, after
+      // the last `/` of its id and the `:` of `primary:Music/Song.flac`.
+      // A bare numeric document id is not a name.
+      final segment = Uri.tryParse(path)?.pathSegments.lastOrNull;
+      final name = segment?.split(RegExp(r'[/:]')).last ?? '';
+      return name.contains('.') && name.trim().isNotEmpty ? name : null;
+    }
     final name = path.split(RegExp(r'[\\/]')).last;
     return name.isEmpty ? null : name;
+  }
+
+  /// The name a history row keeps for its file: the storage document's
+  /// own name, else the file path's, else the song's own
+  /// `Title - Artist.ext` — so a row without any file fields still names
+  /// its Drive copy.
+  static String? _nameOfRow(Map<String, dynamic> row) {
+    final saf = row['saf_file_name'] as String?;
+    if (saf != null && saf.trim().isNotEmpty) return saf;
+    final fromPath = _fileNameOf(row['file_path'] as String? ?? '');
+    if (fromPath != null) return fromPath;
+    final track = (row['track_name'] as String?)?.trim() ?? '';
+    if (track.isEmpty) return null;
+    final artist = (row['artist_name'] as String?)?.trim() ?? '';
+    final stem = artist.isEmpty ? track : '$track - $artist';
+    final format = (row['format'] as String?)?.trim().toLowerCase() ?? '';
+    final extension = RegExp(r'^[a-z0-9]{1,10}$').hasMatch(format)
+        ? format
+        : 'audio';
+    return '${FolderPathTemplate.sanitizeComponent(stem)}.$extension';
   }
 }

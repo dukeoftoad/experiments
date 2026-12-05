@@ -57,9 +57,25 @@ extension _LocalLibraryScan on LocalLibraryNotifier {
     required Future<void> Function() checkpoint,
     required void Function(int processed, int errors, String name) onProgress,
   }) async {
+    // Folders that are library sources of their own — the deeper sources
+    // of the same connection — are scanned by their own source. Walking
+    // into them here as well moves their files to this source on every
+    // scan and back on theirs: the two folders' counts flap.
+    final host = Uri.parse(source).host;
+    final skipFolders = <String>{};
+    for (final other in state.sources) {
+      if (!other.enabled || other.id == sourceId || other.path == source) {
+        continue;
+      }
+      if (other.path.startsWith('network://$host/') &&
+          other.path.startsWith(source)) {
+        skipFolders.add(other.path);
+      }
+    }
     final scanner = NetworkLibraryScanner(
       storage: _networkStorage,
       readCachedRows: (paths) => _db.readNetworkScanRows(sourceId, paths),
+      skipFolderPaths: skipFolders,
     );
     _networkScanner = scanner;
     try {

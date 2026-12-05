@@ -7,7 +7,7 @@ import 'package:mornye/providers/drive_upload_provider.dart';
 import 'package:mornye/services/drive/drive_api.dart';
 import 'package:mornye/services/drive/drive_phone_cleanup.dart';
 import 'package:mornye/services/drive/drive_service.dart';
-import 'package:mornye/services/history_database.dart';
+import 'package:mornye/services/network_storage_service.dart';
 import 'package:mornye/theme/mornye_theme.dart';
 import 'package:mornye/utils/string_utils.dart';
 import 'package:mornye/widgets/app_alert_dialog.dart';
@@ -38,11 +38,26 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
     unawaited(DriveService.instance.initialize());
     unawaited(ref.read(driveUploadQueueProvider).refreshCounts());
     unawaited(_refreshCount());
+    // Every finished push adds a file to the folder; refresh when the
+    // queue goes quiet instead of on each progress tick.
+    ref.listenManual(driveUploadQueueProvider, (_, _) {
+      if (ref.read(driveUploadQueueProvider).current == null) {
+        unawaited(_refreshCount());
+      }
+    });
   }
 
   Future<void> _refreshCount() async {
+    // The folder's own listing is the truth: what the account's Mornye
+    // folder holds — uploads from here and files added from the Drive
+    // side alike — not just the tracks this app pushed itself. A failed
+    // listing keeps the last count; a wrong zero would read like the
+    // folder lost its tracks.
     try {
-      final count = await HistoryDatabase.instance.countCloudTracks();
+      final storage = NetworkStorageService.instance;
+      final connection = await storage.connection(driveConnectionId);
+      final entries = await storage.list(connection, 'Mornye/');
+      final count = entries.where((entry) => entry.audio).length;
       if (mounted) {
         setState(() => _cloudTrackCount = count);
       }

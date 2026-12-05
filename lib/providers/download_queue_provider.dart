@@ -986,10 +986,15 @@ class DownloadQueueNotifier extends Notifier<DownloadQueueState> {
     if (source == null || source.isEmpty || source.startsWith('network://')) {
       return;
     }
+    // The name is known here for path downloads; a storage document's
+    // name comes from its history row at upload time.
+    final name = source.startsWith('content://')
+        ? null
+        : source.split(RegExp(r'[\\/]')).last;
     ref.read(driveUploadQueueProvider).enqueue((
       localPath: source,
       historyId: item.id,
-      fileName: null,
+      fileName: name,
     ));
   }
 
