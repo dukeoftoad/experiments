@@ -199,13 +199,14 @@ class _Cancelled implements Exception {
   const _Cancelled();
 }
 
-typedef NetworkUploadPublish = Future<void> Function(
-  String target,
-  File file,
-  String transferId, {
-  required void Function() checkpoint,
-  required void Function(int sent, int total) progress,
-});
+typedef NetworkUploadPublish =
+    Future<void> Function(
+      String target,
+      File file,
+      String transferId, {
+      required void Function() checkpoint,
+      required void Function(int sent, int total) progress,
+    });
 
 /// Copies Library files to a network folder, never replacing a remote file:
 /// a name already there counts as skipped, and the transfer itself publishes

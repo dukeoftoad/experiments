@@ -73,7 +73,7 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
         context: context,
         builder: (context) => AppAlertDialog(
           title: const Text('Clear my phone'),
-          content: const Text(
+          content: Text(
             plan.contentCopies > 0
                 ? 'Nothing to clear yet. Files saved through Android\'s '
                       'storage access stay on the device; uploads to Drive '
