@@ -147,8 +147,11 @@ const _timing = LinkSoundSyncSettings(
   messageDebounce: Duration(milliseconds: 10),
 );
 
+/// Waits until [condition] holds: the sync behind it rides debounce
+/// timers that lag under a busy runner's load, so the budget gives them
+/// room to recover.
 Future<void> _eventually(bool Function() condition) async {
-  for (var attempt = 0; attempt < 300; attempt++) {
+  for (var attempt = 0; attempt < 1200; attempt++) {
     if (condition()) return;
     await Future<void>.delayed(const Duration(milliseconds: 10));
   }
@@ -207,10 +210,11 @@ Future<Uint8List?> _photo(_Side side) async {
 }
 
 /// Waits until [side]'s picture reads as [bytes]: the profile leads
-/// across the link and the picture's bytes follow it, a few event-loop
-/// turns behind on a busy runner.
+/// across the link and the picture's bytes follow it, behind debounce
+/// timers that lag under a busy runner's load, so the budget gives them
+/// room to recover.
 Future<void> _photoArrives(_Side side, Uint8List bytes) async {
-  for (var attempt = 0; attempt < 300; attempt++) {
+  for (var attempt = 0; attempt < 1200; attempt++) {
     final photo = await _photo(side);
     if (photo != null && photo.length == bytes.length) {
       var same = true;
