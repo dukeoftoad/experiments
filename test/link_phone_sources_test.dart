@@ -36,6 +36,21 @@ const _phone = 'phone-1';
 
 String _fileId(int i) => i.toRadixString(16).padLeft(32, '0');
 
+/// Waits until [condition] holds. One pumpEventQueue can fall short on a
+/// busy CI runner, where the folder scans and requests behind [condition]
+/// need a few more event-loop turns to land.
+Future<void> _waitFor(
+  bool Function() condition, {
+  required String because,
+  Duration timeout = const Duration(seconds: 10),
+}) async {
+  final end = DateTime.now().add(timeout);
+  while (!condition()) {
+    if (DateTime.now().isAfter(end)) fail('Timed out waiting for $because');
+    await Future<void>.delayed(const Duration(milliseconds: 2));
+  }
+}
+
 void main() {
   late Directory root;
   late Directory received;
@@ -250,7 +265,7 @@ void main() {
       final name = '${_fileId(1)}.flac';
       final first = phone.resolve(sourceId, name);
       final second = phone.resolve(sourceId, name);
-      await pumpEventQueue();
+      await _waitFor(() => sent.length == 1, because: 'the shared request');
       expect(sent, hasLength(1));
       expect(sent.single.deviceId, _phone);
       expect(sent.single.message, {
@@ -308,7 +323,7 @@ void main() {
       );
       // A later play asks again.
       unawaited(phone.resolve(sourceId, name).catchError((Object _) => ''));
-      await pumpEventQueue();
+      await _waitFor(() => sent.length == 2, because: 'the second request');
       expect(sent, hasLength(2));
       phone.close();
     });
@@ -365,7 +380,7 @@ void main() {
       final phone = sources();
       final name = '${_fileId(1)}.flac';
       final recovered = phone.recover(receivedPath(name));
-      await pumpEventQueue();
+      await _waitFor(() => sent.length == 1, because: 'the recovery request');
       expect(sent.single.deviceId, _phone);
       expect(sent.single.message, {
         'type': LinkMessageTypes.filesRequest,
@@ -385,13 +400,13 @@ void main() {
       final phone = sources();
       final name = '${_fileId(1)}.flac';
       final recovered = phone.recover(receivedPath(name));
-      await pumpEventQueue();
+      await _waitFor(() => sent.length == 1, because: 'the first request');
       phone.onMessage(_phone, {
         'type': LinkMessageTypes.filesFailed,
         'name': name,
         'reason': 'not_found',
       });
-      await pumpEventQueue();
+      await _waitFor(() => sent.length == 2, because: 'the next-phone ask');
       expect([for (final entry in sent) entry.deviceId], [_phone, 'phone-2']);
 
       phone.onMessage('phone-2', sendingMessage(name));
@@ -428,7 +443,7 @@ void main() {
         name,
         onProgress: (received, size) => progress.add((received, size)),
       );
-      await pumpEventQueue();
+      await _waitFor(() => sent.length == 1, because: 'the files.request');
       expect(sent.single.message, {
         'type': LinkMessageTypes.filesRequest,
         'name': name,
@@ -438,9 +453,9 @@ void main() {
       unawaited(whole.then((_) => done = true));
       // The upload's part file grows as the phone sends it.
       File('${received.path}/.$name.1.part').writeAsBytesSync([1, 2, 3]);
-      await Future<void>.delayed(const Duration(milliseconds: 400));
+      bool sawPartProgress() => progress.contains((3, 6));
+      await _waitFor(sawPartProgress, because: 'the part-file progress');
       expect(done, isFalse);
-      expect(progress, contains((3, 6)));
       File('${received.path}/.$name.1.part').deleteSync();
       File('${received.path}/$name').writeAsBytesSync([1, 2, 3, 4, 5, 6]);
       expect(await whole, '${received.path}${Platform.pathSeparator}$name');
@@ -459,7 +474,7 @@ void main() {
       final name = '${_fileId(1)}.flac';
       final playing = phone.resolve(sourceId, name);
       final whole = phone.receive(_phone, name);
-      await pumpEventQueue();
+      await _waitFor(() => sent.length == 1, because: 'the shared request');
       expect(sent, hasLength(1));
       phone.onMessage(_phone, sendingMessage(name));
       expect(await playing, startsWith('http://127.0.0.1:'));
@@ -741,7 +756,7 @@ void main() {
         final phone = sources();
         final name = '${_fileId(1)}.flac';
         final pending = phone.metadata(sourceId, name);
-        await pumpEventQueue();
+        await _waitFor(() => sent.length == 1, because: 'the lyrics request');
         expect(sent, hasLength(1));
         final request = sent.single;
         expect(request.deviceId, _phone);
@@ -785,7 +800,7 @@ void main() {
         final phone = sources(lyricsTimeout: const Duration(seconds: 5));
         final first = phone.metadata(sourceId, name);
         final second = phone.metadata(sourceId, name);
-        await pumpEventQueue();
+        await _waitFor(() => sent.length == 1, because: 'the shared ask');
         expect(sent, hasLength(1));
         final reply = {
           'type': LinkMessageTypes.filesLyrics,
@@ -828,7 +843,7 @@ void main() {
       final phone = sources(lyricsTimeout: const Duration(seconds: 5));
       final name = '${_fileId(1)}.flac';
       final pending = phone.metadata(sourceId, name);
-      await pumpEventQueue();
+      await _waitFor(() => sent.length == 1, because: 'the lyrics request');
       phone.onMessage(_phone, {
         'type': LinkMessageTypes.filesLyrics,
         'requestId': sent.single.message['requestId'],
