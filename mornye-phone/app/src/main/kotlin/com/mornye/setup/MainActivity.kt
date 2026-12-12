@@ -71,7 +71,7 @@ private const val SELECTED_TRACKS_KEY = "selected_tracks"
 
 class MainActivity : ComponentActivity() {
     private val preferences by lazy { getSharedPreferences("mornye_setup", Context.MODE_PRIVATE) }
-    private val individualFilesStatus = mutableStateOf("Not connected. Grant permission before browsing Drive.")
+    private val individualFilesStatus = mutableStateOf("No individual audio files added.")
     private val selectedTrackNames = mutableStateOf<List<String>>(emptyList())
     private val publicSourcesText = mutableStateOf("")
     private val driveFolderStatus = mutableStateOf("No TV music folders selected.")
@@ -374,37 +374,6 @@ private fun MornyeSetupScreen(
 
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF211F27)),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
-                    Text("INDIVIDUAL FILES · OPTIONAL", color = Color(0xFFFF927A), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
-                    Text("Add one-off songs outside your selected folders.", fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "Use Android's standard document picker for individual audio files. This is optional and does not require a second Google sign-in.",
-                        color = Color(0xFFB4A8A1),
-                        fontSize = 12.sp
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        Button(onClick = onPickAudio, modifier = Modifier.weight(1f), enabled = true) {
-                            Text("Choose individual audio")
-                        }
-                        OutlinedButton(onClick = onClearSelection, enabled = selectedTrackNames.isNotEmpty()) {
-                            Text("Clear")
-                        }
-                    }
-                    Text("${selectedTrackNames.size} audio file(s) selected for the TV", color = Color(0xFFB4A8A1), fontSize = 12.sp)
-                    selectedTrackNames.take(6).forEach { name ->
-                        Text("• $name", color = Color(0xFFE8DDD3), fontSize = 12.sp, maxLines = 1)
-                    }
-                    if (selectedTrackNames.size > 6) {
-                        Text("and ${selectedTrackNames.size - 6} more…", color = Color(0xFFB4A8A1), fontSize = 11.sp)
-                    }
-                }
-            }
-
-            Card(
-                modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = Color(0xFF25212A)),
                 shape = RoundedCornerShape(14.dp)
             ) {
@@ -435,6 +404,38 @@ private fun MornyeSetupScreen(
                         }
                     }
                     Text(driveFolderStatus, color = Color(0xFFFFD7CA), fontSize = 12.sp)
+                }
+            }
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF211F27)),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                    Text("INDIVIDUAL FILES · OPTIONAL", color = Color(0xFFFF927A), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
+                    Text("Add one-off songs outside your selected folders.", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Use Android's standard document picker for individual audio files. This is optional and does not require a second Google sign-in.",
+                        color = Color(0xFFB4A8A1),
+                        fontSize = 12.sp
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(onClick = onPickAudio, modifier = Modifier.weight(1f), enabled = true) {
+                            Text("Choose individual audio")
+                        }
+                        OutlinedButton(onClick = onClearSelection, enabled = selectedTrackNames.isNotEmpty()) {
+                            Text("Clear")
+                        }
+                    }
+                    Text("${selectedTrackNames.size} audio file(s) selected for the TV", color = Color(0xFFB4A8A1), fontSize = 12.sp)
+                    Text(individualFilesStatus, color = Color(0xFFFFD7CA), fontSize = 12.sp)
+                    selectedTrackNames.take(6).forEach { name ->
+                        Text("• $name", color = Color(0xFFE8DDD3), fontSize = 12.sp, maxLines = 1)
+                    }
+                    if (selectedTrackNames.size > 6) {
+                        Text("and ${selectedTrackNames.size - 6} more…", color = Color(0xFFB4A8A1), fontSize = 11.sp)
+                    }
                 }
             }
 
