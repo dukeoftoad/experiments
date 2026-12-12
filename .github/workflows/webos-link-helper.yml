@@ -20,13 +20,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Check out source
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          filter: blob:none
-          sparse-checkout: webos/helper
-          sparse-checkout-cone-mode: true
+      - name: Download only helper sources
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p webos/helper/test
+          for file in package.json server.js remote.js test/smoke.test.js; do
+            curl --fail --location --silent --show-error \
+              -H "Authorization: Bearer ${GH_TOKEN}" \
+              -H "Accept: application/vnd.github.raw" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/contents/webos/helper/${file}?ref=${SOURCE_SHA}" \
+              --output "webos/helper/${file}"
+          done
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
