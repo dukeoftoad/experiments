@@ -56,6 +56,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
+import com.google.android.gms.auth.api.identity.AuthorizationResult
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.Scope
@@ -73,6 +74,9 @@ class MainActivity : ComponentActivity() {
     private val drivePermissionStatus = mutableStateOf("Not connected. Grant permission before browsing Drive.")
     private val selectedTrackNames = mutableStateOf<List<String>>(emptyList())
     private val publicSourcesText = mutableStateOf("")
+    private val driveFolderStatus = mutableStateOf("No TV music folders selected.")
+    private val selectedDriveFolderNames = mutableStateOf<List<String>>(emptyList())
+    private var pendingDriveFolderPicker = false
 
     private val authorizationLauncher = registerForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
@@ -81,12 +85,14 @@ class MainActivity : ComponentActivity() {
             try {
                 val authorization = Identity.getAuthorizationClient(this)
                     .getAuthorizationResultFromIntent(result.data!!)
-                onDrivePermissionGranted(authorization.accessToken)
+                handleAuthorizationResult(authorization)
             } catch (error: Exception) {
                 drivePermissionStatus.value = authorizationError(error)
             }
         } else {
+            pendingDriveFolderPicker = false
             drivePermissionStatus.value = "Google Drive permission was not granted. You can try again."
+            driveFolderStatus.value = "Google Drive folder selection was cancelled."
         }
     }
 
@@ -126,6 +132,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         selectedTrackNames.value = selectedNames(readSelectedTracks())
+        selectedDriveFolderNames.value = DriveFolderLibrary.folderNames(this)
+        driveFolderStatus.value = if (selectedDriveFolderNames.value.isEmpty()) {
+            "No TV music folders selected."
+        } else {
+            "${selectedDriveFolderNames.value.size} approved folder(s) · ${DriveFolderLibrary.trackCount(this)} audio tracks on this phone."
+        }
         publicSourcesText.value = preferences.getString("public_sources_text", "") ?: ""
         if (preferences.getBoolean("drive_permission_granted", false)) {
             drivePermissionStatus.value = "Google Drive access was previously granted. Select audio from Drive below."
@@ -147,6 +159,8 @@ class MainActivity : ComponentActivity() {
                     preferences = preferences,
                     drivePermissionStatus = drivePermissionStatus.value,
                     selectedTrackNames = selectedTrackNames.value,
+                    driveFolderStatus = driveFolderStatus.value,
+                    selectedDriveFolderNames = selectedDriveFolderNames.value,
                     publicSourcesText = publicSourcesText.value,
                     onSavePublicSources = { value ->
                         val clean = value.lineSequence().take(100).joinToString("\n").take(16000)
@@ -156,6 +170,13 @@ class MainActivity : ComponentActivity() {
                     },
                     onGrantDrivePermission = { requestDrivePermission() },
                     onPickAudio = { pickAudioLauncher.launch(arrayOf("audio/*", "application/octet-stream")) },
+                    onPickDriveFolders = { requestDriveFolderPicker() },
+                    onRescanDriveFolders = { rescanDriveFolders() },
+                    onClearDriveFolders = {
+                        DriveFolderLibrary.clear(this)
+                        selectedDriveFolderNames.value = emptyList()
+                        driveFolderStatus.value = "Phone-side LG TV Drive library cleared."
+                    },
                     onClearSelection = {
                         saveSelectedTracks(JSONArray())
                         selectedTrackNames.value = emptyList()
@@ -167,9 +188,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestDrivePermission() {
+        pendingDriveFolderPicker = false
         drivePermissionStatus.value = "Requesting Google Drive permission…"
         val request = AuthorizationRequest.builder()
             .setRequestedScopes(listOf(Scope(DRIVE_FILE_SCOPE)))
+            .setOptOutIncludingGrantedScopes(true)
             .build()
         Identity.getAuthorizationClient(this)
             .authorize(request)
@@ -190,6 +213,95 @@ class MainActivity : ComponentActivity() {
             .addOnFailureListener { error ->
                 drivePermissionStatus.value = authorizationError(error)
             }
+    }
+
+    private fun requestDriveFolderPicker() {
+        pendingDriveFolderPicker = true
+        driveFolderStatus.value = "Opening Google's secure Drive folder picker…"
+        val request = AuthorizationRequest.builder()
+            .setRequestedScopes(listOf(Scope(DRIVE_FILE_SCOPE)))
+            .setOptOutIncludingGrantedScopes(true)
+            .setPrompt(AuthorizationRequest.Prompt.CONSENT)
+            .addResourceParameter(AuthorizationRequest.ResourceParameter.PICKER_OAUTH_TRIGGER, "true")
+            .addResourceParameter(AuthorizationRequest.ResourceParameter.PICKER_ALLOW_FOLDER_SELECTION, "true")
+            .addResourceParameter(AuthorizationRequest.ResourceParameter.PICKER_ALLOW_MULTIPLE, "true")
+            .addResourceParameter(AuthorizationRequest.ResourceParameter.PICKER_MIMETYPES, "application/vnd.google-apps.folder")
+            .build()
+        Identity.getAuthorizationClient(this)
+            .authorize(request)
+            .addOnSuccessListener { result ->
+                if (result.hasResolution()) {
+                    val pendingIntent = result.pendingIntent
+                    if (pendingIntent == null) {
+                        pendingDriveFolderPicker = false
+                        driveFolderStatus.value = "Google did not provide the folder-selection screen. Try again."
+                    } else {
+                        authorizationLauncher.launch(IntentSenderRequest.Builder(pendingIntent.intentSender).build())
+                    }
+                } else {
+                    handleAuthorizationResult(result)
+                }
+            }
+            .addOnFailureListener { error ->
+                pendingDriveFolderPicker = false
+                driveFolderStatus.value = authorizationError(error)
+            }
+    }
+
+    private fun handleAuthorizationResult(authorization: AuthorizationResult) {
+        if (pendingDriveFolderPicker) {
+            pendingDriveFolderPicker = false
+            val pickedIds = authorization.tokenResponseParams
+                ?.getString("picked_file_ids")
+                .orEmpty()
+                .split(",")
+                .map(String::trim)
+                .filter(String::isNotEmpty)
+                .distinct()
+            onDriveFoldersPicked(authorization.accessToken, pickedIds)
+        } else {
+            onDrivePermissionGranted(authorization.accessToken)
+        }
+    }
+
+    private fun onDriveFoldersPicked(accessToken: String?, pickedIds: List<String>) {
+        if (accessToken.isNullOrBlank() || pickedIds.isEmpty()) {
+            driveFolderStatus.value = "Google returned no selected folders. Retry and choose at least one folder."
+            return
+        }
+        driveFolderStatus.value = "Verifying selected folders and scanning for music…"
+        Thread {
+            try {
+                val result = DriveFolderLibrary.configure(applicationContext, accessToken, pickedIds)
+                runOnUiThread {
+                    selectedDriveFolderNames.value = result.folderNames
+                    driveFolderStatus.value = "${result.trackCount} audio tracks found in ${result.folderNames.size} approved Drive folder(s). Start the helper, then connect the TV."
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    driveFolderStatus.value = (error as? DriveFolderLibraryException)?.message
+                        ?: "Could not scan the selected Drive folders. Check the internet connection and try again."
+                }
+            }
+        }.start()
+    }
+
+    private fun rescanDriveFolders() {
+        driveFolderStatus.value = "Refreshing the selected Drive folders…"
+        Thread {
+            try {
+                val result = DriveFolderLibrary.rescan(applicationContext)
+                runOnUiThread {
+                    selectedDriveFolderNames.value = result.folderNames
+                    driveFolderStatus.value = "Library refreshed · ${result.trackCount} audio tracks in ${result.folderNames.size} folders."
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    driveFolderStatus.value = (error as? DriveFolderLibraryException)?.message
+                        ?: "Could not refresh the Drive library. Reopen Mornye Setup and check Google access."
+                }
+            }
+        }.start()
     }
 
     private fun onDrivePermissionGranted(accessToken: String?) {
@@ -258,11 +370,16 @@ private fun MornyeSetupScreen(
     preferences: android.content.SharedPreferences,
     drivePermissionStatus: String,
     selectedTrackNames: List<String>,
+    driveFolderStatus: String,
+    selectedDriveFolderNames: List<String>,
     publicSourcesText: String,
     onSavePublicSources: (String) -> Unit,
     onGrantDrivePermission: () -> Unit,
     onPickAudio: () -> Unit,
-    onClearSelection: () -> Unit
+    onClearSelection: () -> Unit,
+    onPickDriveFolders: () -> Unit,
+    onRescanDriveFolders: () -> Unit,
+    onClearDriveFolders: () -> Unit
 ) {
     val context = LocalContext.current
     var clientId by remember { mutableStateOf(preferences.getString("client_id", "") ?: "") }
@@ -331,6 +448,41 @@ private fun MornyeSetupScreen(
                     if (selectedTrackNames.size > 6) {
                         Text("and ${selectedTrackNames.size - 6} more…", color = Color(0xFFB4A8A1), fontSize = 11.sp)
                     }
+                }
+            }
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF25212A)),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                    Text("DRIVE FOLDERS FOR YOUR LG TV", color = Color(0xFFFF927A), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
+                    Text("Choose the music folders once. Mornye keeps your Google access on this phone.", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Sign in with Google, select one or more folders in Google's own picker, and Mornye scans their subfolders for audio. The TV receives only track details and a temporary local-network playback session — never your Google token.",
+                        color = Color(0xFFB4A8A1),
+                        fontSize = 12.sp
+                    )
+                    Button(onClick = onPickDriveFolders, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (selectedDriveFolderNames.isEmpty()) "Sign in & choose Drive folders" else "Change selected Drive folders")
+                    }
+                    if (selectedDriveFolderNames.isNotEmpty()) {
+                        Text("${selectedDriveFolderNames.size} approved folder(s) · ${DriveFolderLibrary.trackCount(context)} tracks", color = Color(0xFFB4A8A1), fontSize = 12.sp)
+                        selectedDriveFolderNames.take(8).forEach { name ->
+                            Text("▸ $name", color = Color(0xFFE8DDD3), fontSize = 12.sp, maxLines = 1)
+                        }
+                        if (selectedDriveFolderNames.size > 8) Text("and ${selectedDriveFolderNames.size - 8} more…", color = Color(0xFFB4A8A1), fontSize = 11.sp)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = onRescanDriveFolders, modifier = Modifier.weight(1f), enabled = selectedDriveFolderNames.isNotEmpty()) {
+                            Text("Rescan library")
+                        }
+                        OutlinedButton(onClick = onClearDriveFolders, enabled = selectedDriveFolderNames.isNotEmpty()) {
+                            Text("Clear")
+                        }
+                    }
+                    Text(driveFolderStatus, color = Color(0xFFFFD7CA), fontSize = 12.sp)
                 }
             }
 
@@ -444,8 +596,8 @@ private fun MornyeSetupScreen(
                         Button(
                             onClick = {
                                 persist()
-                                if (!saved && selectedTrackNames.isEmpty() && publicLinks.isBlank()) {
-                                    message = "Save the TV configuration, choose audio files, or save public Drive links before starting the helper."
+                                if (!saved && selectedTrackNames.isEmpty() && selectedDriveFolderNames.isEmpty() && publicLinks.isBlank()) {
+                                    message = "Choose Drive folders or audio files, save public links, or enter TV configuration before starting the helper."
                                 } else {
                                     SetupService.start(context)
                                     message = "Starting the local setup helper…"
@@ -500,7 +652,7 @@ private fun MornyeSetupScreen(
                 }
             }
             Spacer(Modifier.height(8.dp))
-            Text("Mornye Setup 1.2.0 · Android 8.0+ · Target API 36", color = Color(0xFF857B81), fontSize = 11.sp)
+            Text("Mornye Setup 1.3.0 · Android 8.0+ · Target API 36", color = Color(0xFF857B81), fontSize = 11.sp)
         }
     }
 }
