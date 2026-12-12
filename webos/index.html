@@ -455,6 +455,14 @@ button:focus{border-color:#ffe2d2;transform:scale(1.025)}button:disabled{opacity
             <div class="field"><label for="phone-helper-url">Phone helper URL</label><input id="phone-helper-url" type="text" autocomplete="off" spellcheck="false" placeholder="http://192.168.1.20:8788"></div>
             <div class="field"><label for="phone-pair-code">8-digit pairing code</label><input id="phone-pair-code" type="text" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="12345678"></div>
           </div>
+          <div id="phone-helper-qr-layout" class="link-pair-layout" style="display:none">
+            <div class="link-pair-qr"><img id="phone-helper-qr" alt="QR code for the saved Android phone helper address"></div>
+            <div class="link-pair-copy">
+              <strong class="signin-heading">Phone helper address</strong>
+              <p class="signin-instruction">Scan this QR code with another device on the same home network to open the Mornye Setup helper page. The pairing code stays separate and is never put in the QR code.</p>
+              <div id="phone-helper-qr-url" class="link-pair-url"></div>
+            </div>
+          </div>
           <div class="button-row"><button class="button button-primary" id="phone-import">Import Google setup</button></div>
           <div id="phone-config-status" class="auth-note">The phone sends only the TV OAuth client ID, Google API key and Cloud project number. Google sign-in and music playback remain on this TV.</div>
         </div>
