@@ -136,6 +136,18 @@
     if (!found) favorites.unshift({ id: track.id, name: track.name || 'Untitled', private: !!track.private });
     saveCollections(); render(); say(found ? 'Removed from favorites.' : 'Added to favorites.');
   }
+  function coverTone(track) {
+    var value = String(track && (track.name || track.id) || 'mornye'), hash = 0, i;
+    for (i = 0; i < value.length; i++) hash = (hash * 31 + value.charCodeAt(i)) % 997;
+    return hash % 5;
+  }
+  function coverInitials(track) {
+    var name = String(track && track.name || 'MO').replace(/\\.[a-z0-9]{2,5}$/i, '').replace(/[._-]+/g, ' ').replace(/^\\s+|\\s+$/g, '');
+    var words = name.split(/\\s+/), result;
+    if (words.length > 1) result = words[0].charAt(0) + words[1].charAt(0);
+    else result = name.substring(0, 2);
+    return (result || 'MO').toUpperCase();
+  }
   function renderTrackList(targetId, items) {
     var root = $(targetId), i, track, row, main, index, cover, copy, name, source, like, queuedIndex;
     if (!root) return;
@@ -154,7 +166,7 @@
       main.setAttribute('aria-label', 'Play ' + (track.name || 'Untitled'));
       index = document.createElement('span'); index.className = 'track-index';
       index.textContent = queuedIndex === current && queuedIndex >= 0 ? '♫' : (i + 1 < 10 ? '0' : '') + (i + 1);
-      cover = document.createElement('span'); cover.className = 'track-cover'; cover.textContent = '♫';
+      cover = document.createElement('span'); cover.className = 'track-cover sleeve-art sleeve-tone-' + coverTone(track); cover.textContent = coverInitials(track);
       copy = document.createElement('span'); copy.className = 'track-copy';
       name = document.createElement('span'); name.className = 'track-name'; name.textContent = track.name || 'Untitled';
       source = document.createElement('span'); source.className = 'track-sub';
@@ -199,15 +211,13 @@
     $('queue-summary').textContent = queue.length + (queue.length === 1 ? ' track in your listening queue.' : ' tracks in your listening queue.');
   }
   function renderCollections() {
-    $('home-total').textContent = String(queue.length);
-    $('home-fav-count').textContent = String(favorites.length);
-    $('home-recent-count').textContent = String(recent.length);
+    $('home-library-count').innerHTML = queue.length + ' <span>TRACKS</span>';
     $('library-summary').textContent = queue.length + (queue.length === 1 ? ' track in your library.' : ' tracks in your library.');
     $('favorite-summary').textContent = favorites.length + (favorites.length === 1 ? ' saved track.' : ' saved tracks.');
     renderTrackList('library-list', queue);
     renderTrackList('favorite-list', favorites);
-    renderTrackList('home-favorites', favorites.slice(0, 4));
-    renderTrackList('home-recent', recent.slice(0, 5));
+    renderTrackList('home-favorites', favorites.slice(0, 3));
+    renderTrackList('home-recent', recent.slice(0, 4));
     $('favorites-play-all').disabled = !favorites.length;
   }
   function renderSearch() {
@@ -223,13 +233,27 @@
   }
   function updatePlayerUi() {
     var track = current >= 0 && current < queue.length ? queue[current] : null;
+    var featured = track || recent[0] || queue[0] || null;
     var title = track ? (track.name || 'Untitled') : 'Nothing playing';
-    var subtitle = track ? (track.private ? 'Private Google Drive' : 'Google Drive') : 'Choose a track from your library';
+    var subtitle = track ? (track.private ? 'Private Google Drive' : 'Shared Google Drive') : 'Choose a track from your library';
     var playText = audio && !audio.paused ? 'Ⅱ' : '▶';
     var liked = track ? isFavorite(track) : false;
+    var tone = featured ? coverTone(featured) : 0;
+    var initials = featured ? coverInitials(featured) : 'MO';
+    var featureTitle = featured ? (featured.name || 'Untitled recording') : 'A room for your music.';
+    var featureSubtitle = featured ? (track ? 'Ready when you are. Continue your listening session.' : 'Last in rotation · ' + (featured.private ? 'Private Drive' : 'Shared Drive')) : 'Your Google Drive collection, gathered into one quiet place. Add a track to begin.';
     $('mini-title').textContent = title; $('mini-subtitle').textContent = subtitle;
     $('now-title').textContent = track ? title : 'Choose your music';
     $('now-subtitle').textContent = track ? subtitle : 'Add a track or connect a library to start listening.';
+    $('home-feature-title').textContent = featureTitle;
+    $('home-feature-subtitle').textContent = featureSubtitle;
+    $('home-feature-sleeve').className = 'feature-sleeve sleeve-art sleeve-tone-' + tone;
+    $('home-feature-mark').textContent = initials;
+    $('now-art').className = 'player-screen-art sleeve-art sleeve-tone-' + tone;
+    $('now-art-mark').textContent = initials;
+    $('mini-open').querySelector('.mini-art').className = 'mini-art sleeve-art sleeve-tone-' + tone;
+    $('mini-open').querySelector('.mini-art').textContent = initials;
+    $('now-source').textContent = track ? (track.private ? 'PRIVATE GOOGLE DRIVE' : 'SHARED GOOGLE DRIVE') : 'YOUR DRIVE LIBRARY';
     $('play-pause').textContent = playText; $('full-play-pause').textContent = playText;
     $('play-pause').setAttribute('aria-label', audio && !audio.paused ? 'Pause' : 'Play');
     $('full-play-pause').setAttribute('aria-label', audio && !audio.paused ? 'Pause' : 'Play');
@@ -561,6 +585,7 @@
   $('home-see-favorites').addEventListener('click', function () { setPage('favorites'); });
   $('library-open-settings').addEventListener('click', function () { setPage('settings'); });
   $('mini-open').addEventListener('click', function () { setPage('player'); });
+  $('player-open-queue').addEventListener('click', function () { setPage('queue'); });
   $('connect').addEventListener('click', connectPublicFolder);
   $('add-track').addEventListener('click', addPublicOne);
   $('file-url').addEventListener('keydown', function (e) { if (e.keyCode === 13) addPublicOne(); });
@@ -691,6 +716,12 @@
   }
 
   document.addEventListener('keydown', function (e) {
+    if ((e.keyCode === 461 || e.keyCode === 27) && page !== 'home') {
+      e.preventDefault();
+      setPage('home');
+      $('home-play').focus();
+      return;
+    }
     /* Media keys work regardless of which control currently has focus. */
     if (e.keyCode === 415 || e.keyCode === 179) { e.preventDefault(); toggle(); return; }
     if (e.keyCode === 416 || e.keyCode === 19) { e.preventDefault(); audio.pause(); return; }
