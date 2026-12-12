@@ -276,7 +276,11 @@ async function pollDeviceCode(generation) {
 function googleStatus() {
   if (!googleAuth) return {
     status: config.refreshToken ? 'connected' : 'not_connected',
-    hasPickerConfig: !!(config.pickerApiKey && config.projectNumber)
+    hasPickerConfig: !!(config.pickerApiKey && config.projectNumber),
+    clientId: config.clientId,
+    pickerApiKey: config.pickerApiKey,
+    projectNumber: config.projectNumber,
+    hasClientSecret: !!config.clientSecret
   };
   return {
     status: googleAuth.status,
@@ -369,6 +373,7 @@ async function handleApi(req, res, url) {
       expiresAt: Date.now() + PAIR_TTL_MS,
       remoteBase: remoteBase,
       paired: false,
+      attempts: 0,
       tvToken: '',
       controllerToken: '',
       tvSession: null
@@ -403,6 +408,11 @@ async function handleApi(req, res, url) {
       return sendError(res, 410, 'pairing_expired', 'The TV pairing request has expired. Start again on the TV.');
     }
     if (!safeEqual(pairing.code, String(body.code || ''))) {
+      pairing.attempts += 1;
+      if (pairing.attempts >= 5) {
+        pairs.delete(pairing.pairId);
+        return sendError(res, 410, 'pairing_locked', 'Too many incorrect codes. Start a new pairing request on the TV.');
+      }
       return sendError(res, 403, 'bad_code', 'That code does not match the code displayed on the TV.');
     }
     const tvToken = randomToken();
@@ -441,11 +451,11 @@ async function handleApi(req, res, url) {
     const body = await readBody(req);
     const clientId = String(body.clientId || '').trim();
     const clientSecret = String(body.clientSecret || '').trim();
-    if (!clientId || !clientId.endsWith('.apps.googleusercontent.com') || !clientSecret) {
+    if (!clientId || !clientId.endsWith('.apps.googleusercontent.com') || (!clientSecret && !config.clientSecret)) {
       return sendError(res, 400, 'invalid_google_client', 'Enter the TVs and Limited Input devices client ID and client secret.');
     }
     config.clientId = clientId;
-    config.clientSecret = clientSecret;
+    if (clientSecret) config.clientSecret = clientSecret;
     config.pickerApiKey = String(body.pickerApiKey || '').trim();
     config.projectNumber = String(body.projectNumber || '').trim();
     saveConfig();
