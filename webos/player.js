@@ -525,7 +525,7 @@
       client_id: clientId,
       refresh_token: refreshToken,
       grant_type: 'refresh_token'
-    }), null, function (status, data) {
+    }), function (status, data) {
       if (status >= 200 && status < 300 && data.access_token) {
         accessToken = data.access_token;
         expiresAt = new Date().getTime() + (parseInt(data.expires_in || '3600', 10) * 1000);
@@ -535,7 +535,7 @@
         accessToken = ''; refreshToken = ''; expiresAt = 0; saveTokens();
         done('Google session expired. Sign in again.');
       }
-    });
+    }, null);
   }
   function loadPicker(done) {
     if (pickerReady && window.google && window.google.picker) { done(); return; }
