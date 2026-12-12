@@ -15,7 +15,7 @@
   var expiresAt = 0, clientId = '', tvClientSecret = '', publicApiKey = '', projectNumber = '';
   var pickerReady = false, pickerLoading = false, pollTimer = null, authDeviceCode = '';
   var phoneSessionToken = '', phoneSessionExpiresAt = 0, phoneSessionUrl = '';
-  var audio = $('audio'), retryingPrivate = false;
+  var audio = $('audio'), retryingPrivate = false, publicFallbackAttempted = false;
 
   function say(message, error) {
     $('status').textContent = message;
@@ -974,6 +974,7 @@
     saveCollections();
     render();
     retryingPrivate = false;
+    publicFallbackAttempted = false;
 
     if (track.phoneRemote) {
       pairPhoneHelper(function (pairError, baseUrl, token) {
@@ -1005,31 +1006,34 @@
   function playPublicTrack(track) {
     var legacyUrl = 'https://drive.google.com/uc?export=download&id=' + encodeURIComponent(track.id);
     if (track.resourceKey) legacyUrl += '&resourcekey=' + encodeURIComponent(track.resourceKey);
-    if (track.webContentLink) {
-      startAudio(track, track.webContentLink);
-      return;
-    }
+
+    /*
+     * Keep the original, previously working Drive URL as the primary route.
+     * Only try webContentLink after the TV reports that the first stream failed.
+     */
+    publicFallbackAttempted = false;
+    startAudio(track, legacyUrl);
+  }
+
+  function getPublicWebContentLink(track, done) {
+    if (track.webContentLink) { done(null, track.webContentLink); return; }
     if (!publicApiKey) {
-      startAudio(track, legacyUrl);
+      done('No Drive API key is saved for the alternate stream lookup.', null);
       return;
     }
     var headers = {};
     if (track.resourceKey) headers['X-Goog-Drive-Resource-Keys'] = track.id + '/' + track.resourceKey;
     var url = 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(track.id) +
       '?fields=' + encodeURIComponent('id,webContentLink,resourceKey') + '&key=' + encodeURIComponent(publicApiKey);
-    say('Getting a Google Drive streaming URL for ' + track.name + '…');
     request('GET', url, null, function (status, data) {
       if (status >= 200 && status < 300 && data && data.webContentLink) {
         track.webContentLink = data.webContentLink;
         track.resourceKey = data.resourceKey || track.resourceKey || '';
         saveQueue();
-        startAudio(track, track.webContentLink);
-      } else if (status >= 200 && status < 300) {
-        startAudio(track, legacyUrl);
+        done(null, track.webContentLink);
       } else {
         var detail = data && (data.error_description || (data.error && (data.error.message || data.error)));
-        say('Could not retrieve the public Drive download URL (HTTP ' + status + '): ' +
-          (detail || 'Check the API key, sharing permission and resource key.'), true);
+        done('HTTP ' + status + ': ' + (detail || 'Google did not return a browser download URL.'), null);
       }
     }, headers);
   }
@@ -1167,6 +1171,24 @@
       withToken(function (error, token) {
         if (!error) startAudio(queue[current], 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(queue[current].id) + '?alt=media&access_token=' + encodeURIComponent(token));
         else say('Private Drive playback failed: ' + error, true);
+      });
+    } else if (mediaCode !== 1 && current >= 0 && queue[current] &&
+        !queue[current].private && !queue[current].phoneRemote && !queue[current].phoneRelay &&
+        !publicFallbackAttempted) {
+      publicFallbackAttempted = true;
+      var failedPublicTrack = queue[current];
+      say('The original Drive stream failed. Trying the alternate stream…');
+      getPublicWebContentLink(failedPublicTrack, function (lookupError, alternateUrl) {
+        if (current < 0 || queue[current] !== failedPublicTrack) return;
+        if (alternateUrl) {
+          startAudio(failedPublicTrack, alternateUrl);
+        } else {
+          var fallbackExtra = mediaCode === 3 ?
+            ' For FLAC, first test a stereo file at 44.1 or 48 kHz.' :
+            (mediaCode === 4 ? ' Google may have returned a confirmation page instead of audio.' : '');
+          say('Drive playback failed: ' + mediaReason + '.' + fallbackExtra +
+            ' The alternate stream was unavailable (' + lookupError + '). Check the public link and network.', true);
+        }
       });
     } else if (audio.src) {
       var extra = mediaCode === 3 ?
