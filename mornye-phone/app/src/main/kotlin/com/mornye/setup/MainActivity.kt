@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -30,7 +31,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +42,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -66,8 +71,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
-private const val DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file"
+private const val DRIVE_READONLY_SCOPE = "https://www.googleapis.com/auth/drive.readonly"
 private const val SELECTED_TRACKS_KEY = "selected_tracks"
+
+private data class DriveFolderNavigation(
+    val parentId: String?,
+    val title: String,
+    val sharedWithMeRoot: Boolean
+)
 
 class MainActivity : ComponentActivity() {
     private val preferences by lazy { getSharedPreferences("mornye_setup", Context.MODE_PRIVATE) }
@@ -77,7 +88,18 @@ class MainActivity : ComponentActivity() {
     private val publicSourcesStatus = mutableStateOf("No public Drive links saved.")
     private val driveFolderStatus = mutableStateOf("No TV music folders selected.")
     private val selectedDriveFolderNames = mutableStateOf<List<String>>(emptyList())
-    private var pendingDriveFolderPicker = false
+    private val driveFolderBrowserOpen = mutableStateOf(false)
+    private val driveFolderBrowserBusy = mutableStateOf(false)
+    private val driveFolderBrowserItems = mutableStateOf<List<DriveFolderBrowserItem>>(emptyList())
+    private val driveFolderBrowserError = mutableStateOf<String?>(null)
+    private val driveFolderBrowserNextPageToken = mutableStateOf<String?>(null)
+    private val selectedDriveFolders = mutableStateOf<Map<String, String>>(emptyMap())
+    private val currentDriveFolderId = mutableStateOf<String?>(null)
+    private val currentDriveFolderName = mutableStateOf("My Drive")
+    private val currentDriveFolderIsSharedRoot = mutableStateOf(false)
+    private var driveFolderAccessToken: String? = null
+    private var pendingDriveFolderAuthorization = false
+    private val driveFolderNavigationStack = mutableListOf<DriveFolderNavigation>()
 
     private val authorizationLauncher = registerForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
