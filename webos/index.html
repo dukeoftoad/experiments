@@ -447,24 +447,24 @@ button:focus{border-color:#ffe2d2;transform:scale(1.025)}button:disabled{opacity
       <section class="page" id="page-settings">
         <span class="eyebrow">MAKE IT YOURS</span>
         <h1 style="font-size:32px;margin:7px 0 4px">Settings</h1>
-        <p class="page-intro">Connect Google Drive on the TV, or transfer its setup values from the Mornye Setup Android app over your home network.</p>
+        <p class="page-intro">Connect Google Drive on the TV, or transfer public library links from the Android phone or PC companion over your home network.</p>
         <div class="source-card phone-config-card">
-          <div class="card-heading"><span class="drive-glyph">↔</span><div><h2>Configure from Android phone</h2><p>Transfer your Google Cloud values without typing long keys with the Magic Remote</p></div></div>
-          <p class="helper">The phone helper address is pre-filled as http://192.168.1.20:8788. Start the helper in Mornye Setup on Android, then enter only its 8-digit pairing code here. The phone helper also relays Google sign-in and public-folder requests for this older TV. Keep it running while browsing or playing phone-selected music.</p>
+          <div class="card-heading"><span class="drive-glyph">↔</span><div><h2>Phone / PC companion</h2><p>Manage public links on a phone or computer and transfer them over your home network</p></div></div>
+          <p class="helper">Enter the Android phone or PC helper's LAN URL and 8-digit pairing code here. Use Mornye Setup on Android to transfer TV settings or phone-selected music; use the PC companion to transfer public file/folder links. After importing public links, the helper can be stopped and public Drive browsing/playback runs from the TV.</p>
           <div class="form-row">
-            <div class="field"><label for="phone-helper-url">Phone helper URL · default</label><input id="phone-helper-url" type="text" value="http://192.168.1.20:8788" autocomplete="off" spellcheck="false" placeholder="http://192.168.1.20:8788"></div>
+            <div class="field"><label for="phone-helper-url">Phone / PC helper URL</label><input id="phone-helper-url" type="text" value="http://192.168.1.20:8788" autocomplete="off" spellcheck="false" placeholder="http://192.168.1.20:8788"></div>
             <div class="field"><label for="phone-pair-code">8-digit pairing code</label><input id="phone-pair-code" type="text" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="12345678"></div>
           </div>
           <div id="phone-helper-qr-layout" class="link-pair-layout" style="display:none">
-            <div class="link-pair-qr"><img id="phone-helper-qr" alt="QR code for the saved Android phone helper address"></div>
+            <div class="link-pair-qr"><img id="phone-helper-qr" alt="QR code for the saved phone or PC helper address"></div>
             <div class="link-pair-copy">
-              <strong class="signin-heading">Phone helper address</strong>
+              <strong class="signin-heading">Companion address</strong>
               <p class="signin-instruction">Scan this QR code with another device on the same home network to open the Mornye Setup helper page. The pairing code stays separate and is never put in the QR code.</p>
               <div id="phone-helper-qr-url" class="link-pair-url"></div>
             </div>
           </div>
-          <div class="button-row"><button class="button button-quiet" id="phone-test">Test phone connection</button><button class="button button-primary" id="phone-import">Import TV setup</button><button class="button button-secondary" id="phone-library-connect">Load selected phone music</button><button class="button button-quiet" id="phone-public-import">Import public library links</button></div>
-          <div id="phone-config-status" class="auth-note">Test the helper first. Pair with the 8-digit code for setup import, phone music, TV Google sign-in and public-folder scanning. The Android app's Google permission token stays on the phone; the TV has its own separate device-flow session.</div>
+          <div class="button-row"><button class="button button-quiet" id="phone-test">Test companion connection</button><button class="button button-primary" id="phone-import">Import TV setup</button><button class="button button-secondary" id="phone-library-connect">Load selected phone music</button><button class="button button-quiet" id="phone-public-import">Import public library links</button></div>
+          <div id="phone-config-status" class="auth-note">Test the helper first. Pair with the 8-digit code for setup import, phone music, TV Google sign-in and public-folder scanning. The Android app's Google permission token stays on the phone; the TV has its own separate device-flow session. The PC companion only transfers public file/folder links.</div>
         </div>
         <div class="source-card">
           <div class="card-heading"><span class="drive-glyph">G</span><div><h2>Google Drive · Built in</h2><p>Connect your account and choose music directly on this TV</p></div></div>

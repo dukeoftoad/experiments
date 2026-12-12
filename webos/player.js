@@ -134,7 +134,7 @@
       if (isError) say(message, true);
     }
     $('phone-library-connect').disabled = true;
-    $('phone-config-status').textContent = 'Pairing with the phone music library…';
+    $('phone-config-status').textContent = 'Pairing with the phone music helper…';
     $('phone-config-status').className = 'auth-note';
     pairPhoneHelper(function (pairError, baseUrl, token) {
       if (pairError) { done(pairError, true); return; }
@@ -182,11 +182,11 @@
     var baseUrl = $('phone-helper-url').value.replace(/^\s+|\s+$/g, '').replace(/\/+$/, '');
     $('phone-test').disabled = true;
     $('phone-config-status').className = 'auth-note';
-    $('phone-config-status').textContent = 'Checking the Android phone helper…';
+    $('phone-config-status').textContent = 'Checking the phone/PC companion…';
     if (!/^http:\/\/[A-Za-z0-9.-]+(?::[0-9]{1,5})?$/.test(baseUrl)) {
       $('phone-test').disabled = false;
       $('phone-config-status').className = 'auth-note error';
-      $('phone-config-status').textContent = 'The default phone helper URL is invalid. Check the saved address.';
+      $('phone-config-status').textContent = 'The companion URL is invalid. Enter the phone or PC helper's LAN address.';
       return;
     }
     request('GET', baseUrl + '/api/state', null, function (status, data) {
@@ -194,8 +194,8 @@
       if (status >= 200 && status < 300 && data.status === 'running') {
         try { localStorage.setItem('mornye.setup.phone_url', baseUrl); } catch (e) {}
         $('phone-config-status').className = 'auth-note';
-        $('phone-config-status').textContent = 'Phone helper is online at ' + baseUrl + '. Enter the 8-digit code shown in Mornye Setup to pair.';
-        say('Android phone helper is online.');
+        $('phone-config-status').textContent = 'Companion is online at ' + baseUrl + '. Enter the 8-digit code shown in Mornye Setup to pair.';
+        say('Phone/PC companion is online.');
       } else {
         var message = data.error || (status === 0 ?
           'No response from the phone. Start Mornye Setup helper, check the phone address and confirm both devices share the same home network.' :
@@ -211,11 +211,11 @@
     var baseUrl = $('phone-helper-url').value.replace(/^\s+|\s+$/g, '').replace(/\/+$/, '');
     var pairingCode = $('phone-pair-code').value.replace(/\s+/g, '');
     if (!/^http:\/\/[A-Za-z0-9.-]+(?::[0-9]{1,5})?$/.test(baseUrl)) {
-      done('The default phone helper URL is invalid. Check the saved address.');
+      done('The companion URL is invalid. Enter the phone or PC helper's LAN address.');
       return;
     }
     if (!/^[0-9]{8}$/.test(pairingCode)) {
-      done('Enter the 8-digit pairing code shown in Mornye Setup on your phone.');
+      done('Enter the 8-digit pairing code shown in the phone or PC companion.');
       return;
     }
     if (!force && phoneSessionToken && phoneSessionUrl === baseUrl && phoneSessionExpiresAt > new Date().getTime() + 30000) {
@@ -249,11 +249,11 @@
       return;
     }
     if (!/^[0-9]{8}$/.test(pairingCode)) {
-      done('Enter the 8-digit pairing code shown in Mornye Setup on your phone.', true);
+      done('Enter the 8-digit pairing code shown in the phone or PC companion.', true);
       return;
     }
     $('phone-import').disabled = true;
-    $('phone-config-status').textContent = 'Pairing with the Android phone…';
+    $('phone-config-status').textContent = 'Pairing with the phone/PC companion…';
     $('phone-config-status').className = 'auth-note';
     try { localStorage.setItem('mornye.setup.phone_url', baseUrl); } catch (e) {}
     request('POST', baseUrl + '/api/config/pair', JSON.stringify({ code: pairingCode }), function (status, data) {

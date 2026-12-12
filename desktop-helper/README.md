@@ -22,7 +22,7 @@ Or download the standalone `mornye-pc-helper` executable from the matching opera
 
 The helper opens the public source manager in your browser at `http://127.0.0.1:8788`. Enter the Google Drive API key and paste one public file/folder share URL per line. Optional formats are `Label | URL` or a `folder:` / `file:` prefix. Keep original `resourcekey=` values in the share URLs. Select **Save public library links**.
 
-The helper displays the computer's LAN URL(s) and an eight-digit pairing code. On the TV, open **Settings → Phone/PC helper**, enter the PC's LAN URL and pairing code, then select **Import public library links**. The TV imports the catalog and queries Google Drive directly. The PC helper can be closed after the import completes.
+The helper displays the computer's LAN URL(s) and an eight-digit pairing code. On the TV, open **Settings → Phone / PC companion**, enter the PC's LAN URL and pairing code, then select **Import public library links**. The TV imports the catalog and queries Google Drive directly. The PC helper can be closed after the import completes.
 
 ## Supported audio types
 
