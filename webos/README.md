@@ -1,20 +1,22 @@
 # Mornye Music for LG webOS TV
 
-Mornye Music is a music player for LG webOS TVs, designed for the big screen and Magic Remote. Version **1.8.0** requests and polls Google's TV device sign-in directly from the TV, so manually entered TV credentials no longer require a phone helper. Public playback remains legacy-URL-first with a `webContentLink` fallback. The player adds a dedicated Lyrics page, embedded MP3 ID3 and FLAC Vorbis-comment / cover parsing, M4A lyric / cover atom support, an upcoming-queue panel, explicit media-key handling and loaded / playing status updates. Embedded metadata reads are best-effort and do not interrupt audio playback.
+Mornye Music is a music player for LG webOS TVs, designed for the big screen and Magic Remote. Version **1.9.0** focuses the experience on the TV itself: a redesigned full-page Lyrics view with a mini lyric strip on Now Playing, an icon-rail sidebar that auto-collapses when the remote is idle, three switchable TV themes (**Afterhours**, **Sleek**, **Verdant**), Play-next on every track row, Magic-Remote queue reordering, and Magic Remote BACK history navigation. Embedded cover art is much more reliable — ID3v2.2/v2.3/v2.4, FLAC and M4A parsing (including end-of-file `moov` scanning for M4A) plus a downscaled cover cache that shows artwork thumbnails across lists. Google's TV device sign-in still runs directly from the TV, public playback remains legacy-URL-first with a `webContentLink` fallback, and the phone / PC companion is optional and collapsed under Settings. Embedded metadata reads are best-effort and do not interrupt audio playback.
 
 ## Features
 
 - Built-in Google Drive connection using Google's **TVs and Limited Input devices** OAuth device flow.
-- Android 8.0+ companion with Google Drive permission grant through Google Play services and a native Android audio document picker.
-- TV-side Android helper address pre-filled as `http://192.168.1.20:8788`, with a connection test and pairing-code workflow.
-- Public Google Drive files and nested shared-folder scanning directly from the IPK, including Drive resource keys from `resourcekey=` shared links. The phone/PC helper is only needed for one-time source-catalog transfer; it is not used for public browsing or playback.
-- Phone-selected audio streams from Android to the TV over the same private LAN; the helper must remain running during this separate phone-audio playback mode.
-- The app recognises common file extensions including FLAC, MP3, M4A/M4B, AAC, WAV, OGG/OGA, Opus, WebM audio, WMA, AIFF, ALAC, APE, WavPack, AMR, 3GP and MIDI. LG's webOS TV 4.0 spec documents native audio support for FLAC, MP3, PCM WAV, OGG/Vorbis and WMA; AAC/AMR are listed in certain MP4/3GP containers. The remaining extensions are experimental and require a firmware codec. See the [LG webOS TV 4.0 AV format table](https://webostv.developer.lge.com/develop/specifications/video-audio-40).
-- Optional Google Picker on the TV for firmware/browser combinations where the hosted Picker library works.
+- Public Google Drive files and nested shared-folder scanning directly from the IPK, including Drive resource keys from `resourcekey=` shared links. Your Library leads with the shared-folder flow; the phone/PC helper is not needed for public browsing or playback.
+- Optional Android 8.0+ companion (collapsed under **Settings → Phone / PC companion**) for transferring phone-selected music or bulk public links over the home LAN.
+- Play next on every track row, plus Move up / Move down queue reordering and removal, all operable with the Magic Remote.
+- Redesigned full-page Lyrics view with synchronized highlighting and auto-scroll, a mini lyric strip on Now Playing that expands into the full view, and a spinning vinyl beside the sleeve while playing.
+- The side rail collapses to an icon strip after a few idle seconds and expands again on any key, pointer move or focus.
+- Three TV themes in **Settings → Appearance** — Afterhours (warm ember · editorial), Sleek (ionic blue · crisp) and Verdant (deep moss · classic) — restyling the whole interface instantly.
+- The bottom mini-player is hidden while the Now Playing page is open, and clicking the mini-player opens Now Playing with focus on the play control.
+- Magic Remote BACK (461) and Esc walk back through visited pages before returning Home.
 - Home, Search, Your Library, Favorites, Play Queue, Now Playing, Lyrics and dedicated Settings navigation.
-- Now Playing preview of upcoming tracks, synchronized display for embedded LRC lyrics, embedded cover art, plus clear Loaded / Playing / Buffering status updates.
+- Now Playing preview of upcoming tracks with cover thumbnails, synchronized LRC lyrics, embedded cover art, plus clear Loaded / Playing / Buffering status updates.
 - Persistent mini-player, shuffle, repeat, recent history and local settings.
-- Mornye Afterhours interface with warm ink, ember, ivory and muted-violet tones, oversized editorial type and sleeve-inspired track visuals.
+- Mornye editorial interface with oversized type and sleeve-inspired track visuals, in three selectable themes.
 - ES5 JavaScript for older LG webOS TV browsers.
 
 ## Google Cloud setup
@@ -62,7 +64,7 @@ The helper listens on the phone's LAN interface and rejects non-private network 
 
 ## Legacy TV compatibility
 
-The player code targets webOS TV 4.x / Chromium 53 and avoids modern JavaScript syntax and CSS features unavailable on that browser. The interface uses established flex layouts, gradients and borders rather than CSS Grid, `gap` or `backdrop-filter`. Embedded MP3 ID3 tags (APIC cover and USLT/TXXX lyrics), FLAC Vorbis comments and PICTURE blocks, and basic M4A `covr` / `©lyr` atoms are read from the first 2 MB via the Drive API when the TV browser permits the request. Larger files, inaccessible metadata endpoints and unsupported containers may not expose tags; a metadata failure never blocks audio playback. LRC timestamps are highlighted during playback. Google services and firmware network stacks can change independently, so private Picker behavior and audio codec support should be tested on the target TV.
+The player code targets legacy webOS TV 4.x and 5.x (05.xx firmware) / Chromium 53+ and avoids modern JavaScript syntax and CSS features unavailable on those browsers. The interface uses established flex layouts, gradients, CSS animations and borders rather than CSS Grid, `gap` or `backdrop-filter`. Embedded MP3 ID3 tags (APIC cover, USLT/TXXX lyrics, and ID3v2.2 PIC/SLT frames), FLAC Vorbis comments and PICTURE blocks, and M4A `covr` / `©lyr` atoms are read via the Drive API when the TV browser permits the request — from the first 2 MB, and when an M4A keeps its `moov` atom at the end of the file, from a final 1.5 MB tail request as well. Covers up to about 1.6 MB are shown; a downscaled 176-px JPEG thumbnail is cached on the TV so previously played tracks show artwork across lists. Inaccessible metadata endpoints and unsupported containers may not expose tags; a metadata failure never blocks audio playback. LRC timestamps are highlighted and auto-scrolled during playback. Google services and firmware network stacks can change independently, so private Picker behavior and audio codec support should be tested on the target TV.
 
 ## Build and install
 

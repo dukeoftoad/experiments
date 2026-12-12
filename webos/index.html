@@ -359,28 +359,305 @@ button:focus{border-color:#ffe2d2;transform:scale(1.025)}button:disabled{opacity
 .up-next-item{display:flex;align-items:center;width:100%;min-height:55px;margin:3px 0;padding:6px 5px;border:1px solid transparent;border-radius:4px;background:transparent;color:#f2e7dc;text-align:left}
 .up-next-item:focus,.up-next-item:hover{background:rgba(255,117,88,.11);border-color:rgba(255,117,88,.24)}
 .up-next-index{display:block;width:25px;min-width:25px;color:#ff967e;font-size:10px}
+.up-next-art{width:34px;height:34px;min-width:34px;margin-right:10px;border-radius:3px;display:flex;align-items:center;justify-content:center;font-size:11px;box-shadow:0 3px 8px rgba(0,0,0,.25)}
 .up-next-copy{display:block;min-width:0;flex:1}
 .up-next-name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:bold}
 .up-next-source{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:3px;font-size:9px;color:#a99b99}
 .up-next-full{width:100%;margin-top:12px}
-.lyrics-heading{display:flex;align-items:center;justify-content:space-between;margin:0 2px 19px}
-.lyrics-heading h1{margin:6px 0 3px;font-family:Georgia,serif;font-size:36px;font-weight:normal;color:#f4e8dc}
-.lyrics-heading p{margin:0;color:#b2a4a0;font-size:13px}
-.lyrics-card{min-height:430px;padding:22px 28px;border:1px solid rgba(242,231,218,.14);border-radius:7px;background:radial-gradient(ellipse at 50% 0,rgba(255,117,88,.08),transparent 52%),linear-gradient(145deg,#28232b,#1d1a21)}
-.lyrics-source{display:flex;align-items:center;padding-bottom:15px;border-bottom:1px solid rgba(242,231,218,.12);font-size:10px;letter-spacing:1.4px;color:#b9a7a1;text-transform:uppercase}
-.lyrics-content{max-height:560px;overflow-y:auto;padding:25px 4px 10px;text-align:center;font-family:Georgia,serif;font-size:22px;line-height:1.75;color:#e9dcd1;white-space:pre-wrap}
-.lyrics-line{display:block;min-height:1.75em;padding:0 8px;color:#9f9290}
-.lyrics-line.active{color:#ff9a82;font-weight:bold;text-shadow:0 0 22px rgba(255,117,88,.20)}
+.lyrics-stage{min-height:100%;display:flex;flex-direction:column;padding:4px 2px 8px}
+.lyrics-head{display:flex;align-items:center;margin:0 0 16px;padding:0 2px}
+.lyrics-art{width:126px;height:126px;min-width:126px;margin-right:24px;border-radius:4px;box-shadow:0 14px 34px rgba(0,0,0,.38);font-size:36px}
+.lyrics-head-copy{flex:1;min-width:0}
+.lyrics-head-copy h1{margin:7px 0 5px;font-family:Georgia,serif;font-size:31px;font-weight:normal;color:#f4e8dc;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lyrics-source-line{margin:0;font-size:10px;letter-spacing:1.4px;color:#b9a7a1;text-transform:uppercase}
+.lyrics-content{flex:1;min-height:0;overflow-y:auto;padding:24px 34px 40px;text-align:center;font-family:Georgia,serif;font-size:26px;line-height:1.9;color:#e9dcd1;white-space:pre-wrap}
+.lyrics-line{display:block;min-height:1.85em;padding:1px 12px;color:#8f8380}
+.lyrics-line.active{color:#ff9a82;font-weight:bold;text-shadow:0 0 26px rgba(255,117,88,.26)}
+.lyrics-plain{color:#ded1c4}
 .lyrics-empty{max-width:520px;margin:45px auto;color:#aa9d99;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.7}
+.lyrics-foot{display:flex;align-items:center;margin-top:14px;padding:12px 6px 0;border-top:1px solid rgba(242,231,218,.12)}
+.lyrics-progress{flex:1;display:block;height:4px;margin:0 14px;border-radius:3px;background:#3a3238;overflow:hidden}
+.lyrics-progress-fill{display:block;height:100%;width:0;background:#ff7558;border-radius:3px}
 .has-embedded-cover:before,.has-embedded-cover:after{display:none!important}
 .has-embedded-cover{background-size:cover!important;background-position:center center!important;background-repeat:no-repeat!important}
+.has-embedded-cover>span{display:none}
 .status.loaded{color:#d7f0c6;border-color:rgba(157,204,130,.38)}
 .status.loaded:before{background:#a8d88b}
 .status.playing{color:#ffe0d5;border-color:rgba(255,117,88,.48)}
 .status.playing:before{background:#ff7558}
 @media(max-width:1250px){.up-next-panel{width:235px;min-width:235px;padding:15px 11px}.player-layout,.player-layout .player-screen{min-height:470px}.player-screen{padding:25px}.player-screen-art{width:240px;height:240px;min-width:240px;margin-right:28px}}
-@media(max-width:1050px){.up-next-panel{width:200px;min-width:200px;padding:12px 8px;margin-left:10px}.player-layout,.player-layout .player-screen{min-height:370px}.player-layout .player-screen{padding:15px}.player-layout .player-screen-art{width:160px;height:160px;min-width:160px;margin-right:16px}.up-next-heading strong{font-size:17px}.up-next-item{min-height:48px}.up-next-name{font-size:10px}.lyrics-content{font-size:19px;padding-top:16px}}
+@media(max-width:1050px){.up-next-panel{width:200px;min-width:200px;padding:12px 8px;margin-left:10px}.player-layout,.player-layout .player-screen{min-height:370px}.player-layout .player-screen{padding:15px}.player-layout .player-screen-art{width:160px;height:160px;min-width:160px;margin-right:16px}.up-next-heading strong{font-size:17px}.up-next-item{min-height:48px}.up-next-name{font-size:10px}.lyrics-content{font-size:20px;padding:16px 12px 26px}.lyrics-art{width:92px;height:92px;min-width:92px;margin-right:16px;font-size:26px}.lyrics-head-copy h1{font-size:24px}}
 @media(max-width:850px){.player-layout{display:block}.player-layout .player-screen{min-height:0}.up-next-panel{width:auto;min-width:0;margin:12px 0 0}.up-next-list{max-height:180px}}
+/* Mornye 1.9 — rail sidebar, immersive lyrics, themes, queue actions, vinyl. */
+.page.active{animation:pagein .28s ease both}
+@keyframes pagein{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+.sidebar{transition:width .32s ease,padding .32s ease}
+.sidebar.rail{width:78px;min-width:78px;padding:26px 10px 20px}
+.sidebar.rail .brand{padding:0;justify-content:center}
+.sidebar.rail .brand-copy,.sidebar.rail .brand-name,.sidebar.rail .brand-subtitle,.sidebar.rail .nav-label,.sidebar.rail .nav-text,.sidebar.rail .sidebar-bottom{display:none}
+.sidebar.rail .brand-mark{margin-right:0}
+.sidebar.rail .nav-button{justify-content:center;padding-left:0;padding-right:0}
+.sidebar.rail .nav-icon{margin-right:0}
+.sidebar.rail .nav-button.active{border-left:0;padding-left:0;box-shadow:inset 3px 0 #ff7558}
+body.page-player .mini-player{display:none}
+.player-art-wrap{position:relative;width:340px;min-width:340px;height:340px;margin-right:55px}
+.player-art-wrap .player-screen-art{width:100%;height:100%;min-width:0;margin-right:0;position:relative;z-index:2}
+.np-vinyl{position:absolute;left:128px;top:50%;width:248px;height:248px;margin-top:-124px;border-radius:50%;background:repeating-radial-gradient(circle at center,#100f13 0px,#302b32 2px,#111015 4px,#29242c 6px);border:1px solid rgba(240,224,213,.18);box-shadow:0 12px 38px rgba(0,0,0,.5);z-index:1}
+.np-vinyl:after{content:"";position:absolute;left:50%;top:50%;width:42px;height:42px;margin:-21px;border-radius:50%;background:#ff795f;border:7px solid #29232a;box-sizing:border-box}
+body.is-playing .np-vinyl{animation:vinylspin 8s linear infinite}
+@keyframes vinylspin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+.np-lyrics{display:flex;align-items:center;max-width:650px;min-height:54px;margin:14px 0 4px;padding:8px 16px;border:1px solid rgba(242,231,218,.15);border-radius:6px;background:rgba(255,255,255,.04);text-align:left}
+.np-lyrics:hover{background:rgba(255,255,255,.07)}
+.np-lyrics-dot{width:7px;height:7px;min-width:7px;border-radius:50%;background:#ff7558;margin-right:12px;box-shadow:0 0 10px rgba(255,117,88,.48)}
+.np-lyrics-text{flex:1;min-width:0;font-family:Georgia,serif;font-size:16px;color:#e6d9cc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.np-lyrics-open{font-family:Arial,sans-serif;font-size:9px;letter-spacing:1.6px;color:#ff947d;font-weight:bold;margin-left:12px}
+.track-action.move{font-size:15px}
+.track-action.play-next{font-size:13px;font-weight:bold;letter-spacing:.5px}
+.card-optional{display:inline-block;margin-left:8px;padding:2px 7px;border:1px solid rgba(242,231,218,.25);border-radius:4px;font-family:Arial,sans-serif;font-size:9px;letter-spacing:1.4px;color:#b6a8a4;font-weight:bold;vertical-align:2px}
+.theme-row{display:flex;flex-wrap:wrap;margin:4px -5px}
+.theme-option{display:block;margin:5px;min-width:158px;min-height:74px;padding:10px 14px;border:1px solid rgba(242,231,218,.16);border-radius:6px;background:rgba(255,255,255,.035);text-align:left}
+.theme-option:hover{background:rgba(255,255,255,.06)}
+.theme-option.active{border-color:#ff7558;box-shadow:inset 0 0 0 1px #ff7558}
+.theme-swatch{display:flex;margin-bottom:7px}
+.theme-swatch span{width:24px;height:8px;border-radius:2px;margin-right:4px}
+.theme-option strong{display:block;font-size:14px;color:#f0e5db}
+.theme-option small{display:block;margin-top:2px;font-size:10px;color:#a29491}
+
+/* Sleek — ionic blue, crisp contrast; a full-colour premium skin. */
+body.theme-sleek{background:radial-gradient(ellipse at 78% 8%,rgba(76,194,255,.14),transparent 34%),radial-gradient(ellipse at 12% 88%,rgba(106,110,200,.13),transparent 38%),linear-gradient(135deg,#0b1016,#121a24 60%,#0b1016);color:#eef5fa}
+body.theme-sleek .sidebar{background:linear-gradient(180deg,#121a24,#0c1118);border-right:1px solid rgba(215,235,255,.1)}
+body.theme-sleek .brand-mark{background:linear-gradient(145deg,#6fd2ff,#2f9fe0);color:#07202e;border:1px solid rgba(223,244,255,.5);box-shadow:0 8px 24px rgba(76,194,255,.2)}
+body.theme-sleek .brand-name{color:#eef7ff}body.theme-sleek .brand-subtitle{color:#8fa2b0}
+body.theme-sleek .nav-label{color:#7d8fa0}
+body.theme-sleek .nav-button{color:#b7c6d2}
+body.theme-sleek .nav-icon{color:#92a8ba}
+body.theme-sleek .nav-button.active{background:linear-gradient(95deg,rgba(76,194,255,.2),rgba(76,194,255,.05));border-color:rgba(76,194,255,.32);border-left:3px solid #4cc2ff;color:#eaf7ff;box-shadow:none}
+body.theme-sleek .nav-button.active .nav-icon,body.theme-sleek .nav-button:focus .nav-icon{color:#6fd2ff}
+body.theme-sleek .nav-button:focus{background:rgba(76,194,255,.18)}
+body.theme-sleek .sidebar.rail .nav-button.active{box-shadow:inset 3px 0 #4cc2ff;border-left:0}
+body.theme-sleek .nav-settings{background:rgba(255,255,255,.03);border-color:rgba(215,235,255,.08)}
+body.theme-sleek .sidebar-bottom{border-top-color:rgba(215,235,255,.1);color:#7e8fa0}
+body.theme-sleek .page-eyebrow,body.theme-sleek .eyebrow,body.theme-sleek .feature-label{color:#6fc6f2}
+body.theme-sleek .status{border-color:rgba(76,194,255,.3);background:rgba(23,38,52,.7);color:#cdeeff}
+body.theme-sleek .status:before{background:#4cc2ff;box-shadow:0 0 10px rgba(76,194,255,.6)}
+body.theme-sleek .status.error{color:#ffc0c0}body.theme-sleek .status.error:before{background:#ff9898}
+body.theme-sleek .home-intro-title{color:#eaf4fc}
+body.theme-sleek .home-edition{color:#6fc6f2}body.theme-sleek .home-edition span{color:#8497a6}
+body.theme-sleek .home-feature{border-color:rgba(220,240,255,.13);background:linear-gradient(105deg,#1a2530 0%,#141c26 52%,#1c2b40 100%)}
+body.theme-sleek .home-feature:before{background:radial-gradient(ellipse at 55% 48%,rgba(76,194,255,.17),transparent 55%),radial-gradient(ellipse at 80% 14%,rgba(126,144,220,.15),transparent 45%)}
+body.theme-sleek .home-feature h1{color:#eef7ff}
+body.theme-sleek .home-feature p{color:#b0c2d2}
+body.theme-sleek .live-dot{background:#4cc2ff;box-shadow:0 0 10px rgba(76,194,255,.5)}
+body.theme-sleek .feature-record:after{background:#4cc2ff}
+body.theme-sleek .section-row h2{color:#e8f2fa}
+body.theme-sleek .section-row p{color:#8fa4b4}
+body.theme-sleek .text-button{border-color:rgba(215,235,255,.18);background:rgba(255,255,255,.04);color:#d3e4f0}
+body.theme-sleek .track-item{border-color:rgba(215,235,255,.08);background:rgba(28,38,50,.72)}
+body.theme-sleek .track-item.active{background:rgba(76,194,255,.1);border-color:rgba(76,194,255,.45);box-shadow:inset 3px 0 #4cc2ff}
+body.theme-sleek .track-name{color:#ecf5fb}body.theme-sleek .track-sub{color:#8fa3b4}body.theme-sleek .track-index{color:#7f95a6}
+body.theme-sleek .track-action{color:#b4c7d6}body.theme-sleek .track-action.liked{color:#58cdff}
+body.theme-sleek .track-item .track-main:focus{background:rgba(76,194,255,.09)}
+body.theme-sleek .empty-state{border-color:rgba(215,235,255,.16);background:rgba(24,33,44,.6);color:#93a7b6}
+body.theme-sleek .empty-state strong{color:#e6f1fa}
+body.theme-sleek .collection-count{color:#eaf4fc}
+body.theme-sleek .home-side-divider{background:rgba(215,235,255,.11)}
+body.theme-sleek .player-heading-line{color:#6fc6f2}
+body.theme-sleek .player-screen{border-color:rgba(220,240,255,.14);background:radial-gradient(ellipse at 20% 45%,rgba(76,194,255,.13),transparent 38%),linear-gradient(120deg,#1c242f,#141a24 66%,#1f2a3a)}
+body.theme-sleek .player-screen-copy h1{color:#f0f8ff}
+body.theme-sleek .player-screen-copy p{color:#a4b6c6}
+body.theme-sleek .player-source-line{color:#8b9fb0}body.theme-sleek .player-source-line strong{color:#d6e9f5}
+body.theme-sleek .np-vinyl{border-color:rgba(220,240,255,.2);background:repeating-radial-gradient(circle at center,#0c0f14 0px,#252e3a 2px,#0d1116 4px,#202a36 6px)}
+body.theme-sleek .np-vinyl:after{background:#4cc2ff;border-color:#1d2733}
+body.theme-sleek .np-lyrics{border-color:rgba(215,235,255,.15);background:rgba(76,194,255,.06)}
+body.theme-sleek .np-lyrics:hover{background:rgba(76,194,255,.1)}
+body.theme-sleek .np-lyrics-dot{background:#4cc2ff;box-shadow:0 0 10px rgba(76,194,255,.5)}
+body.theme-sleek .np-lyrics-text{color:#dcedf9}
+body.theme-sleek .np-lyrics-open{color:#6fc6f2}
+body.theme-sleek .sleeve-art{color:#eaf6ff}
+body.theme-sleek .sleeve-art:before{border-color:rgba(223,244,255,.3)}body.theme-sleek .sleeve-art:after{border-color:rgba(223,244,255,.26)}
+body.theme-sleek .sleeve-tone-0{background:radial-gradient(circle at 70% 23%,#6fc2ef 0%,transparent 28%),linear-gradient(145deg,#2d4a63,#1d2a38 68%,#141c26)}
+body.theme-sleek .sleeve-tone-1{background:linear-gradient(135deg,transparent 0 42%,rgba(220,245,255,.2) 42% 43%,transparent 44%),radial-gradient(circle at 28% 72%,#7f9bc0,transparent 38%),linear-gradient(145deg,#3a4a5e,#22293a 68%,#161b26)}
+body.theme-sleek .sleeve-tone-2{background:radial-gradient(ellipse at 68% 32%,#8fb8de,transparent 35%),linear-gradient(135deg,#33435e,#1f2735 65%,#151a24)}
+body.theme-sleek .sleeve-tone-3{background:repeating-linear-gradient(135deg,rgba(214,240,255,.08) 0 2px,transparent 2px 12px),linear-gradient(145deg,#2f5470,#26303f 66%,#151b24)}
+body.theme-sleek .sleeve-tone-4{background:radial-gradient(circle at 34% 27%,#7ec7e8,transparent 30%),linear-gradient(145deg,#2c4a54,#20272f 65%,#141a22)}
+body.theme-sleek .button{border-color:rgba(215,235,255,.17);background:rgba(255,255,255,.055);color:#eef5fb}
+body.theme-sleek .button-primary,body.theme-sleek .play-button{background:#3fbdf6;border-color:#3fbdf6;color:#07202e}
+body.theme-sleek .button-primary:focus,body.theme-sleek .play-button:focus{background:#8fdcff;color:#07202e}
+body.theme-sleek .button-secondary{background:rgba(215,235,255,.08);border-color:rgba(215,235,255,.16)}
+body.theme-sleek .button-quiet{background:rgba(255,255,255,.035);border-color:rgba(215,235,255,.13)}
+body.theme-sleek .icon-button{border-color:rgba(215,235,255,.16);background:#2c3947;color:#eaf4fb}
+body.theme-sleek input[type=range]::-webkit-slider-runnable-track{background:#46525e}
+body.theme-sleek input[type=range]::-webkit-slider-thumb{background:#4cc2ff;border-color:#182530}
+body.theme-sleek input[type=range]::-moz-range-track{background:#46525e}
+body.theme-sleek input[type=range]::-moz-range-thumb{background:#4cc2ff;border-color:#182530}
+body.theme-sleek .playback-note{color:#7f92a2}
+body.theme-sleek .time-label{color:#93a6b6}
+body.theme-sleek .mini-player{border-color:rgba(215,235,255,.15);background:linear-gradient(100deg,#18212c,#121822 64%,#1c2836)}
+body.theme-sleek .mini-title{color:#edf5fb}body.theme-sleek .mini-subtitle{color:#8fa3b4}
+body.theme-sleek button:focus,body.theme-sleek input:focus{outline-color:#d7f0ff;box-shadow:0 0 0 5px rgba(76,194,255,.18)}
+body.theme-sleek button:focus{border-color:#d7f0ff}
+body.theme-sleek .search-box{border-color:rgba(215,235,255,.15);background:#141d27}
+body.theme-sleek .search-symbol{color:#6fc6f2}
+body.theme-sleek .search-box input{color:#eef5fb}
+body.theme-sleek .field label{color:#d5e3ee}
+body.theme-sleek .field input{background:#131b24;border-color:rgba(215,235,255,.18);color:#eef5fb}
+body.theme-sleek .field input::placeholder{color:#71828f}
+body.theme-sleek .field input:focus{background:#18222e;border-color:#6fc6f2}
+body.theme-sleek .panel,body.theme-sleek .source-card{border-color:rgba(220,240,255,.14);background:linear-gradient(145deg,#1a2430,#141b24)}
+body.theme-sleek .panel h2,body.theme-sleek .card-heading h2{color:#eaf3fa}
+body.theme-sleek .panel p,body.theme-sleek .card-heading p,body.theme-sleek .helper{color:#93a6b6}
+body.theme-sleek .drive-glyph{background:rgba(76,194,255,.13);border-color:rgba(76,194,255,.28);color:#6fc6f2}
+body.theme-sleek .auth-note,body.theme-sleek .settings-note{border-color:rgba(215,235,255,.13);border-left-color:#4cc2ff;background:#16222e;color:#c3d5e2}
+body.theme-sleek .auth-note.error{border-left-color:#ff9898;color:#ffd0d0}
+body.theme-sleek .signin-code,body.theme-sleek .link-pair-code{border-color:rgba(76,194,255,.4);background:#16323f;color:#d9f4ff}
+body.theme-sleek .signin-url,body.theme-sleek .link-pair-url{color:#5cc4f5}
+body.theme-sleek .signin-instruction{color:#a9bbca}
+body.theme-sleek .divider{background:rgba(215,235,255,.12)}
+body.theme-sleek .divider span{background:#1a2430;color:#9fb2c2}
+body.theme-sleek .folder-filter-button{border-color:rgba(215,235,255,.18);background:#141e29;color:#c5d8e6}
+body.theme-sleek .folder-filter-button.active{background:#1c3448;border-color:#4f9fd0;color:#d9f1ff}
+body.theme-sleek .up-next-panel{border-color:rgba(220,240,255,.14);background:linear-gradient(145deg,#1a2430,#141b24)}
+body.theme-sleek .up-next-heading{border-bottom-color:rgba(215,235,255,.12)}
+body.theme-sleek .up-next-heading strong{color:#eaf3fa}
+body.theme-sleek .up-next-count{color:#8fa3b4}
+body.theme-sleek .up-next-item{color:#e8f2fa}
+body.theme-sleek .up-next-item:focus,body.theme-sleek .up-next-item:hover{background:rgba(76,194,255,.11);border-color:rgba(76,194,255,.26)}
+body.theme-sleek .up-next-index{color:#6fc6f2}
+body.theme-sleek .up-next-name{color:#eaf3fa}body.theme-sleek .up-next-source{color:#8fa3b4}
+body.theme-sleek .lyrics-content{color:#dfeaf2}
+body.theme-sleek .lyrics-head-copy h1{color:#eef7ff}
+body.theme-sleek .lyrics-source-line{color:#93a7b6}
+body.theme-sleek .lyrics-line{color:#74879a}
+body.theme-sleek .lyrics-line.active{color:#7ed2ff;text-shadow:0 0 26px rgba(76,194,255,.3)}
+body.theme-sleek .lyrics-foot{border-top-color:rgba(215,235,255,.12)}
+body.theme-sleek .lyrics-progress{background:#2c3846}
+body.theme-sleek .lyrics-progress-fill{background:#4cc2ff}
+body.theme-sleek .status.loaded{color:#c9ecff;border-color:rgba(110,200,255,.4)}
+body.theme-sleek .status.loaded:before{background:#6fc8f5}
+body.theme-sleek .status.playing{color:#d5f0ff;border-color:rgba(76,194,255,.5)}
+body.theme-sleek .status.playing:before{background:#4cc2ff}
+body.theme-sleek .theme-option.active{border-color:#4cc2ff;box-shadow:inset 0 0 0 1px #4cc2ff}
+body.theme-sleek .card-optional{border-color:rgba(215,235,255,.25);color:#9fb2c2}
+body.theme-sleek .phone-config-card{border-color:rgba(76,194,255,.2);background:linear-gradient(135deg,rgba(28,44,60,.72),rgba(20,26,36,.82))}
+
+/* Verdant — the deep-moss classic Mornye skin. */
+body.theme-verdant{background:radial-gradient(ellipse at 76% 5%,#1a2b20 0%,#090e12 52%);color:#f4f8f5}
+body.theme-verdant .sidebar{background:rgba(11,17,21,.96);border-right:1px solid #293941;box-shadow:none}
+body.theme-verdant .brand-mark{background:linear-gradient(145deg,#c2f397,#8bc95e);color:#15220e;border:1px solid rgba(213,255,183,.4);box-shadow:0 8px 24px rgba(169,236,114,.18)}
+body.theme-verdant .brand-name{color:#f4f8f5}body.theme-verdant .brand-subtitle{color:#8fa396}
+body.theme-verdant .nav-label{color:#718589}
+body.theme-verdant .nav-button{color:#b5c3c0}
+body.theme-verdant .nav-icon{color:#9eb1a8}
+body.theme-verdant .nav-button.active{background:linear-gradient(95deg,rgba(169,236,114,.16),rgba(169,236,114,.05));border-color:rgba(169,236,114,.3);border-left:3px solid #a9ec72;color:#eaffdf;box-shadow:none}
+body.theme-verdant .nav-button.active .nav-icon,body.theme-verdant .nav-button:focus .nav-icon{color:#bdf794}
+body.theme-verdant .nav-button:focus{background:rgba(169,236,114,.16)}
+body.theme-verdant .sidebar.rail .nav-button.active{box-shadow:inset 3px 0 #a9ec72;border-left:0}
+body.theme-verdant .sidebar-bottom{border-top-color:#293941;color:#7f9294}
+body.theme-verdant .page-eyebrow,body.theme-verdant .eyebrow,body.theme-verdant .feature-label{color:#8ed47a}
+body.theme-verdant .status{border-color:rgba(169,236,114,.3);background:rgba(23,35,25,.7);color:#d9f0c6}
+body.theme-verdant .status:before{background:#a9ec72;box-shadow:0 0 10px rgba(169,236,114,.6)}
+body.theme-verdant .status.error{color:#ffc0c0}body.theme-verdant .status.error:before{background:#ff9898}
+body.theme-verdant .home-intro-title{color:#eef5e8}
+body.theme-verdant .home-edition{color:#8ed47a}body.theme-verdant .home-edition span{color:#84978a}
+body.theme-verdant .home-feature{border-color:rgba(65,96,72,.5);background:linear-gradient(105deg,#1e3327 0%,#17262a 52%,#1c2f2a 100%)}
+body.theme-verdant .home-feature:before{background:radial-gradient(ellipse at 55% 48%,rgba(169,236,114,.15),transparent 55%),radial-gradient(ellipse at 80% 14%,rgba(120,160,120,.12),transparent 45%)}
+body.theme-verdant .home-feature h1{color:#eef7e6}
+body.theme-verdant .home-feature p{color:#adc2af}
+body.theme-verdant .live-dot{background:#a9ec72;box-shadow:0 0 10px rgba(169,236,114,.5)}
+body.theme-verdant .feature-record:after{background:#a9ec72;border-color:#1c3624}
+body.theme-verdant .section-row h2{color:#ecf5e5}
+body.theme-verdant .section-row p{color:#8fa390}
+body.theme-verdant .text-button{border-color:#3b5057;background:rgba(255,255,255,.04);color:#c9dbca}
+body.theme-verdant .track-item{border-color:rgba(65,96,72,.35);background:rgba(22,33,28,.72)}
+body.theme-verdant .track-item.active{background:rgba(169,236,114,.1);border-color:#567b49;box-shadow:inset 3px 0 #a9ec72}
+body.theme-verdant .track-name{color:#eef5e8}body.theme-verdant .track-sub{color:#8fa390}body.theme-verdant .track-index{color:#849899}
+body.theme-verdant .track-action{color:#a8baad}body.theme-verdant .track-action.liked{color:#a9ec72}
+body.theme-verdant .track-item .track-main:focus{background:rgba(169,236,114,.09)}
+body.theme-verdant .empty-state{border-color:rgba(65,96,72,.45);background:rgba(17,26,21,.6);color:#8fa392}
+body.theme-verdant .empty-state strong{color:#e5f2dc}
+body.theme-verdant .collection-count{color:#eef5e8}
+body.theme-verdant .home-side-divider{background:#293941}
+body.theme-verdant .player-heading-line{color:#8ed47a}
+body.theme-verdant .player-screen{border-color:#334c3d;background:radial-gradient(ellipse at 20% 45%,rgba(169,236,114,.1),transparent 38%),linear-gradient(120deg,#1e2d24,#16211c 66%,#233028)}
+body.theme-verdant .player-screen-copy h1{color:#eff7e6}
+body.theme-verdant .player-screen-copy p{color:#a9c0aa}
+body.theme-verdant .player-source-line{color:#84998a}body.theme-verdant .player-source-line strong{color:#d3ead0}
+body.theme-verdant .np-vinyl{border-color:rgba(200,235,180,.2);background:repeating-radial-gradient(circle at center,#0e130e 0px,#2b3a2e 2px,#0f150f 4px,#243225 6px)}
+body.theme-verdant .np-vinyl:after{background:#a9ec72;border-color:#1c3624}
+body.theme-verdant .np-lyrics{border-color:rgba(65,96,72,.5);background:rgba(169,236,114,.06)}
+body.theme-verdant .np-lyrics:hover{background:rgba(169,236,114,.1)}
+body.theme-verdant .np-lyrics-dot{background:#a9ec72;box-shadow:0 0 10px rgba(169,236,114,.5)}
+body.theme-verdant .np-lyrics-text{color:#e2efdc}
+body.theme-verdant .np-lyrics-open{color:#8ed47a}
+body.theme-verdant .sleeve-art{color:#eaffdf}
+body.theme-verdant .sleeve-art:before{border-color:rgba(213,255,183,.3)}body.theme-verdant .sleeve-art:after{border-color:rgba(213,255,183,.26)}
+body.theme-verdant .sleeve-tone-0{background:radial-gradient(circle at 70% 23%,#a3d878 0%,transparent 28%),linear-gradient(145deg,#3d5c3a,#1e2b22 68%,#121c14)}
+body.theme-verdant .sleeve-tone-1{background:linear-gradient(135deg,transparent 0 42%,rgba(220,255,194,.18) 42% 43%,transparent 44%),radial-gradient(circle at 28% 72%,#8fae72,transparent 38%),linear-gradient(145deg,#3f5147,#232c24 68%,#141a15)}
+body.theme-verdant .sleeve-tone-2{background:radial-gradient(ellipse at 68% 32%,#9dc48e,transparent 35%),linear-gradient(135deg,#37503c,#1f2a22 65%,#131a14)}
+body.theme-verdant .sleeve-tone-3{background:repeating-linear-gradient(135deg,rgba(200,240,170,.08) 0 2px,transparent 2px 12px),linear-gradient(145deg,#43603f,#26302a 66%,#131a14)}
+body.theme-verdant .sleeve-tone-4{background:radial-gradient(circle at 34% 27%,#b4d18a,transparent 30%),linear-gradient(145deg,#3a5247,#20302a 65%,#121a16)}
+body.theme-verdant .button{border-color:#3b5057;background:rgba(255,255,255,.05);color:#eef5e8}
+body.theme-verdant .button-primary,body.theme-verdant .play-button{background:#a9ec72;border-color:#a9ec72;color:#17230f}
+body.theme-verdant .button-primary:focus,body.theme-verdant .play-button:focus{background:#d1ffad;color:#14200e}
+body.theme-verdant .button-secondary{background:rgba(242,231,218,.06);border-color:rgba(65,96,72,.4)}
+body.theme-verdant .button-quiet{background:rgba(255,255,255,.03);border-color:#3b5057}
+body.theme-verdant .icon-button{border-color:#3b5057;background:#243238;color:#eef5ef}
+body.theme-verdant input[type=range]::-webkit-slider-runnable-track{background:#43534f}
+body.theme-verdant input[type=range]::-webkit-slider-thumb{background:#a9ec72;border-color:#17251c}
+body.theme-verdant input[type=range]::-moz-range-track{background:#43534f}
+body.theme-verdant input[type=range]::-moz-range-thumb{background:#a9ec72;border-color:#17251c}
+body.theme-verdant .playback-note{color:#7f9294}
+body.theme-verdant .time-label{color:#93a6a4}
+body.theme-verdant .mini-player{border-color:#34464a;background:linear-gradient(100deg,#1c2a24,#131f1a 64%,#213126)}
+body.theme-verdant .mini-title{color:#eef5e8}body.theme-verdant .mini-subtitle{color:#8fa390}
+body.theme-verdant button:focus,body.theme-verdant input:focus{outline-color:#d4ffac;box-shadow:0 0 0 5px rgba(169,236,114,.18)}
+body.theme-verdant button:focus{border-color:#d4ffac}
+body.theme-verdant .search-box{border-color:#3b5057;background:#111a20}
+body.theme-verdant .search-symbol{color:#a9ec72}
+body.theme-verdant .search-box input{color:#eef5e8}
+body.theme-verdant .field label{color:#c5d1cf}
+body.theme-verdant .field input{background:#0d1419;border-color:#3b5057;color:#eef5e8}
+body.theme-verdant .field input::placeholder{color:#718488}
+body.theme-verdant .field input:focus{background:#101a1d;border-color:#a9ec72}
+body.theme-verdant .panel,body.theme-verdant .source-card{border-color:#334c3d;background:linear-gradient(145deg,#1a2a22,#131d1a)}
+body.theme-verdant .panel h2,body.theme-verdant .card-heading h2{color:#e8f2e0}
+body.theme-verdant .panel p,body.theme-verdant .card-heading p,body.theme-verdant .helper{color:#8fa392}
+body.theme-verdant .drive-glyph{background:rgba(169,236,114,.13);border-color:rgba(169,236,114,.3);color:#a9ec72}
+body.theme-verdant .auth-note,body.theme-verdant .settings-note{border-color:#334c3d;border-left-color:#a9ec72;background:#131f18;color:#c5d5c2}
+body.theme-verdant .auth-note.error{border-left-color:#ff9898;color:#ffd0d0}
+body.theme-verdant .signin-code,body.theme-verdant .link-pair-code{border-color:rgba(169,236,114,.4);background:#1d3025;color:#d9ffc0}
+body.theme-verdant .signin-url,body.theme-verdant .link-pair-url{color:#a9ec72}
+body.theme-verdant .signin-instruction{color:#a8baa5}
+body.theme-verdant .divider{background:#293941}
+body.theme-verdant .divider span{background:#1a2a22;color:#8fa392}
+body.theme-verdant .folder-filter-button{border-color:#3b5057;background:#162229;color:#c4d2cc}
+body.theme-verdant .folder-filter-button.active{background:#223b2a;border-color:#85b96c;color:#e4ffd3}
+body.theme-verdant .up-next-panel{border-color:#334c3d;background:linear-gradient(145deg,#1a2a22,#131d1a)}
+body.theme-verdant .up-next-heading{border-bottom-color:#293941}
+body.theme-verdant .up-next-heading strong{color:#e8f2e0}
+body.theme-verdant .up-next-count{color:#8fa392}
+body.theme-verdant .up-next-item{color:#e8f2e0}
+body.theme-verdant .up-next-item:focus,body.theme-verdant .up-next-item:hover{background:rgba(169,236,114,.11);border-color:rgba(169,236,114,.26)}
+body.theme-verdant .up-next-index{color:#8ed47a}
+body.theme-verdant .up-next-name{color:#e8f2e0}body.theme-verdant .up-next-source{color:#8fa392}
+body.theme-verdant .lyrics-content{color:#dfe9d8}
+body.theme-verdant .lyrics-head-copy h1{color:#eef5e8}
+body.theme-verdant .lyrics-source-line{color:#8fa392}
+body.theme-verdant .lyrics-line{color:#7d8a76}
+body.theme-verdant .lyrics-line.active{color:#c8f79b;text-shadow:0 0 26px rgba(169,236,114,.28)}
+body.theme-verdant .lyrics-foot{border-top-color:#293941}
+body.theme-verdant .lyrics-progress{background:#2c3a30}
+body.theme-verdant .lyrics-progress-fill{background:#a9ec72}
+body.theme-verdant .status.loaded{color:#d7f0c6;border-color:rgba(157,204,130,.38)}
+body.theme-verdant .status.loaded:before{background:#a8d88b}
+body.theme-verdant .status.playing{color:#e2ffd5;border-color:rgba(169,236,114,.5)}
+body.theme-verdant .status.playing:before{background:#a9ec72}
+body.theme-verdant .theme-option.active{border-color:#a9ec72;box-shadow:inset 0 0 0 1px #a9ec72}
+body.theme-verdant .phone-config-card{border-color:rgba(169,236,114,.25);background:linear-gradient(135deg,rgba(30,48,36,.72),rgba(17,26,21,.82))}
+@media(max-width:1350px){.player-art-wrap{width:270px;min-width:270px;height:270px;margin-right:35px}.np-vinyl{width:200px;height:200px;margin-top:-100px;left:104px}}
+@media(max-width:1250px){.player-art-wrap{width:240px;min-width:240px;height:240px;margin-right:28px}.np-vinyl{width:178px;height:178px;margin-top:-89px;left:90px}}
+@media(max-height:790px){.player-art-wrap{width:225px;min-width:225px;height:225px;margin-right:28px}.np-vinyl{width:166px;height:166px;margin-top:-83px;left:86px}.np-lyrics{min-height:46px;margin:10px 0 2px}}
+@media(max-width:1050px){.player-art-wrap{width:170px;min-width:170px;height:170px;margin-right:20px}.np-vinyl{display:none}.np-lyrics{min-height:44px;padding:6px 10px}.np-lyrics-text{font-size:13px}.theme-option{min-width:130px}}
 
 </style>
 </head>
@@ -389,20 +666,20 @@ button:focus{border-color:#ffe2d2;transform:scale(1.025)}button:disabled{opacity
   <aside class="sidebar" aria-label="Main navigation">
     <div class="brand">
       <div class="brand-mark" aria-hidden="true">M</div>
-      <div><div class="brand-name">MORNYE</div><div class="brand-subtitle">YOUR DRIVE. YOUR SOUND.</div></div>
+      <div class="brand-copy"><div class="brand-name">MORNYE</div><div class="brand-subtitle">YOUR DRIVE. YOUR SOUND.</div></div>
     </div>
     <div class="nav-label">LISTEN</div>
     <nav class="nav-list">
-      <button class="nav-button active" id="nav-home" data-page="home"><span class="nav-icon nav-icon-home" aria-hidden="true"></span>Home</button>
-      <button class="nav-button" id="nav-search" data-page="search"><span class="nav-icon nav-icon-search" aria-hidden="true"></span>Search</button>
-      <button class="nav-button" id="nav-library" data-page="library"><span class="nav-icon nav-icon-library" aria-hidden="true"></span>Your Library</button>
-      <button class="nav-button" id="nav-favorites" data-page="favorites"><span class="nav-icon nav-icon-favorites" aria-hidden="true"></span>Favorites</button>
-      <button class="nav-button" id="nav-queue" data-page="queue"><span class="nav-icon nav-icon-queue" aria-hidden="true"></span>Play Queue</button>
-      <button class="nav-button" id="nav-player" data-page="player"><span class="nav-icon nav-icon-player" aria-hidden="true"></span>Now Playing</button>
-      <button class="nav-button" id="nav-lyrics" data-page="lyrics"><span class="nav-icon nav-icon-lyrics" aria-hidden="true"></span>Lyrics</button>
+      <button class="nav-button active" id="nav-home" data-page="home" title="Home"><span class="nav-icon nav-icon-home" aria-hidden="true"></span><span class="nav-text">Home</span></button>
+      <button class="nav-button" id="nav-search" data-page="search" title="Search"><span class="nav-icon nav-icon-search" aria-hidden="true"></span><span class="nav-text">Search</span></button>
+      <button class="nav-button" id="nav-library" data-page="library" title="Your Library"><span class="nav-icon nav-icon-library" aria-hidden="true"></span><span class="nav-text">Your Library</span></button>
+      <button class="nav-button" id="nav-favorites" data-page="favorites" title="Favorites"><span class="nav-icon nav-icon-favorites" aria-hidden="true"></span><span class="nav-text">Favorites</span></button>
+      <button class="nav-button" id="nav-queue" data-page="queue" title="Play Queue"><span class="nav-icon nav-icon-queue" aria-hidden="true"></span><span class="nav-text">Play Queue</span></button>
+      <button class="nav-button" id="nav-player" data-page="player" title="Now Playing"><span class="nav-icon nav-icon-player" aria-hidden="true"></span><span class="nav-text">Now Playing</span></button>
+      <button class="nav-button" id="nav-lyrics" data-page="lyrics" title="Lyrics"><span class="nav-icon nav-icon-lyrics" aria-hidden="true"></span><span class="nav-text">Lyrics</span></button>
     </nav>
     <div class="nav-label nav-settings-label">PREFERENCES</div>
-    <button class="nav-button nav-settings" id="nav-settings" data-page="settings"><span class="nav-icon nav-icon-settings" aria-hidden="true"></span>Settings</button>
+    <button class="nav-button nav-settings" id="nav-settings" data-page="settings" title="Settings"><span class="nav-icon nav-icon-settings" aria-hidden="true"></span><span class="nav-text">Settings</span></button>
     <div class="sidebar-bottom">Made for the big screen<br>Use the Magic Remote to navigate</div>
   </aside>
 
@@ -427,6 +704,7 @@ button:focus{border-color:#ffe2d2;transform:scale(1.025)}button:disabled{opacity
             <div class="button-row">
               <button class="button button-primary" id="home-play">▶ &nbsp; Start listening</button>
               <button class="button button-secondary" id="home-browse">Explore library</button>
+              <button class="button button-quiet" id="home-add-folder">Add shared folder</button>
             </div>
             <div class="feature-footnote"><span class="live-dot"></span> YOUR COLLECTION · YOUR CONTROL</div>
           </div>
@@ -465,14 +743,14 @@ button:focus{border-color:#ffe2d2;transform:scale(1.025)}button:disabled{opacity
         <span class="eyebrow">YOUR COLLECTION</span>
         <h1 style="font-size:32px;margin:7px 0 4px">Your Library</h1>
         <p class="page-intro" id="library-summary">Your Google Drive tracks, ready when you are.</p>
-        <div class="section-row"><h2>Phone folders</h2><div class="push"></div><button class="text-button" id="library-open-settings">MANAGE SOURCES</button></div>
-        <div id="library-folder-filters" class="folder-filter-list"><div class="folder-filter-empty">Connect the Android phone library to browse its selected Drive folders here.</div></div>
+        <div class="section-row" id="library-phone-heading" style="display:none"><h2>Phone folders</h2><div class="push"></div><button class="text-button" id="library-open-settings">MANAGE SOURCES</button></div>
+        <div id="library-folder-filters" class="folder-filter-list"></div>
         <div class="section-row"><h2>All tracks</h2></div>
-        <div id="library-list" class="track-list"><div class="empty-state">Connect a Google Drive library in Settings to add music.</div></div>
-        <div class="section-row"><h2>Add music</h2></div>
+        <div id="library-list" class="track-list"><div class="empty-state">Add music with a shared Google Drive folder below, or connect your Google account in Settings.</div></div>
+        <div class="section-row"><h2>Add music from Google Drive</h2></div>
         <div class="split-panel">
-          <div class="panel"><h2>Shared audio file</h2><p>Add a public Google Drive audio link directly to your library.</p><div class="field"><input id="file-url" type="text" autocomplete="off" spellcheck="false" placeholder="Paste a Google Drive audio link"></div><div class="panel-actions"><button class="button button-primary" id="add-track">Add track</button></div></div>
-          <div class="panel"><h2>Shared folder</h2><p>Load audio from an Anyone with the link folder directly from this TV. Set up the Google API key in Settings first.</p><div class="field"><input id="folder-url" type="text" autocomplete="off" spellcheck="false" placeholder="Paste a public Drive folder link"></div><div class="panel-actions"><button class="button button-secondary" id="connect">Load folder</button></div></div>
+          <div class="panel"><h2>Shared folder</h2><p>Load audio from an Anyone with the link folder directly from this TV. Set the Google API key in Settings first.</p><div class="field"><input id="folder-url" type="text" autocomplete="off" spellcheck="false" placeholder="Paste a public Drive folder link"></div><div class="panel-actions"><button class="button button-primary" id="connect">Load folder</button></div></div>
+          <div class="panel"><h2>Shared audio file</h2><p>Add a public Google Drive audio link directly to your library.</p><div class="field"><input id="file-url" type="text" autocomplete="off" spellcheck="false" placeholder="Paste a Google Drive audio link"></div><div class="panel-actions"><button class="button button-secondary" id="add-track">Add track</button></div></div>
         </div>
       </section>
 
@@ -496,13 +774,17 @@ button:focus{border-color:#ffe2d2;transform:scale(1.025)}button:disabled{opacity
         <div class="player-heading-line"><span>THE LISTENING ROOM / SIDE A</span><button class="text-button" id="player-open-lyrics">LYRICS</button><button class="text-button" id="player-open-queue">UP NEXT ↗</button></div>
         <div class="player-layout">
         <div class="player-screen">
-          <div class="player-screen-art sleeve-art sleeve-tone-0" id="now-art" aria-hidden="true"><span id="now-art-mark">MO</span><small>MORNYE / SIDE A</small></div>
+          <div class="player-art-wrap">
+            <div class="np-vinyl" aria-hidden="true"></div>
+            <div class="player-screen-art sleeve-art sleeve-tone-0" id="now-art" aria-hidden="true"><span id="now-art-mark">MO</span><small>MORNYE / SIDE A</small></div>
+          </div>
           <div class="player-screen-copy">
             <span class="eyebrow">NOW PLAYING</span>
             <h1 id="now-title">Choose your music</h1>
             <p id="now-subtitle">Add a track or connect a library to start listening.</p>
             <div class="player-source-line"><span class="live-dot"></span> SOURCE <strong id="now-source">YOUR DRIVE LIBRARY</strong></div>
             <div class="button-row player-action-row"><button id="full-like" class="button button-quiet">♡ &nbsp; Add to favorites</button><button id="full-shuffle" class="button button-quiet">Shuffle off</button><button id="full-repeat" class="button button-quiet">Repeat off</button></div>
+            <button class="np-lyrics" id="np-lyrics" title="Open the full lyrics view"><span class="np-lyrics-dot" aria-hidden="true"></span><span class="np-lyrics-text" id="np-lyrics-text">Open the full lyrics view</span><span class="np-lyrics-open">OPEN ↗</span></button>
             <div class="player-controls-large">
               <div class="timeline-row"><span id="full-current-time" class="time-label">0:00</span><input id="full-seek" class="range" type="range" min="0" max="1000" value="0" step="1" aria-label="Seek playback"><span id="full-duration" class="time-label">0:00</span></div>
               <div class="control-row"><button id="full-previous" class="icon-button" aria-label="Previous track">|◀</button><button id="full-play-pause" class="play-button" aria-label="Play">▶</button><button id="full-next" class="icon-button" aria-label="Next track">▶|</button><div class="volume-control"><span class="volume-icon">♫</span><input id="full-volume" class="range volume-range" type="range" min="0" max="1" value="0.8" step="0.01" aria-label="Volume"></div></div>
@@ -519,37 +801,37 @@ button:focus{border-color:#ffe2d2;transform:scale(1.025)}button:disabled{opacity
       </section>
 
       <section class="page" id="page-lyrics">
-        <div class="lyrics-heading">
-          <div><span class="eyebrow">THE WORDS BEHIND THE MUSIC</span><h1>Lyrics</h1><p id="lyrics-track-title">Choose a track to view its embedded lyrics.</p></div>
-          <button class="text-button" id="lyrics-open-player">NOW PLAYING</button>
-        </div>
-        <div class="lyrics-card">
-          <div class="lyrics-source"><span class="live-dot"></span><span id="lyrics-source">Waiting for a track</span></div>
+        <div class="lyrics-stage">
+          <div class="lyrics-head">
+            <div class="lyrics-art sleeve-art sleeve-tone-0" id="lyrics-art" aria-hidden="true"><span id="lyrics-art-mark">MO</span></div>
+            <div class="lyrics-head-copy">
+              <span class="eyebrow">THE WORDS BEHIND THE MUSIC</span>
+              <h1 id="lyrics-track-title">Choose a track to view its embedded lyrics.</h1>
+              <p class="lyrics-source-line"><span class="live-dot"></span> <span id="lyrics-source">Waiting for a track</span></p>
+            </div>
+            <button class="text-button" id="lyrics-open-player">NOW PLAYING ↗</button>
+          </div>
           <div id="lyrics-content" class="lyrics-content"><div class="lyrics-empty">Embedded lyrics will appear here when available in the audio file.</div></div>
+          <div class="lyrics-foot">
+            <span id="lyrics-time" class="time-label">0:00</span>
+            <span class="lyrics-progress"><span class="lyrics-progress-fill" id="lyrics-progress"></span></span>
+            <span id="lyrics-duration" class="time-label">0:00</span>
+          </div>
         </div>
       </section>
 
       <section class="page" id="page-settings">
         <span class="eyebrow">MAKE IT YOURS</span>
         <h1 style="font-size:32px;margin:7px 0 4px">Settings</h1>
-        <p class="page-intro">Connect Google Drive directly on this TV. The phone / PC companion is optional for importing public library links or phone-selected music.</p>
-        <div class="source-card phone-config-card">
-          <div class="card-heading"><span class="drive-glyph">↔</span><div><h2>Phone / PC companion</h2><p>Manage public links on a phone or computer and transfer them over your home network</p></div></div>
-          <p class="helper">Enter the Android phone or PC helper's LAN URL and 8-digit pairing code here. Use Mornye Setup on Android to transfer TV settings or phone-selected music; use the PC companion to transfer public file/folder links. After importing public links, the helper can be stopped and public Drive browsing/playback runs from the TV.</p>
-          <div class="form-row">
-            <div class="field"><label for="phone-helper-url">Phone / PC helper URL</label><input id="phone-helper-url" type="text" value="http://192.168.1.20:8788" autocomplete="off" spellcheck="false" placeholder="http://192.168.1.20:8788"></div>
-            <div class="field"><label for="phone-pair-code">8-digit pairing code</label><input id="phone-pair-code" type="text" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="12345678"></div>
+        <p class="page-intro">Everything runs on this TV. Add shared Drive music in Your Library, connect your Google account here, and pick a look. The phone / PC companion is an optional extra.</p>
+        <div class="source-card">
+          <div class="card-heading"><span class="drive-glyph">◐</span><div><h2>Appearance</h2><p>Choose the Mornye look for this TV</p></div></div>
+          <div class="theme-row">
+            <button class="theme-option" id="theme-afterhours" data-theme="afterhours"><span class="theme-swatch"><span style="background:#ff7558"></span><span style="background:#a47ea5"></span><span style="background:#f3e9dc"></span></span><strong>Afterhours</strong><small>Warm ember · editorial</small></button>
+            <button class="theme-option" id="theme-sleek" data-theme="sleek"><span class="theme-swatch"><span style="background:#4cc2ff"></span><span style="background:#6a90ff"></span><span style="background:#eef5fa"></span></span><strong>Sleek</strong><small>Ionic blue · crisp</small></button>
+            <button class="theme-option" id="theme-verdant" data-theme="verdant"><span class="theme-swatch"><span style="background:#a9ec72"></span><span style="background:#436d43"></span><span style="background:#f4f8f5"></span></span><strong>Verdant</strong><small>Deep moss · classic</small></button>
           </div>
-          <div id="phone-helper-qr-layout" class="link-pair-layout" style="display:none">
-            <div class="link-pair-qr"><img id="phone-helper-qr" alt="QR code for the saved phone or PC helper address"></div>
-            <div class="link-pair-copy">
-              <strong class="signin-heading">Companion address</strong>
-              <p class="signin-instruction">Scan this QR code with another device on the same home network to open the Mornye Setup helper page. The pairing code stays separate and is never put in the QR code.</p>
-              <div id="phone-helper-qr-url" class="link-pair-url"></div>
-            </div>
-          </div>
-          <div class="button-row"><button class="button button-quiet" id="phone-test">Test companion connection</button><button class="button button-primary" id="phone-import">Import TV setup</button><button class="button button-secondary" id="phone-library-connect">Load selected phone music</button><button class="button button-quiet" id="phone-public-import">Import public library links</button></div>
-          <div id="phone-config-status" class="auth-note">Test the helper first. Pair with the 8-digit code for setup import, phone music, TV Google sign-in and public-folder scanning. The Android app's Google permission token stays on the phone; the TV has its own separate device-flow session. The PC companion only transfers public file/folder links.</div>
+          <p class="helper" id="theme-note">Themes restyle the whole TV interface instantly and are saved on this TV.</p>
         </div>
         <div class="source-card">
           <div class="card-heading"><span class="drive-glyph">G</span><div><h2>Google Drive · Built in</h2><p>Connect your account and choose music directly on this TV</p></div></div>
@@ -567,7 +849,30 @@ button:focus{border-color:#ffe2d2;transform:scale(1.025)}button:disabled{opacity
         </div>
         <div class="source-card">
           <div class="card-heading"><span class="drive-glyph">↗</span><div><h2>Shared public library</h2><p>For folders shared as Anyone with the link</p></div></div>
-          <p class="helper">Public files must be shared as Anyone with the link – Viewer. Add multiple public file/folder URLs in Mornye Setup on your phone or in the PC companion, then use Import public library links above. The IPK imports the list once and reads public metadata and folders directly from Google Drive; stop the helper after import. Direct requests need the Google Drive API key and firmware CORS support.</p>
+          <p class="helper">Public files must be shared as Anyone with the link – Viewer. Paste file and folder URLs straight into Your Library on this TV; the TV reads public metadata and plays the audio directly from Google Drive. Direct requests need the Google Drive API key above and firmware CORS support.</p>
+          <div class="button-row"><button class="button button-primary" id="settings-open-library">Open Your Library to add music</button></div>
+        </div>
+        <div class="source-card phone-config-card">
+          <div class="card-heading"><span class="drive-glyph">↔</span><div><h2>Phone / PC companion <span class="card-optional">OPTIONAL</span></h2><p>Advanced: transfer phone-selected music or helper links over your home network</p></div></div>
+          <p class="helper">Not needed for normal use. Mornye runs fully on this TV: shared folders, shared files and your own Google account all connect directly. Use a companion only for phone-picked audio files or bulk link transfer.</p>
+          <div id="phone-helper-panel" style="display:none">
+            <p class="helper">Enter the Android phone or PC helper's LAN URL and 8-digit pairing code here. Use Mornye Setup on Android to transfer TV settings or phone-selected music; use the PC companion to transfer public file/folder links. After importing public links, the helper can be stopped and public Drive browsing/playback runs from the TV.</p>
+            <div class="form-row">
+              <div class="field"><label for="phone-helper-url">Phone / PC helper URL</label><input id="phone-helper-url" type="text" value="http://192.168.1.20:8788" autocomplete="off" spellcheck="false" placeholder="http://192.168.1.20:8788"></div>
+              <div class="field"><label for="phone-pair-code">8-digit pairing code</label><input id="phone-pair-code" type="text" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="12345678"></div>
+            </div>
+            <div id="phone-helper-qr-layout" class="link-pair-layout" style="display:none">
+              <div class="link-pair-qr"><img id="phone-helper-qr" alt="QR code for the saved phone or PC helper address"></div>
+              <div class="link-pair-copy">
+                <strong class="signin-heading">Companion address</strong>
+                <p class="signin-instruction">Scan this QR code with another device on the same home network to open the Mornye Setup helper page. The pairing code stays separate and is never put in the QR code.</p>
+                <div id="phone-helper-qr-url" class="link-pair-url"></div>
+              </div>
+            </div>
+            <div class="button-row"><button class="button button-quiet" id="phone-test">Test companion connection</button><button class="button button-primary" id="phone-import">Import TV setup</button><button class="button button-secondary" id="phone-library-connect">Load selected phone music</button><button class="button button-quiet" id="phone-public-import">Import public library links</button></div>
+            <div id="phone-config-status" class="auth-note">Test the helper first. Pair with the 8-digit code for setup import, phone music, TV Google sign-in and public-folder scanning. The Android app's Google permission token stays on the phone; the TV has its own separate device-flow session. The PC companion only transfers public file/folder links.</div>
+          </div>
+          <div class="button-row"><button class="button button-quiet" id="phone-helper-toggle">Show companion options</button></div>
         </div>
         <div class="settings-note">Private Drive access is limited to files you explicitly choose in Google Picker. Google sign-in runs directly from this TV. Your refresh token is stored locally on the TV; no phone helper is required.</div>
       </section>
