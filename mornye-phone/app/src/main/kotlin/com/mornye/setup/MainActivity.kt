@@ -254,16 +254,18 @@ private fun MornyeSetupScreen(
 ) {
     val context = LocalContext.current
     var clientId by remember { mutableStateOf(preferences.getString("client_id", "") ?: "") }
+    var tvClientSecret by remember { mutableStateOf(preferences.getString("tv_client_secret", "") ?: "") }
     var apiKey by remember { mutableStateOf(preferences.getString("api_key", "") ?: "") }
     var projectNumber by remember { mutableStateOf(preferences.getString("project_number", "") ?: "") }
     var message by remember { mutableStateOf("Enter your TV Google Cloud values once. They are sent only to your paired TV.") }
     val helper by SetupService.status.collectAsState()
-    val saved = clientId.isNotBlank() && apiKey.isNotBlank() &&
-        projectNumber.isNotBlank() && projectNumber.all { it.isDigit() }
+    val saved = clientId.isNotBlank() && tvClientSecret.isNotBlank() &&
+        apiKey.isNotBlank() && projectNumber.isNotBlank() && projectNumber.all { it.isDigit() }
 
     fun persist() {
         preferences.edit()
             .putString("client_id", clientId.trim())
+            .putString("tv_client_secret", tvClientSecret.trim())
             .putString("api_key", apiKey.trim())
             .putString("project_number", projectNumber.trim())
             .apply()
@@ -325,7 +327,7 @@ private fun MornyeSetupScreen(
             ) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
                     Text("GOOGLE CLOUD SETUP FOR THE TV", color = Color(0xFFFF927A), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
-                    Text("These are the TV's values, not the Android OAuth client.", fontWeight = FontWeight.SemiBold)
+                    Text("These are the TV's values, not the Android OAuth client. Google's device token exchange requires this TV client secret too.", fontWeight = FontWeight.SemiBold)
                     OutlinedTextField(
                         value = clientId,
                         onValueChange = { clientId = it },
@@ -333,6 +335,14 @@ private fun MornyeSetupScreen(
                         singleLine = true,
                         label = { Text("TV OAuth client ID") },
                         placeholder = { Text("...apps.googleusercontent.com") }
+                    )
+                    OutlinedTextField(
+                        value = tvClientSecret,
+                        onValueChange = { tvClientSecret = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        label = { Text("TV OAuth client secret") }
                     )
                     OutlinedTextField(
                         value = apiKey,
