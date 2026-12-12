@@ -1,0 +1,41 @@
+name: Mornye Link Helper CI
+
+on:
+  pull_request:
+    paths:
+      - "webos/helper/**"
+      - ".github/workflows/webos-link-helper.yml"
+  push:
+    paths:
+      - "webos/helper/**"
+      - ".github/workflows/webos-link-helper.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  helper:
+    name: Validate and smoke-test Mornye Link Helper
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install helper dependencies
+        working-directory: webos/helper
+        run: npm install --no-audit --no-fund
+
+      - name: Check JavaScript syntax
+        working-directory: webos/helper
+        run: npm run check
+
+      - name: Exercise pairing and remote APIs
+        working-directory: webos/helper
+        run: npm test
