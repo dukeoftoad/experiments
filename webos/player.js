@@ -150,6 +150,9 @@
             if (/^[+-]?\d+$/.test(k)) offset += parseInt(k, 10);
           }
           text = text.substring(m[0].length);
+        } else if (/^\d{1,3}:/.test(m[1]) || /^[\s\d.,:+-]+$/.test(m[1])) {
+          /* Timestamp-shaped junk that failed the strict format is dropped too. */
+          text = text.substring(m[0].length);
         } else break;
       }
       text = text.replace(/<\d{1,3}:\d{1,2}(?:[.,]\d{1,5})?>/g, '').replace(/^\s+|\s+$/g, '');
