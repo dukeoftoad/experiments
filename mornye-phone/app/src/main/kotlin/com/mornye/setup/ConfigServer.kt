@@ -240,16 +240,31 @@ class ConfigServer(context: Context) : NanoHTTPD(null, SetupService.PORT) {
         val stored = preferences.getString("selected_tracks", "[]") ?: "[]"
         val selected = runCatching { JSONArray(stored) }.getOrElse { JSONArray() }
         val tracks = JSONArray()
+        val includedIds = mutableSetOf<String>()
         for (index in 0 until selected.length()) {
             val item = selected.optJSONObject(index) ?: continue
             val id = item.optString("id", "")
             val name = item.optString("name", "")
-            if (id.isBlank() || name.isBlank()) continue
+            if (id.isBlank() || name.isBlank() || !includedIds.add(id)) continue
             tracks.put(
                 JSONObject()
                     .put("id", id)
                     .put("name", name)
                     .put("mimeType", item.optString("mimeType", "audio/*"))
+            )
+        }
+        val driveTracks = DriveFolderLibrary.readTracks(appContext)
+        for (index in 0 until driveTracks.length()) {
+            val item = driveTracks.optJSONObject(index) ?: continue
+            val id = item.optString("id")
+            val name = item.optString("name")
+            if (id.isBlank() || name.isBlank() || !includedIds.add(id)) continue
+            tracks.put(
+                JSONObject()
+                    .put("id", id)
+                    .put("name", name)
+                    .put("mimeType", item.optString("mimeType", "audio/*"))
+                    .put("folderPath", item.optString("folderPath", ""))
             )
         }
         return json(
@@ -281,7 +296,19 @@ class ConfigServer(context: Context) : NanoHTTPD(null, SetupService.PORT) {
             val item = selected.optJSONObject(index) ?: continue
             if (item.optString("id") == id) { selectedItem = item; break }
         }
-        val item = selectedItem ?: return json(Status.NOT_FOUND, error("This audio item is no longer selected on the phone."))
+        var selectedAudio = selectedItem
+        if (selectedAudio == null) {
+            val driveTracks = DriveFolderLibrary.readTracks(appContext)
+            for (index in 0 until driveTracks.length()) {
+                val candidate = driveTracks.optJSONObject(index) ?: continue
+                if (candidate.optString("id") == id) {
+                    selectedAudio = candidate
+                    break
+                }
+            }
+        }
+        val item = selectedAudio ?: return json(Status.NOT_FOUND, error("This audio item is no longer selected on the phone."))
+        if (item.optString("source") == "drive") return streamDriveAudio(session, item)
         val uri = runCatching { Uri.parse(item.optString("uri")) }.getOrNull()
             ?: return json(Status.BAD_REQUEST, error("Invalid audio source on the phone."))
 
@@ -360,6 +387,56 @@ class ConfigServer(context: Context) : NanoHTTPD(null, SetupService.PORT) {
         } catch (exception: Exception) {
             runCatching { asset.close() }
             return json(Status.INTERNAL_ERROR, error(exception.message ?: "Could not stream the selected audio file."))
+        }
+    }
+
+    private fun streamDriveAudio(session: IHTTPSession, item: JSONObject): Response {
+        return try {
+            val upstream = DriveFolderLibrary.openAudioConnection(
+                appContext,
+                item.optString("id"),
+                session.headers["range"],
+                item.optString("resourceKey").takeIf { it.isNotBlank() }
+            )
+            val statusCode = upstream.responseCode
+            val contentLength = upstream.getHeaderFieldLong("Content-Length", -1L)
+            val contentType = upstream.contentType?.substringBefore(";")
+                ?.takeIf { it.isNotBlank() }
+                ?: item.optString("mimeType", "audio/mpeg")
+            val input = object : FilterInputStream(upstream.inputStream) {
+                override fun close() {
+                    try {
+                        super.close()
+                    } finally {
+                        upstream.disconnect()
+                    }
+                }
+            }
+            val response = if (contentLength >= 0L) {
+                newFixedLengthResponse(
+                    if (statusCode == 206) Status.PARTIAL_CONTENT else Status.OK,
+                    contentType,
+                    input,
+                    contentLength
+                )
+            } else {
+                newChunkedResponse(
+                    if (statusCode == 206) Status.PARTIAL_CONTENT else Status.OK,
+                    contentType,
+                    input
+                )
+            }
+            response.addHeader("Accept-Ranges", upstream.getHeaderField("Accept-Ranges") ?: "bytes")
+            upstream.getHeaderField("Content-Range")?.let { response.addHeader("Content-Range", it) }
+            response.addHeader("Cache-Control", "no-store")
+            response.addHeader("X-Content-Type-Options", "nosniff")
+            addCorsHeaders(response)
+            response
+        } catch (failure: DriveFolderLibraryException) {
+            val status = Status.lookup(failure.httpStatus ?: 502) ?: Status.INTERNAL_ERROR
+            json(status, error(failure.message))
+        } catch (_: Exception) {
+            json(Status.INTERNAL_ERROR, error("The phone could not stream this Drive track. Reopen Mornye Setup, rescan the selected folders, and retry."))
         }
     }
 
