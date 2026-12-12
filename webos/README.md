@@ -4,6 +4,8 @@ Mornye Music is a remote-first, music-only player for LG webOS TVs. The interfac
 
 ## TV interface
 
+Version 1.3.1 introduces the **Aurora Glass** visual theme: layered translucent surfaces, soft teal/blue light, rounded glass panels, pill-shaped status and controls, and brighter focus states. It is implemented with legacy-compatible CSS gradients, alpha transparency, borders and shadows; it does not depend on `backdrop-filter`, CSS Grid, external UI packages or online assets. Playback, focus navigation and remote-control behavior are unchanged.
+
 - **Home** – recently played tracks, favorites and quick access to the library.
 - **Search** – search the tracks already added to this TV's library and favorites.
 - **Your Library** – browse tracks added from Google Drive.
@@ -87,7 +89,7 @@ The Google Picker is loaded from Google's hosted JavaScript library at runtime. 
 
 ## Build and install the IPK
 
-LG's app metadata requires the `appDescription` to be no longer than 60 characters, a three-part numeric version, and the correct icon sizes. This release packages version `1.3.0`.
+LG's app metadata requires the `appDescription` to be no longer than 60 characters, a three-part numeric version, and the correct icon sizes. This release packages version `1.3.1`.
 
 Install the maintained LG webOS CLI:
 
@@ -101,14 +103,14 @@ From the repository root, create and inspect an IPK:
 sh webos/package.sh
 ```
 
-The script explicitly selects the `tv` profile, stages only `appinfo.json`, `index.html`, `player.js`, `icon.png` and `largeIcon.png`, packages with `ares-package --no-minify`, then inspects the result with `ares-package --info`. Developer documentation and packaging scripts are not installed on the TV. The default output is `dist/com.mornye.musicplayer_1.3.0_all.ipk`. Pass a different output directory as the first argument to `package.sh` to change the destination.
+The script explicitly selects the `tv` profile, stages only `appinfo.json`, `index.html`, `player.js`, `icon.png` and `largeIcon.png`, packages with `ares-package --no-minify`, then inspects the result with `ares-package --info`. Developer documentation and packaging scripts are not installed on the TV. The default output is `dist/com.mornye.musicplayer_1.3.1_all.ipk`. Pass a different output directory as the first argument to `package.sh` to change the destination.
 
 The GitHub Actions workflow `.github/workflows/webos-ipk.yml` validates metadata, icon dimensions, JavaScript syntax, HTML/JavaScript element references and legacy layout rules, then creates and uploads the installable IPK as the `mornye-music-webos-ipk` artifact. The separate `.github/workflows/webos-link-helper.yml` workflow installs the helper dependency, checks Node.js syntax and runs the pairing/remote API smoke test.
 
 Register the TV with `ares-setup-device`, enable Developer Mode on the TV, then install and launch:
 
 ```sh
-ares-install --device YOUR_TV dist/com.mornye.musicplayer_1.3.0_all.ipk
+ares-install --device YOUR_TV dist/com.mornye.musicplayer_1.3.1_all.ipk
 ares-launch --device YOUR_TV com.mornye.musicplayer
 ```
 
