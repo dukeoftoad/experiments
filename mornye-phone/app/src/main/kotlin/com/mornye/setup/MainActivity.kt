@@ -71,7 +71,7 @@ private const val SELECTED_TRACKS_KEY = "selected_tracks"
 
 class MainActivity : ComponentActivity() {
     private val preferences by lazy { getSharedPreferences("mornye_setup", Context.MODE_PRIVATE) }
-    private val drivePermissionStatus = mutableStateOf("Not connected. Grant permission before browsing Drive.")
+    private val individualFilesStatus = mutableStateOf("Not connected. Grant permission before browsing Drive.")
     private val selectedTrackNames = mutableStateOf<List<String>>(emptyList())
     private val publicSourcesText = mutableStateOf("")
     private val driveFolderStatus = mutableStateOf("No TV music folders selected.")
@@ -87,11 +87,11 @@ class MainActivity : ComponentActivity() {
                     .getAuthorizationResultFromIntent(result.data!!)
                 handleAuthorizationResult(authorization)
             } catch (error: Exception) {
-                drivePermissionStatus.value = authorizationError(error)
+                pendingDriveFolderPicker = false
+                driveFolderStatus.value = authorizationError(error)
             }
         } else {
             pendingDriveFolderPicker = false
-            drivePermissionStatus.value = "Google Drive permission was not granted. You can try again."
             driveFolderStatus.value = "Google Drive folder selection was cancelled."
         }
     }
@@ -122,7 +122,7 @@ class MainActivity : ComponentActivity() {
         }
         saveSelectedTracks(updated)
         selectedTrackNames.value = selectedNames(updated)
-        drivePermissionStatus.value = if (added > 0) {
+        individualFilesStatus.value = if (added > 0) {
             "Added $added audio file(s). Start the helper, then load phone music on the TV."
         } else {
             "No new audio files were selected."
@@ -139,9 +139,6 @@ class MainActivity : ComponentActivity() {
             "${selectedDriveFolderNames.value.size} approved folder(s) · ${DriveFolderLibrary.trackCount(this)} audio tracks on this phone."
         }
         publicSourcesText.value = preferences.getString("public_sources_text", "") ?: ""
-        if (preferences.getBoolean("drive_permission_granted", false)) {
-            drivePermissionStatus.value = "Google Drive access was previously granted. Select audio from Drive below."
-        }
         setContent {
             val colors = darkColorScheme(
                 primary = Color(0xFFFF7558),
@@ -157,7 +154,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = colors) {
                 MornyeSetupScreen(
                     preferences = preferences,
-                    drivePermissionStatus = drivePermissionStatus.value,
+                    individualFilesStatus = individualFilesStatus.value,
                     selectedTrackNames = selectedTrackNames.value,
                     driveFolderStatus = driveFolderStatus.value,
                     selectedDriveFolderNames = selectedDriveFolderNames.value,
@@ -166,9 +163,8 @@ class MainActivity : ComponentActivity() {
                         val clean = value.lineSequence().take(100).joinToString("\n").take(16000)
                         preferences.edit().putString("public_sources_text", clean).apply()
                         publicSourcesText.value = clean
-                        drivePermissionStatus.value = "Saved public Drive source list. Start the helper and import it on the TV once."
+                        individualFilesStatus.value = "Saved public Drive source list. Start the helper and import it on the TV once."
                     },
-                    onGrantDrivePermission = { requestDrivePermission() },
                     onPickAudio = { pickAudioLauncher.launch(arrayOf("audio/*", "application/octet-stream")) },
                     onPickDriveFolders = { requestDriveFolderPicker() },
                     onRescanDriveFolders = { rescanDriveFolders() },
@@ -180,39 +176,11 @@ class MainActivity : ComponentActivity() {
                     onClearSelection = {
                         saveSelectedTracks(JSONArray())
                         selectedTrackNames.value = emptyList()
-                        drivePermissionStatus.value = "Selected phone library cleared."
+                        individualFilesStatus.value = "Selected phone library cleared."
                     }
                 )
             }
         }
-    }
-
-    private fun requestDrivePermission() {
-        pendingDriveFolderPicker = false
-        drivePermissionStatus.value = "Requesting Google Drive permission…"
-        val request = AuthorizationRequest.builder()
-            .setRequestedScopes(listOf(Scope(DRIVE_FILE_SCOPE)))
-            .setOptOutIncludingGrantedScopes(true)
-            .build()
-        Identity.getAuthorizationClient(this)
-            .authorize(request)
-            .addOnSuccessListener { result ->
-                if (result.hasResolution()) {
-                    val pendingIntent = result.pendingIntent
-                    if (pendingIntent == null) {
-                        drivePermissionStatus.value = "Google did not provide a permission screen. Try again."
-                    } else {
-                        authorizationLauncher.launch(
-                            IntentSenderRequest.Builder(pendingIntent.intentSender).build()
-                        )
-                    }
-                } else {
-                    onDrivePermissionGranted(result.accessToken)
-                }
-            }
-            .addOnFailureListener { error ->
-                drivePermissionStatus.value = authorizationError(error)
-            }
     }
 
     private fun requestDriveFolderPicker() {
@@ -260,7 +228,7 @@ class MainActivity : ComponentActivity() {
                 .distinct()
             onDriveFoldersPicked(authorization.accessToken, pickedIds)
         } else {
-            onDrivePermissionGranted(authorization.accessToken)
+            driveFolderStatus.value = "Google authorization completed without a folder selection. Choose the folders again."
         }
     }
 
@@ -302,17 +270,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }.start()
-    }
-
-    private fun onDrivePermissionGranted(accessToken: String?) {
-        if (accessToken.isNullOrBlank()) {
-            drivePermissionStatus.value = "Google returned no Drive access token. Check the Android OAuth client configuration."
-            return
-        }
-        // Play services manages the short-lived access token cache. Mornye stores only
-        // the consent state; the token is not written to preferences or sent to the TV.
-        preferences.edit().putBoolean("drive_permission_granted", true).apply()
-        drivePermissionStatus.value = "Google Drive permission granted. Open the Drive picker to choose audio."
     }
 
     private fun authorizationError(error: Throwable): String {
@@ -368,13 +325,12 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun MornyeSetupScreen(
     preferences: android.content.SharedPreferences,
-    drivePermissionStatus: String,
+    individualFilesStatus: String,
     selectedTrackNames: List<String>,
     driveFolderStatus: String,
     selectedDriveFolderNames: List<String>,
     publicSourcesText: String,
     onSavePublicSources: (String) -> Unit,
-    onGrantDrivePermission: () -> Unit,
     onPickAudio: () -> Unit,
     onClearSelection: () -> Unit,
     onPickDriveFolders: () -> Unit,
@@ -422,20 +378,16 @@ private fun MornyeSetupScreen(
                 shape = RoundedCornerShape(14.dp)
             ) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
-                    Text("GOOGLE DRIVE PERMISSION", color = Color(0xFFFF927A), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
-                    Text("Grant Mornye access to the files you choose.", fontWeight = FontWeight.SemiBold)
+                    Text("INDIVIDUAL FILES · OPTIONAL", color = Color(0xFFFF927A), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
+                    Text("Add one-off songs outside your selected folders.", fontWeight = FontWeight.SemiBold)
                     Text(
-                        "Google shows its account and permission screen. Mornye requests the drive.file scope; Google keeps the sign-in session in Android Play services. No Google password or access token is stored by Mornye.",
+                        "Use Android's standard document picker for individual audio files. This is optional and does not require a second Google sign-in.",
                         color = Color(0xFFB4A8A1),
                         fontSize = 12.sp
                     )
-                    Button(onClick = onGrantDrivePermission, modifier = Modifier.fillMaxWidth()) {
-                        Text("Grant Google Drive permission")
-                    }
-                    Text(drivePermissionStatus, color = Color(0xFFFFD7CA), fontSize = 12.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         Button(onClick = onPickAudio, modifier = Modifier.weight(1f), enabled = true) {
-                            Text("Choose audio from Drive")
+                            Text("Choose individual audio")
                         }
                         OutlinedButton(onClick = onClearSelection, enabled = selectedTrackNames.isNotEmpty()) {
                             Text("Clear")
