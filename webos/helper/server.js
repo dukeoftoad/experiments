@@ -667,6 +667,17 @@ async function proxyMedia(req, res, url, fileId) {
   req.on('close', () => { if (!res.writableEnded) res.destroy(); });
 }
 
+const cleanupTimer = setInterval(() => {
+  const now = Date.now();
+  for (const [id, pairing] of pairs) {
+    if (now > pairing.expiresAt + (pairing.paired ? PAIR_TTL_MS : 0)) pairs.delete(id);
+  }
+  for (const [key, ticket] of mediaTickets) {
+    if (now > ticket.expiresAt) mediaTickets.delete(key);
+  }
+}, 60000);
+cleanupTimer.unref();
+
 const server = http.createServer(async (req, res) => {
   setCors(req, res);
   if (req.method === 'OPTIONS') {
