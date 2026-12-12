@@ -146,8 +146,8 @@
     var id = idFrom($('file-url').value);
     if (!id) { say('Paste a valid Google Drive file link.', true); return; }
     var name = 'Drive track ' + id.substring(0, 8);
-    if (apiKey) {
-      request('GET', DRIVE + '/' + encodeURIComponent(id) + '?fields=id,name,mimeType&key=' + encodeURIComponent(apiKey), null, function (status, data) {
+    if (publicApiKey) {
+      request('GET', DRIVE + '/' + encodeURIComponent(id) + '?fields=id,name,mimeType&key=' + encodeURIComponent(publicApiKey), null, function (status, data) {
         if (status >= 200 && status < 300) name = data.name || name;
         addTracks([{ id: id, name: name, private: false }]);
         $('file-url').value = '';
