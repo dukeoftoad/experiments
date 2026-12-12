@@ -68,9 +68,9 @@ Build an unminified debug-friendly IPK from the repository root:
 sh webos/package.sh
 ```
 
-The package is written to `webos/dist/` by default. Pass a different output directory as the first argument to `package.sh`.
+The package is written to the repository-level `dist/` directory by default, outside the app folder so it is not accidentally packaged into itself. Pass a different output directory as the first argument to `package.sh`.
 
-The GitHub Actions workflow `.github/workflows/webos-ipk.yml` also validates the app, packages the IPK and uploads it as the `mornye-music-webos-ipk` artifact on pull-request builds. Open the successful workflow run and download that artifact to get the ready-to-install `.ipk` file.
+The GitHub Actions workflow `.github/workflows/webos-ipk.yml` is included to validate the app, package the IPK and upload the `mornye-music-webos-ipk` artifact when Actions runners are available. A current run in this repository failed before a runner was assigned; use the local CLI command above until repository Actions execution is available.
 
 
 Register the TV with `ares-setup-device`, then install and launch using the package produced by your CLI:
