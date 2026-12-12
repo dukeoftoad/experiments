@@ -216,6 +216,8 @@ class MainActivity : ComponentActivity() {
                     onRescanDriveFolders = { rescanDriveFolders() },
                     onClearDriveFolders = {
                         DriveFolderLibrary.clear(this)
+                        driveFolderAccessToken = null
+                        selectedDriveFolders.value = emptyMap()
                         selectedDriveFolderNames.value = emptyList()
                         driveFolderStatus.value = "Phone-side LG TV Drive library cleared."
                     },
