@@ -14,6 +14,7 @@
   var favorites = [], recent = [], page = 'home', shuffleOn = false, repeatMode = 0;
   var expiresAt = 0, clientId = '', publicApiKey = '', projectNumber = '';
   var pickerReady = false, pickerLoading = false, pollTimer = null, authDeviceCode = '';
+  var phoneSessionToken = '', phoneSessionExpiresAt = 0, phoneSessionUrl = '';
   var audio = $('audio'), retryingPrivate = false;
 
   function say(message, error) {
@@ -123,34 +124,30 @@
   }
 
   function connectPhoneLibrary() {
-    var baseUrl = $('phone-helper-url').value.replace(/^\s+|\s+$/g, '').replace(/\/+$/, '');
-    var pairingCode = $('phone-pair-code').value.replace(/\s+/g, '');
     function done(message, isError) {
       $('phone-library-connect').disabled = false;
       $('phone-config-status').textContent = message;
       $('phone-config-status').className = isError ? 'auth-note error' : 'auth-note';
       if (isError) say(message, true);
     }
-    if (!/^http:\/\/[A-Za-z0-9.-]+(?::[0-9]{1,5})?$/.test(baseUrl)) {
-      done('The phone helper URL is invalid. Check the saved default address.', true);
-      return;
-    }
-    if (!/^[0-9]{8}$/.test(pairingCode)) {
-      done('Enter the 8-digit pairing code shown in Mornye Setup on your phone.', true);
-      return;
-    }
     $('phone-library-connect').disabled = true;
     $('phone-config-status').textContent = 'Pairing with the phone music library…';
     $('phone-config-status').className = 'auth-note';
-    try { localStorage.setItem('mornye.setup.phone_url', baseUrl); } catch (e) {}
-    request('POST', baseUrl + '/api/library/pair', JSON.stringify({ code: pairingCode }), function (status, paired) {
-      if (status < 200 || status >= 300 || !paired.token) {
-        done(paired.error || (status === 0 ? 'Could not reach the phone helper. Check that it is running on the same home network.' : 'Phone pairing failed (' + status + ').'), true);
-        return;
-      }
+    pairPhoneHelper(function (pairError, baseUrl, token) {
+      if (pairError) { done(pairError, true); return; }
       request('GET', baseUrl + '/api/library', null, function (libraryStatus, library) {
+        if (libraryStatus === 401) {
+          pairPhoneHelper(function (retryError, retryUrl, retryToken) {
+            if (retryError) { done(retryError, true); return; }
+            request('GET', retryUrl + '/api/library', null, receiveLibrary, { 'Authorization': 'Bearer ' + retryToken });
+          }, true);
+          return;
+        }
+        receiveLibrary(libraryStatus, library);
+      }, { 'Authorization': 'Bearer ' + token });
+      function receiveLibrary(libraryStatus, library) {
         if (libraryStatus < 200 || libraryStatus >= 300) {
-          done(library.error || 'Could not read the selected phone music (' + libraryStatus + ').', true);
+          done((library.error && (library.error.message || library.error)) || 'Could not read selected phone music (' + libraryStatus + ').', true);
           return;
         }
         var items = library.tracks || [], picked = [], i, item;
@@ -162,19 +159,47 @@
             name: item.name,
             private: false,
             phoneRemote: true,
-            phoneUrl: baseUrl,
-            phoneToken: paired.token,
+            phoneUrl: phoneSessionUrl,
+            phoneToken: phoneSessionToken,
             mimeType: item.mimeType || 'audio/*'
           });
         }
         if (!picked.length) {
-          done('No audio files are selected in Mornye Setup. Choose audio from Drive in the Android app first.', true);
+          done('No audio files are selected in Mornye Setup. Open the Android picker and choose audio first.', true);
           return;
         }
         addTracks(picked);
-        done('Connected to the Android phone. Added ' + picked.length + ' selected audio file(s). Keep Mornye Setup running while playing.', false);
+        done('Connected. Added ' + picked.length + ' phone-selected audio file(s). Keep Mornye Setup running while playing.', false);
         say('Phone music library connected.');
-      }, { 'Authorization': 'Bearer ' + paired.token });
+      }
+    });
+  }
+
+  function pairPhoneHelper(done, force) {
+    var baseUrl = $('phone-helper-url').value.replace(/^\s+|\s+$/g, '').replace(/\/+$/, '');
+    var pairingCode = $('phone-pair-code').value.replace(/\s+/g, '');
+    if (!/^http:\/\/[A-Za-z0-9.-]+(?::[0-9]{1,5})?$/.test(baseUrl)) {
+      done('The default phone helper URL is invalid. Check the saved address.');
+      return;
+    }
+    if (!/^[0-9]{8}$/.test(pairingCode)) {
+      done('Enter the 8-digit pairing code shown in Mornye Setup on your phone.');
+      return;
+    }
+    if (!force && phoneSessionToken && phoneSessionUrl === baseUrl && phoneSessionExpiresAt > new Date().getTime() + 30000) {
+      done(null, baseUrl, phoneSessionToken);
+      return;
+    }
+    request('POST', baseUrl + '/api/library/pair', JSON.stringify({ code: pairingCode }), function (status, data) {
+      if (status < 200 || status >= 300 || !data.token) {
+        done(data.error || (status === 0 ? 'Could not reach Mornye Setup. Start the helper and keep both devices on the same home network.' : 'Phone pairing failed (' + status + ').'));
+        return;
+      }
+      phoneSessionUrl = baseUrl;
+      phoneSessionToken = data.token;
+      phoneSessionExpiresAt = new Date().getTime() + (parseInt(data.expiresIn || '43200', 10) * 1000);
+      try { localStorage.setItem('mornye.setup.phone_url', baseUrl); } catch (e) {}
+      done(null, baseUrl, phoneSessionToken);
     }, { 'Content-Type': 'application/json' });
   }
 
@@ -260,8 +285,11 @@
       name: track.name || 'Untitled',
       private: !!track.private,
       phoneRemote: !!track.phoneRemote,
+      phoneRelay: !!track.phoneRelay,
       phoneUrl: track.phoneUrl || '',
       phoneToken: track.phoneToken || '',
+      apiKey: track.apiKey || '',
+      resourceKey: track.resourceKey || '',
       mimeType: track.mimeType || ''
     };
   }
@@ -323,7 +351,7 @@
       copy = document.createElement('span'); copy.className = 'track-copy';
       name = document.createElement('span'); name.className = 'track-name'; name.textContent = track.name || 'Untitled';
       source = document.createElement('span'); source.className = 'track-sub';
-      source.textContent = track.phoneRemote ? 'Android phone · Google Drive' : (track.private ? 'Private Google Drive' : 'Google Drive');
+      source.textContent = track.phoneRemote ? 'Android phone · Google Drive' : (track.phoneRelay ? 'Public Drive · phone helper' : (track.private ? 'Private Google Drive' : 'Google Drive'));
       copy.appendChild(name); copy.appendChild(source); main.appendChild(index); main.appendChild(cover); main.appendChild(copy);
       main.addEventListener('click', (function (item) { return function () {
         var at = findQueuedIndex(item);
@@ -388,13 +416,13 @@
     var track = current >= 0 && current < queue.length ? queue[current] : null;
     var featured = track || recent[0] || queue[0] || null;
     var title = track ? (track.name || 'Untitled') : 'Nothing playing';
-    var subtitle = track ? (track.phoneRemote ? 'Android phone · Google Drive' : (track.private ? 'Private Google Drive' : 'Shared Google Drive')) : 'Choose a track from your library';
+    var subtitle = track ? ((track.phoneRemote || track.phoneRelay) ? 'Phone helper · Google Drive' : (track.private ? 'Private Google Drive' : 'Shared Google Drive')) : 'Choose a track from your library';
     var playText = audio && !audio.paused ? 'Ⅱ' : '▶';
     var liked = track ? isFavorite(track) : false;
     var tone = featured ? coverTone(featured) : 0;
     var initials = featured ? coverInitials(featured) : 'MO';
     var featureTitle = featured ? (featured.name || 'Untitled recording') : 'A room for your music.';
-    var featureSubtitle = featured ? (track ? 'Ready when you are. Continue your listening session.' : 'Last in rotation · ' + (featured.phoneRemote ? 'Phone library' : (featured.private ? 'Private Drive' : 'Shared Drive'))) : 'Your Google Drive collection, gathered into one quiet place. Add a track to begin.';
+    var featureSubtitle = featured ? (track ? 'Ready when you are. Continue your listening session.' : 'Last in rotation · ' + ((featured.phoneRemote || featured.phoneRelay) ? 'Phone library' : (featured.private ? 'Private Drive' : 'Shared Drive'))) : 'Your Google Drive collection, gathered into one quiet place. Add a track to begin.';
     $('mini-title').textContent = title; $('mini-subtitle').textContent = subtitle;
     $('now-title').textContent = track ? title : 'Choose your music';
     $('now-subtitle').textContent = track ? subtitle : 'Add a track or connect a library to start listening.';
@@ -406,7 +434,7 @@
     $('now-art-mark').textContent = initials;
     $('mini-open').querySelector('.mini-art').className = 'mini-art sleeve-art sleeve-tone-' + tone;
     $('mini-open').querySelector('.mini-art').textContent = initials;
-    $('now-source').textContent = track ? (track.phoneRemote ? 'PHONE GOOGLE DRIVE' : (track.private ? 'PRIVATE GOOGLE DRIVE' : 'SHARED GOOGLE DRIVE')) : 'YOUR DRIVE LIBRARY';
+    $('now-source').textContent = track ? ((track.phoneRemote || track.phoneRelay) ? 'PHONE GOOGLE DRIVE' : (track.private ? 'PRIVATE GOOGLE DRIVE' : 'SHARED GOOGLE DRIVE')) : 'YOUR DRIVE LIBRARY';
     $('play-pause').textContent = playText; $('full-play-pause').textContent = playText;
     $('play-pause').setAttribute('aria-label', audio && !audio.paused ? 'Pause' : 'Play');
     $('full-play-pause').setAttribute('aria-label', audio && !audio.paused ? 'Pause' : 'Play');
@@ -449,17 +477,27 @@
     if (info.resourceKey) headers['X-Goog-Drive-Resource-Keys'] = id + '/' + info.resourceKey;
     name = 'Drive track ' + id.substring(0, 8);
     if (publicApiKey) {
-      request('GET', DRIVE + '/' + encodeURIComponent(id) + '?fields=id,name,mimeType,resourceKey&key=' + encodeURIComponent(publicApiKey), null, function (status, data) {
-        if (status >= 200 && status < 300) name = data.name || name;
-        addTracks([{ id: id, name: name, private: false, resourceKey: (data && data.resourceKey) || info.resourceKey || '' }]);
-        $('file-url').value = '';
-      }, headers);
+      pairPhoneHelper(function (pairError, baseUrl, token) {
+        if (pairError) { say(pairError, true); return; }
+        request('POST', baseUrl + '/api/drive/public/get', JSON.stringify({
+          fileId: id, resourceKey: info.resourceKey || '', apiKey: publicApiKey
+        }), function (status, data) {
+          if (status >= 200 && status < 300) name = data.name || name;
+          else say((data.error && (data.error.message || data.error)) || 'Could not read public file details (' + status + '). Adding it with a generic title.', true);
+          addTracks([{
+            id: id, name: name, private: false,
+            resourceKey: (data && data.resourceKey) || info.resourceKey || '',
+            phoneRelay: true, phoneUrl: baseUrl, phoneToken: token, apiKey: publicApiKey
+          }]);
+          $('file-url').value = '';
+        }, { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' });
+      });
     } else {
       addTracks([{ id: id, name: name, private: false, resourceKey: info.resourceKey || '' }]);
       $('file-url').value = '';
     }
   }
-  function listFolder(folderInfo, done) {
+  function listFolder(folderInfo, baseUrl, token, done) {
     var pending = [folderInfo], visited = {}, tracks = [], count = 0;
     var scannedFiles = 0, finished = false, activeRequest = null, scanTimer;
     function finish(error) {
@@ -469,7 +507,7 @@
       done(error, tracks);
     }
     scanTimer = window.setTimeout(function () {
-      finish('The public folder scan timed out after two minutes. Check the TV internet connection, API key and folder sharing, then retry.');
+      finish('The public folder scan timed out after two minutes. Check the phone helper and public folder sharing, then retry.');
       if (activeRequest) activeRequest.abort();
     }, 120000);
     function nextFolder() {
@@ -482,17 +520,19 @@
       nextPage(folder);
       function nextPage(currentFolder) {
         if (finished) return;
-        var q = "'" + currentFolder.id + "' in parents and trashed = false";
-        var url = DRIVE + '?q=' + encodeURIComponent(q) + '&fields=nextPageToken,files(id,name,mimeType,resourceKey)&pageSize=100&spaces=drive&supportsAllDrives=true&includeItemsFromAllDrives=true&key=' + encodeURIComponent(publicApiKey);
-        var headers = {};
-        if (currentFolder.resourceKey) headers['X-Goog-Drive-Resource-Keys'] = currentFolder.id + '/' + currentFolder.resourceKey;
-        if (pageToken) url += '&pageToken=' + encodeURIComponent(pageToken);
-        activeRequest = request('GET', url, null, function (status, data) {
+        var payload = {
+          folderId: currentFolder.id,
+          resourceKey: currentFolder.resourceKey || '',
+          pageToken: pageToken,
+          apiKey: publicApiKey
+        };
+        activeRequest = request('POST', baseUrl + '/api/drive/public/list', JSON.stringify(payload), function (status, data) {
           var i, f, apiMessage, files;
           if (finished) return;
           if (status < 200 || status >= 300) {
-            apiMessage = data && data.error && data.error.message ? data.error.message :
-              (status === 0 ? (data.error === 'timeout' ? 'Google Drive did not respond before the request timed out' : 'Could not reach the Google Drive API') : 'Google Drive API returned HTTP ' + status);
+            apiMessage = data && data.error && (data.error.message || data.error) ?
+              (data.error.message || data.error) :
+              (status === 0 ? (data.error === 'timeout' ? 'Phone helper did not respond before the request timed out' : 'Could not reach the phone helper') : 'Phone Google Drive request failed (' + status + ')');
             finish(apiMessage);
             return;
           }
@@ -502,7 +542,11 @@
             f = files[i];
             if (f.mimeType === 'application/vnd.google-apps.folder') pending.push({ id: f.id, resourceKey: f.resourceKey || '' });
             else if ((f.mimeType && f.mimeType.indexOf('audio/') === 0) || EXT.test(f.name || '')) {
-              tracks.push({ id: f.id, name: f.name || 'Untitled', private: false, resourceKey: f.resourceKey || '' });
+              tracks.push({
+                id: f.id, name: f.name || 'Untitled', private: false,
+                resourceKey: f.resourceKey || '', phoneRelay: true,
+                phoneUrl: baseUrl, phoneToken: token, apiKey: publicApiKey
+              });
             }
           }
           pageToken = data.nextPageToken || '';
@@ -512,7 +556,7 @@
             say('Scanning public Drive folder… ' + scannedFiles + ' files checked · ' + tracks.length + ' audio tracks found');
             nextPage(currentFolder);
           } else nextFolder();
-        }, headers);
+        }, { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' });
       }
     }
     nextFolder();
@@ -520,18 +564,27 @@
   function connectPublicFolder() {
     var folderInfo = driveLinkInfo($('folder-url').value);
     publicApiKey = $('api-key').value.replace(/^\s+|\s+$/g, '');
-    if (!folderInfo || !publicApiKey) { say('Enter a public folder link and Google Drive API key.', true); return; }
+    if (!folderInfo || !publicApiKey) { say('Enter a public folder link and Google API key.', true); return; }
     try { localStorage.setItem('mornye.webos.public_api_key', publicApiKey); localStorage.setItem('mornye.webos.folder', $('folder-url').value); } catch (e) {}
-    $('connect').disabled = true; say('Scanning public Drive folder…');
-    listFolder(folderInfo, function (error, tracks) {
-      $('connect').disabled = false;
-      if (error) { say(error + '. Check folder sharing, API key and Drive API.', true); return; }
-      if (!tracks.length) {
-        say('Folder scan finished, but no audio files were found. Check that this folder contains supported audio files and is shared as Anyone with the link – Viewer.', true);
+    $('connect').disabled = true;
+    say('Connecting to the phone helper before scanning the public folder…');
+    pairPhoneHelper(function (pairError, baseUrl, token) {
+      if (pairError) {
+        $('connect').disabled = false;
+        say(pairError, true);
         return;
       }
-      addTracks(tracks);
-      say('Loaded ' + tracks.length + ' public audio tracks.');
+      say('Scanning public Drive folder through the phone helper…');
+      listFolder(folderInfo, baseUrl, token, function (error, tracks) {
+        $('connect').disabled = false;
+        if (error) { say(error + '. Check folder sharing, resource key, API key and Drive API.', true); return; }
+        if (!tracks.length) {
+          say('Folder scan finished, but no audio files were found. Check that the folder contains supported audio and is shared as Anyone with the link – Viewer.', true);
+          return;
+        }
+        addTracks(tracks);
+        say('Loaded ' + tracks.length + ' public audio tracks.');
+      });
     });
   }
   function showDeviceSignIn(verify, userCode) {
@@ -570,20 +623,23 @@
     saveSettings();
     if (!clientId) { say('Enter your Google TVs and Limited Input devices OAuth client ID.', true); return; }
     if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
-    say('Requesting a Google device sign-in code…');
-    request('POST', DEVICE_CODE, formEncode({ client_id: clientId, scope: DRIVE_FILE_SCOPE }), function (status, data) {
-      if (status < 200 || status >= 300 || !data.device_code) {
-        var reason = data.error_description || data.error || (status === 0 ? 'network connection failed' : 'HTTP ' + status);
-        showDeviceSignInMessage('Could not start Google sign-in (' + reason + '). Check the TV OAuth client ID, Google device-flow setup and internet connection, then try again.');
-        say('Google device authorization failed: ' + reason, true);
-        return;
-      }
-      authDeviceCode = data.device_code;
-      var verify = data.verification_url || 'https://www.google.com/device';
-      showDeviceSignIn(verify, data.user_code || '');
-      say('Waiting for approval on your phone…');
-      pollToken(data.interval || 5, data.expires_in || 1800);
-    }, null);
+    say('Connecting through the Android helper before requesting a Google sign-in code…');
+    pairPhoneHelper(function (pairError, baseUrl, bridgeToken) {
+      if (pairError) { showDeviceSignInMessage(pairError); say(pairError, true); return; }
+      request('POST', baseUrl + '/api/google/device-code', formEncode({ client_id: clientId, scope: DRIVE_FILE_SCOPE }), function (status, data) {
+        if (status < 200 || status >= 300 || !data.device_code) {
+          var reason = data.error_description || data.error || (status === 0 ? 'phone helper network connection failed' : 'HTTP ' + status);
+          showDeviceSignInMessage('Could not start Google sign-in (' + reason + '). Check the TV OAuth client ID and Google Cloud setup, then retry.');
+          say('Google device authorization failed: ' + reason, true);
+          return;
+        }
+        authDeviceCode = data.device_code;
+        var verify = data.verification_url || 'https://www.google.com/device';
+        showDeviceSignIn(verify, data.user_code || '');
+        say('Waiting for approval on your phone…');
+        pollToken(data.interval || 5, data.expires_in || 1800);
+      }, { 'Authorization': 'Bearer ' + bridgeToken });
+    });
   }
   function pollToken(interval, remaining) {
     if (pollTimer) clearTimeout(pollTimer);
@@ -594,7 +650,7 @@
     }
     pollTimer = setTimeout(function () {
       pollTimer = null;
-      request('POST', TOKEN_URL, formEncode({
+      request('POST', phoneSessionUrl + '/api/google/token', formEncode({
         client_id: clientId,
         device_code: authDeviceCode,
         grant_type: DEVICE_GRANT
@@ -617,13 +673,15 @@
         }
         showDeviceSignInMessage('Google sign-in was not completed. Choose Connect account to try again.');
         say('Google sign-in failed: ' + (data.error_description || data.error || status), true);
-      }, null);
+      }, { 'Authorization': 'Bearer ' + phoneSessionToken });
     }, interval * 1000);
   }
   function withToken(done) {
     if (accessToken && expiresAt > new Date().getTime() + 60000) { done(null, accessToken); return; }
     if (!refreshToken) { done('Connect your private Google Drive account first.'); return; }
-    request('POST', TOKEN_URL, formEncode({
+    pairPhoneHelper(function (pairError, baseUrl, bridgeToken) {
+      if (pairError) { done(pairError); return; }
+      request('POST', baseUrl + '/api/google/token', formEncode({
       client_id: clientId,
       refresh_token: refreshToken,
       grant_type: 'refresh_token'
@@ -637,7 +695,8 @@
         accessToken = ''; refreshToken = ''; expiresAt = 0; saveTokens();
         done('Google session expired. Sign in again.');
       }
-    }, null);
+      }, { 'Authorization': 'Bearer ' + bridgeToken });
+    });
   }
   function loadPicker(done) {
     if (pickerReady && window.google && window.google.picker) { done(); return; }
@@ -695,8 +754,8 @@
   function signOut() {
     if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
     authDeviceCode = '';
-    if (accessToken || refreshToken) {
-      request('POST', 'https://oauth2.googleapis.com/revoke', formEncode({ token: refreshToken || accessToken }), null, function () {});
+    if ((accessToken || refreshToken) && phoneSessionToken && phoneSessionUrl) {
+      request('POST', phoneSessionUrl + '/api/google/revoke', formEncode({ token: refreshToken || accessToken }), null, { 'Authorization': 'Bearer ' + phoneSessionToken });
     }
     accessToken = ''; refreshToken = ''; expiresAt = 0;
     var kept = [], qi;
@@ -725,6 +784,11 @@
     retryingPrivate = false;
     if (track.phoneRemote) {
       startAudio(track, track.phoneUrl + '/api/audio/' + encodeURIComponent(track.id) + '?session=' + encodeURIComponent(track.phoneToken));
+    } else if (track.phoneRelay) {
+      var relayUrl = track.phoneUrl + '/api/drive/public/audio/' + encodeURIComponent(track.id) +
+        '?session=' + encodeURIComponent(track.phoneToken) + '&key=' + encodeURIComponent(track.apiKey);
+      if (track.resourceKey) relayUrl += '&resourcekey=' + encodeURIComponent(track.resourceKey);
+      startAudio(track, relayUrl);
     } else if (track.private) {
       withToken(function (error, token) {
         if (error) { say(error, true); return; }
@@ -855,7 +919,7 @@
     $('full-duration').textContent = formatTime(audio.duration);
   });
   audio.addEventListener('error', function () {
-    if (current >= 0 && queue[current] && queue[current].phoneRemote) {
+    if (current >= 0 && queue[current] && (queue[current].phoneRemote || queue[current].phoneRelay)) {
       say('Phone music stream failed. Check that Mornye Setup is still running and reconnect the phone library.', true);
     } else if (current >= 0 && queue[current] && queue[current].private && !retryingPrivate) {
       retryingPrivate = true;
