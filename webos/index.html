@@ -450,9 +450,9 @@ button:focus{border-color:#ffe2d2;transform:scale(1.025)}button:disabled{opacity
         <p class="page-intro">Connect Google Drive on the TV, or transfer its setup values from the Mornye Setup Android app over your home network.</p>
         <div class="source-card phone-config-card">
           <div class="card-heading"><span class="drive-glyph">↔</span><div><h2>Configure from Android phone</h2><p>Transfer your Google Cloud values without typing long keys with the Magic Remote</p></div></div>
-          <p class="helper">Install Mornye Setup on your Android phone and connect it to the same home network as this TV. Start its setup helper, then enter the phone's local URL and the 8-digit pairing code shown in the app.</p>
+          <p class="helper">Install Mornye Setup on Android, grant Google Drive permission, choose audio, and start its helper. The phone address is pre-filled; only enter the 8-digit pairing code shown in the app. Keep the helper running while the TV plays phone-selected music.</p>
           <div class="form-row">
-            <div class="field"><label for="phone-helper-url">Phone helper URL</label><input id="phone-helper-url" type="text" autocomplete="off" spellcheck="false" placeholder="http://192.168.1.20:8788"></div>
+            <div class="field"><label for="phone-helper-url">Phone helper URL · default</label><input id="phone-helper-url" type="text" value="http://192.168.1.20:8788" autocomplete="off" spellcheck="false" placeholder="http://192.168.1.20:8788"></div>
             <div class="field"><label for="phone-pair-code">8-digit pairing code</label><input id="phone-pair-code" type="text" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="12345678"></div>
           </div>
           <div id="phone-helper-qr-layout" class="link-pair-layout" style="display:none">
@@ -463,8 +463,8 @@ button:focus{border-color:#ffe2d2;transform:scale(1.025)}button:disabled{opacity
               <div id="phone-helper-qr-url" class="link-pair-url"></div>
             </div>
           </div>
-          <div class="button-row"><button class="button button-primary" id="phone-import">Import Google setup</button></div>
-          <div id="phone-config-status" class="auth-note">The phone sends only the TV OAuth client ID, Google API key and Cloud project number. Google sign-in and music playback remain on this TV.</div>
+          <div class="button-row"><button class="button button-primary" id="phone-import">Import TV setup</button><button class="button button-secondary" id="phone-library-connect">Load selected phone music</button></div>
+          <div id="phone-config-status" class="auth-note">The phone sends TV setup values and streams only audio files you selected in the Android picker. Google account tokens stay on the phone.</div>
         </div>
         <div class="source-card">
           <div class="card-heading"><span class="drive-glyph">G</span><div><h2>Google Drive · Built in</h2><p>Connect your account and choose music directly on this TV</p></div></div>
