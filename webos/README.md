@@ -54,46 +54,47 @@ The TV OAuth flow requires a TV / limited-input OAuth client. Google documents t
 
 webOS packaged apps do not expose the same platform secure-store integration used by Mornye's native Android app. This build stores the OAuth refresh token in the app's local storage so it can persist across launches. Use this only on a TV profile you control; signing out clears the token and requests revocation. For private playback, the audio element uses a short-lived access token in the Google Drive media URL because the HTML audio element cannot attach a custom Authorization header. Avoid sharing playback URLs or diagnostic logs.
 
-## Build the IPK
+## Build and install the IPK
 
-Install the maintained LG webOS CLI (the older webOS TV CLI packages are deprecated):
+LG's app metadata requires the `appDescription` to be no longer than 60 characters, a three-part numeric version, and the correct icon sizes. This release packages version `1.1.1` so it can be installed as an update over version 1.1.0.
+
+Install the maintained LG webOS CLI:
 
 ```sh
 npm install -g @webos-tools/cli
 ```
 
-Build an unminified debug-friendly IPK from the repository root:
+From the repository root, create and inspect an IPK:
 
 ```sh
 sh webos/package.sh
 ```
 
-The package is written to the repository-level `dist/` directory by default, outside the app folder so it is not accidentally packaged into itself. Pass a different output directory as the first argument to `package.sh`.
+The script explicitly selects the `tv` profile, excludes developer-only README and shell files, packages with `ares-package --no-minify`, then inspects the result with `ares-package --info`. The default output is `dist/com.mornye.musicplayer_1.1.1_all.ipk`. Pass a different output directory as the first argument to `package.sh` to change the destination.
 
-The GitHub Actions workflow `.github/workflows/webos-ipk.yml` is included to validate the app, package the IPK and upload the `mornye-music-webos-ipk` artifact when Actions runners are available. A current run in this repository failed before a runner was assigned; use the local CLI command above until repository Actions execution is available.
+The GitHub Actions workflow `.github/workflows/webos-ipk.yml` performs the same metadata, icon, JavaScript, DOM-reference and legacy-layout checks, then uploads the `mornye-music-webos-ipk` artifact. A failed workflow without an assigned hosted runner does not produce an IPK; use the local CLI build if GitHub Actions is not enabled for the repository.
 
-
-Register the TV with `ares-setup-device`, then install and launch using the package produced by your CLI:
+Register the TV with `ares-setup-device`, enable Developer Mode on the TV, then install and launch:
 
 ```sh
-ares-install --device YOUR_TV com.mornye.musicplayer_1.1.0_all.ipk
+ares-install --device YOUR_TV dist/com.mornye.musicplayer_1.1.1_all.ipk
 ares-launch --device YOUR_TV com.mornye.musicplayer
 ```
 
-Use the exact package filename reported by your installed SDK if it differs.
+Use the exact filename produced by the CLI if it differs.
 
 ## Validation
 
 The inline / external JavaScript is ES5 syntax and should be syntax-checked with a modern parser, but that is not a substitute for testing the actual Chromium 53 engine. Before release, test:
 
 1. Install and launch on a webOS TV 4.5 / 2019 model and a webOS TV 5.x or newer model.
-2. Confirm Magic Remote focus movement, audio controls, volume and seeking.
+2. Confirm initial Play focus, D-pad navigation, text-field editing, native slider adjustment, queue scrolling, media keys, volume and seeking.
 3. Play a public Drive track and scan a public folder.
 4. Complete TV device authorization from a phone; restart the app and confirm refresh-token renewal.
 5. Open Google Picker on the target TV, select private audio tracks, and verify playback after selection.
 6. Sign out and confirm the saved refresh token is revoked and cleared.
 
-Physical TV installation, Picker rendering on Chromium 53 and actual audio playback are not yet verified.
+Physical TV installation, Picker rendering on Chromium 53 and actual audio playback are not yet verified. D-pad focus follows visible control geometry, preserves horizontal text editing and slider adjustment, and scrolls overflowing panels; the platform's Back/Home behavior is left untouched.
 
 ## References
 
