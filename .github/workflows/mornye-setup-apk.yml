@@ -38,6 +38,7 @@ jobs:
             "app/src/main/res/drawable/ic_status.xml"
             "app/src/main/kotlin/com/mornye/setup/MainActivity.kt"
             "app/src/main/kotlin/com/mornye/setup/ConfigServer.kt"
+            "app/src/main/kotlin/com/mornye/setup/DriveFolderLibrary.kt"
             "app/src/main/kotlin/com/mornye/setup/SetupService.kt"
           )
           for file in "${files[@]}"; do

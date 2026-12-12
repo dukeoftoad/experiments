@@ -1,6 +1,6 @@
 # Mornye Setup for Android
 
-Mornye Setup version **1.2.0** targets Android API 36 and adds a public Google Drive file/folder source manager.
+Mornye Setup version **1.3.0** targets Android API 36 and adds a public Google Drive file/folder source manager.
 
 Mornye Setup is the Android companion for **Mornye Music on LG webOS TV**. It lets you choose local/Drive audio on the phone, manage public Google Drive file/folder links, transfer the TV's Google configuration and public source catalog, and stream only phone-selected audio over your home LAN.
 
@@ -8,7 +8,7 @@ Mornye Setup is the Android companion for **Mornye Music on LG webOS TV**. It le
 
 - Android 8.0 (API 26) or later.
 - Google Play services for the Google authorization screen.
-- The Google Drive app/provider installed and signed in if you want Drive locations in Android's system document picker.
+- Google Play services updated enough to support the Android Google Drive Picker folder-selection flow.
 - Phone and LG TV connected to the same home router/LAN.
 
 ## One-time Google Cloud setup
@@ -24,15 +24,15 @@ The Android client package/signature must match the installed APK. A debug APK c
 
 ## Use
 
-1. Open Mornye Setup and enter the **TV OAuth client ID**, **TV OAuth client secret**, **Google API key** and numeric **Google Cloud project number**. Select **Save TV configuration**.
-2. Select **Grant Google Drive permission**. Android opens Google's account/consent flow for the `drive.file` scope. Complete the grant. This permission belongs to the Android companion; it is separate from the TV OAuth device sign-in.
-3. Select **Choose audio from Drive**. Android opens its multi-document picker. Choose the **Drive** provider and select one or more audio files. The Drive app/provider must be installed and signed in. Android gives Mornye read access only to the specific URIs selected.
-4. Select **Start helper**. Mornye Setup shows its local helper URL, QR code and 8-digit pairing code.
-5. Keep the phone and TV on the same home network. The TV defaults to `http://192.168.1.20:8788`; reserve that IP for the phone in your router so it does not change. On the TV choose **Test phone connection**, enter the pairing code, and select **Import TV setup** if needed.
-6. Select **Load selected phone music** on the TV. The phone sends file names/IDs and streams the selected file bytes to the TV over the paired LAN connection.
-7. Leave Mornye Setup and its helper running while the TV plays phone-selected music. For public shared sources, select **Import public library links** once and then the helper may be stopped; public browsing and playback continue directly from the TV. Select **Stop helper** when finished with phone-selected music.
+1. In Google Cloud, enable **Google Drive API** and configure the consent screen/test user. Create an **Android** OAuth client for package `com.mornye.setup` using the signing SHA-1 printed by the APK build workflow.
+2. Open Mornye Setup and choose **Sign in & choose Drive folders**. Google opens its secure mobile Drive Picker. Select one or more music folders (multi-select is supported) and confirm. Mornye verifies each selected root, then scans nested folders for audio. Use **Rescan library** after adding or moving music.
+3. (Optional, for legacy TV-direct Google sign-in/public shared libraries) Enter the **TV OAuth client ID**, **TV OAuth client secret**, **Google API key** and numeric **Google Cloud project number**, then select **Save TV configuration**. The phone folder library does not require the TV's OAuth client secret.
+4. (Optional compatibility path) Select **Choose audio from Drive** to add individual files through Android's document picker. These remain available alongside the folder catalogue.
+5. Select **Start helper**. Mornye Setup shows its local helper URL, QR code and 8-digit pairing code.
+6. Keep the phone and TV on the same home network. On the TV open **Settings → Configure from Android phone**, enter the helper URL and pairing code, then select **Load selected phone music**. The TV uses the existing paired library protocol.
+7. Keep Mornye Setup and its helper running while phone-selected music plays. Public shared sources can still be imported once and then played directly by the TV. Select **Stop helper** when finished with phone-selected music.
 
-The picker is Android's native document picker, not the hosted Google Picker JavaScript interface. The OAuth access token returned by Google Play services is not stored in preferences or sent to the TV. Persisted URI grants let the helper read only the documents the user explicitly selected.
+The folder flow uses Google's Android/mobile Picker through Google Play services AuthorizationClient. It requests only `drive.file`, opts out of previously granted broader scopes, enables folder selection and multi-selection, and consumes the returned `picked_file_ids`. The phone persists only selected folder IDs/names and discovered audio metadata. Google access tokens are held only in process memory and reacquired through Google Play services when needed; tokens are not written to preferences, logs, QR codes, playback URLs or TV responses. The individual-file document picker remains supported for compatibility.
 
 ## Public source manager and supported audio
 
