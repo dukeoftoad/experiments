@@ -1,12 +1,19 @@
 package com.mornye.setup
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.database.Cursor
 import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -47,12 +54,75 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.google.android.gms.auth.api.identity.AuthorizationRequest
+import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.Scope
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+private const val DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file"
+private const val SELECTED_TRACKS_KEY = "selected_tracks"
 
 class MainActivity : ComponentActivity() {
+    private val preferences by lazy { getSharedPreferences("mornye_setup", Context.MODE_PRIVATE) }
+    private val drivePermissionStatus = mutableStateOf("Not connected. Grant permission before browsing Drive.")
+    private val selectedTrackNames = mutableStateOf<List<String>>(emptyList())
+
+    private val authorizationLauncher = registerForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+            try {
+                val authorization = Identity.getAuthorizationClient(this)
+                    .getAuthorizationResultFromIntent(result.data!!)
+                onDrivePermissionGranted(authorization.accessToken)
+            } catch (error: Exception) {
+                drivePermissionStatus.value = authorizationError(error)
+            }
+        } else {
+            drivePermissionStatus.value = "Google Drive permission was not granted. You can try again."
+        }
+    }
+
+    private val pickAudioLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNullOrEmpty()) return@registerForActivityResult
+        val previous = readSelectedTracks()
+        val existing = previous.mapNotNull { it.optString("uri", null) }.toMutableSet()
+        val updated = previous
+        var added = 0
+        for (uri in uris) {
+            if (uri.toString() in existing) continue
+            try {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: SecurityException) {
+                // Some document providers grant a temporary rather than persistable URI.
+            }
+            val item = describePickedAudio(uri) ?: continue
+            updated.put(item)
+            existing.add(uri.toString())
+            added += 1
+        }
+        saveSelectedTracks(updated)
+        selectedTrackNames.value = updated.map { it.optString("name", "Audio file") }
+        drivePermissionStatus.value = if (added > 0) {
+            "Added $added audio file(s). Start the helper, then load phone music on the TV."
+        } else {
+            "No new audio files were selected."
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        selectedTrackNames.value = readSelectedTracks().map { it.optString("name", "Audio file") }
+        if (preferences.getBoolean("drive_permission_granted", false)) {
+            drivePermissionStatus.value = "Google Drive access was previously granted. Select audio from Drive below."
+        }
         setContent {
             val colors = darkColorScheme(
                 primary = Color(0xFFFF7558),
@@ -66,25 +136,124 @@ class MainActivity : ComponentActivity() {
                 onSurfaceVariant = Color(0xFFB4A8A1)
             )
             MaterialTheme(colorScheme = colors) {
-                MornyeSetupScreen()
+                MornyeSetupScreen(
+                    preferences = preferences,
+                    drivePermissionStatus = drivePermissionStatus.value,
+                    selectedTrackNames = selectedTrackNames.value,
+                    onGrantDrivePermission = { requestDrivePermission() },
+                    onPickAudio = { pickAudioLauncher.launch(arrayOf("audio/*")) },
+                    onClearSelection = {
+                        saveSelectedTracks(JSONArray())
+                        selectedTrackNames.value = emptyList()
+                        drivePermissionStatus.value = "Selected phone library cleared."
+                    }
+                )
             }
         }
+    }
+
+    private fun requestDrivePermission() {
+        drivePermissionStatus.value = "Requesting Google Drive permission…"
+        val request = AuthorizationRequest.builder()
+            .setRequestedScopes(listOf(Scope(DRIVE_FILE_SCOPE)))
+            .build()
+        Identity.getAuthorizationClient(this)
+            .authorize(request)
+            .addOnSuccessListener { result ->
+                if (result.hasResolution()) {
+                    val pendingIntent = result.pendingIntent
+                    if (pendingIntent == null) {
+                        drivePermissionStatus.value = "Google did not provide a permission screen. Try again."
+                    } else {
+                        authorizationLauncher.launch(
+                            IntentSenderRequest.Builder(pendingIntent.intentSender).build()
+                        )
+                    }
+                } else {
+                    onDrivePermissionGranted(result.accessToken)
+                }
+            }
+            .addOnFailureListener { error ->
+                drivePermissionStatus.value = authorizationError(error)
+            }
+    }
+
+    private fun onDrivePermissionGranted(accessToken: String?) {
+        if (accessToken.isNullOrBlank()) {
+            drivePermissionStatus.value = "Google returned no Drive access token. Check the Android OAuth client configuration."
+            return
+        }
+        // Play services manages the short-lived access token cache. Mornye stores only
+        // the consent state; the token is not written to preferences or sent to the TV.
+        preferences.edit().putBoolean("drive_permission_granted", true).apply()
+        drivePermissionStatus.value = "Google Drive permission granted. Open the Drive picker to choose audio."
+    }
+
+    private fun authorizationError(error: Throwable): String {
+        val detail = if (error is ApiException) {
+            "Google authorization error ${error.statusCode}: ${error.statusMessage ?: error.message}"
+        } else {
+            error.message ?: error.javaClass.simpleName
+        }
+        return "$detail. Check that Google Drive API is enabled and an Android OAuth client is configured for com.mornye.setup with this APK's signing SHA-1."
+    }
+
+    private fun describePickedAudio(uri: Uri): JSONObject? {
+        var name = "Audio file"
+        var cursor: Cursor? = null
+        try {
+            cursor = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            if (cursor != null && cursor.moveToFirst()) {
+                val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (nameIndex >= 0) name = cursor.getString(nameIndex) ?: name
+            }
+        } catch (_: Exception) {
+            // Use the provider's URI and MIME type even when metadata is unavailable.
+        } finally {
+            cursor?.close()
+        }
+        val mimeType = contentResolver.getType(uri) ?: "audio/*"
+        val extension = name.substringAfterLast('.', "").lowercase()
+        if (!mimeType.startsWith("audio/") &&
+            extension !in setOf("mp3", "m4a", "aac", "flac", "wav", "ogg", "oga", "opus", "wma", "aif", "aiff")
+        ) return null
+        return JSONObject()
+            .put("id", UUID.randomUUID().toString())
+            .put("uri", uri.toString())
+            .put("name", name)
+            .put("mimeType", mimeType)
+    }
+
+    private fun readSelectedTracks(): JSONArray {
+        val stored = preferences.getString(SELECTED_TRACKS_KEY, "[]") ?: "[]"
+        return runCatching { JSONArray(stored) }.getOrDefault(JSONArray())
+    }
+
+    private fun saveSelectedTracks(items: JSONArray) {
+        preferences.edit().putString(SELECTED_TRACKS_KEY, items.toString()).apply()
     }
 }
 
 @Composable
-private fun MornyeSetupScreen() {
+private fun MornyeSetupScreen(
+    preferences: android.content.SharedPreferences,
+    drivePermissionStatus: String,
+    selectedTrackNames: List<String>,
+    onGrantDrivePermission: () -> Unit,
+    onPickAudio: () -> Unit,
+    onClearSelection: () -> Unit
+) {
     val context = LocalContext.current
-    val prefs = remember(context) { context.getSharedPreferences("mornye_setup", Context.MODE_PRIVATE) }
-    var clientId by remember { mutableStateOf(prefs.getString("client_id", "") ?: "") }
-    var apiKey by remember { mutableStateOf(prefs.getString("api_key", "") ?: "") }
-    var projectNumber by remember { mutableStateOf(prefs.getString("project_number", "") ?: "") }
-    var message by remember { mutableStateOf("Enter the values from your Google Cloud project. They are sent only to your paired TV.") }
+    var clientId by remember { mutableStateOf(preferences.getString("client_id", "") ?: "") }
+    var apiKey by remember { mutableStateOf(preferences.getString("api_key", "") ?: "") }
+    var projectNumber by remember { mutableStateOf(preferences.getString("project_number", "") ?: "") }
+    var message by remember { mutableStateOf("Enter your TV Google Cloud values once. They are sent only to your paired TV.") }
     val helper by SetupService.status.collectAsState()
-    val saved = clientId.isNotBlank() && apiKey.isNotBlank() && projectNumber.isNotBlank() && projectNumber.all { it.isDigit() }
+    val saved = clientId.isNotBlank() && apiKey.isNotBlank() &&
+        projectNumber.isNotBlank() && projectNumber.all { it.isDigit() }
 
     fun persist() {
-        prefs.edit()
+        preferences.edit()
             .putString("client_id", clientId.trim())
             .putString("api_key", apiKey.trim())
             .putString("project_number", projectNumber.trim())
@@ -102,7 +271,7 @@ private fun MornyeSetupScreen() {
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text("MORNYE / SETUP", color = Color(0xFFFF927A), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
                 Text("Your TV, configured.", color = Color(0xFFF3E9DC), fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
-                Text("A small bridge between your phone and Mornye Music on the big screen.", color = Color(0xFFB4A8A1), fontSize = 14.sp)
+                Text("Connect Google Drive, choose music on your phone, and send it to Mornye Music on your TV.", color = Color(0xFFB4A8A1), fontSize = 14.sp)
             }
 
             Card(
@@ -110,12 +279,44 @@ private fun MornyeSetupScreen() {
                 colors = CardDefaults.cardColors(containerColor = Color(0xFF211F27)),
                 shape = RoundedCornerShape(14.dp)
             ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(11.dp)
-                ) {
-                    Text("GOOGLE CLOUD SETUP", color = Color(0xFFFF927A), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
-                    Text("Enter the three values once on your phone.", fontWeight = FontWeight.SemiBold)
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                    Text("GOOGLE DRIVE PERMISSION", color = Color(0xFFFF927A), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
+                    Text("Grant Mornye access to the files you choose.", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Google shows its account and permission screen. Mornye requests the drive.file scope; Google keeps the sign-in session in Android Play services. No Google password or access token is stored by Mornye.",
+                        color = Color(0xFFB4A8A1),
+                        fontSize = 12.sp
+                    )
+                    Button(onClick = onGrantDrivePermission, modifier = Modifier.fillMaxWidth()) {
+                        Text("Grant Google Drive permission")
+                    }
+                    Text(drivePermissionStatus, color = Color(0xFFFFD7CA), fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(onClick = onPickAudio, modifier = Modifier.weight(1f), enabled = true) {
+                            Text("Choose audio from Drive")
+                        }
+                        OutlinedButton(onClick = onClearSelection, enabled = selectedTrackNames.isNotEmpty()) {
+                            Text("Clear")
+                        }
+                    }
+                    Text("${selectedTrackNames.size} audio file(s) selected for the TV", color = Color(0xFFB4A8A1), fontSize = 12.sp)
+                    selectedTrackNames.take(6).forEach { name ->
+                        Text("• $name", color = Color(0xFFE8DDD3), fontSize = 12.sp, maxLines = 1)
+                    }
+                    if (selectedTrackNames.size > 6) {
+                        Text("and ${selectedTrackNames.size - 6} more…", color = Color(0xFFB4A8A1), fontSize = 11.sp)
+                    }
+                }
+            }
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF211F27)),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                    Text("GOOGLE CLOUD SETUP FOR THE TV", color = Color(0xFFFF927A), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
+                    Text("These are the TV's values, not the Android OAuth client.", fontWeight = FontWeight.SemiBold)
                     OutlinedTextField(
                         value = clientId,
                         onValueChange = { clientId = it },
@@ -140,19 +341,15 @@ private fun MornyeSetupScreen() {
                         label = { Text("Google Cloud project number") },
                         placeholder = { Text("Numeric project number") }
                     )
-                    Text(
-                        "The companion does not sign in to Google. Your Google account and OAuth tokens stay on the TV.",
-                        color = Color(0xFFB4A8A1),
-                        fontSize = 12.sp
-                    )
                     Button(
                         onClick = {
                             persist()
-                            message = "Configuration saved on this phone."
+                            message = "Google Cloud values saved on this phone."
                         },
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF3A2A30), contentColor = Color(0xFFFFD7CA))
-                    ) { Text("Save configuration") }
+                    ) { Text("Save TV configuration") }
+                    Text(message, color = Color(0xFFB4A8A1), fontSize = 12.sp)
                 }
             }
 
@@ -161,10 +358,7 @@ private fun MornyeSetupScreen() {
                 colors = CardDefaults.cardColors(containerColor = Color(0xFF29232B)),
                 shape = RoundedCornerShape(14.dp)
             ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text("PHONE-TO-TV BRIDGE", color = Color(0xFFFF927A), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
@@ -187,8 +381,8 @@ private fun MornyeSetupScreen() {
                         Button(
                             onClick = {
                                 persist()
-                                if (!saved) {
-                                    message = "Save all three Google Cloud values before starting the helper."
+                                if (!saved && selectedTrackNames.isEmpty()) {
+                                    message = "Save the TV configuration or choose audio files before starting the helper."
                                 } else {
                                     SetupService.start(context)
                                     message = "Starting the local setup helper…"
@@ -222,12 +416,9 @@ private fun MornyeSetupScreen() {
                             Text(helper.pairingCode, modifier = Modifier.weight(1f), fontSize = 32.sp, fontWeight = FontWeight.Bold, letterSpacing = 8.sp)
                             OutlinedButton(onClick = { copyText(context, helper.pairingCode, "Pairing code copied") }) { Text("Copy code") }
                         }
-                        Text("The code is valid while this helper is running. Stop the helper after importing the settings on your TV.", color = Color(0xFFB4A8A1), fontSize = 12.sp)
+                        Text("Keep the helper running while the TV imports settings or streams selected music. Stop it when finished.", color = Color(0xFFB4A8A1), fontSize = 12.sp)
                     }
-                    Text(message, color = Color(0xFFB4A8A1), fontSize = 12.sp)
-                    if (helper.message.isNotBlank()) {
-                        Text(helper.message, color = Color(0xFFB4A8A1), fontSize = 11.sp)
-                    }
+                    Text(helper.message, color = Color(0xFFB4A8A1), fontSize = 12.sp)
                 }
             }
 
@@ -239,14 +430,14 @@ private fun MornyeSetupScreen() {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Text("LOCAL-NETWORK PRIVACY", color = Color(0xFFFF927A), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
                     Text(
-                        "The helper is available only to private-network devices, requires the displayed pairing code, locks after repeated incorrect attempts, and sends the setup values once using a short-lived transfer token. No internet relay is used.",
+                        "The helper is available only to private-network devices. TV pairing requires the displayed code. Google authorization is handled by Android; the TV receives only selected track names and temporary LAN stream URLs. The Google access token is not transferred to the TV.",
                         fontSize = 12.sp,
                         color = Color(0xFFB4A8A1)
                     )
                 }
             }
             Spacer(Modifier.height(8.dp))
-            Text("Mornye Setup 1.0.0 · Android 8.0+", color = Color(0xFF857B81), fontSize = 11.sp)
+            Text("Mornye Setup 1.1.0 · Android 8.0+", color = Color(0xFF857B81), fontSize = 11.sp)
         }
     }
 }
