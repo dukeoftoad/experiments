@@ -86,7 +86,7 @@ function loadLibrary() {
     else showStatus('google-status', data.message || 'Could not load Drive library.', true);
   });
 }
-function saveGoogleConfig() {
+function saveGoogleConfig(done) {
   var payload = {
     clientId: $('client-id').value.trim(),
     clientSecret: $('client-secret').value.trim(),
@@ -96,6 +96,7 @@ function saveGoogleConfig() {
   api('POST', '/api/google/config', payload, function (status, data) {
     if (status >= 200 && status < 300) showStatus('google-status', 'Google settings saved securely on this helper.');
     else showStatus('google-status', data.message || 'Could not save Google settings.', true);
+    if (done) done(status, data);
   });
 }
 function googleStatus() {
@@ -146,8 +147,8 @@ function startGooglePolling() {
   }, 2500);
 }
 function startGoogle() {
-  saveGoogleConfig();
-  window.setTimeout(function () {
+  saveGoogleConfig(function (saveStatus, saveData) {
+    if (saveStatus < 200 || saveStatus >= 300) return;
     api('POST', '/api/google/start', {}, function (status, data) {
       if (status < 200 || status >= 300) {
         showStatus('google-status', data.message || 'Could not start Google sign-in.', true); return;
@@ -161,7 +162,7 @@ function startGoogle() {
         startGooglePolling();
       } else googleStatus();
     });
-  }, 350);
+  });
 }
 function loadPickerScript(done) {
   if (window.google && window.google.picker) { done(); return; }
