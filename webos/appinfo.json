@@ -1,0 +1,13 @@
+{
+  "id": "com.mornye.musicplayer",
+  "version": "1.0.0",
+  "vendor": "Mornye Contributors",
+  "type": "web",
+  "main": "index.html",
+  "title": "Mornye Music",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "resolution": "1920x1080",
+  "bgColor": "#090b10",
+  "appDescription": "Remote-friendly music player for public Google Drive libraries."
+}
