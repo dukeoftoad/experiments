@@ -20,8 +20,35 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
+      - name: Download only Mornye Setup sources
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          files=(
+            "settings.gradle.kts"
+            "build.gradle.kts"
+            "gradle.properties"
+            "app/build.gradle.kts"
+            "app/src/main/AndroidManifest.xml"
+            "app/src/main/res/values/strings.xml"
+            "app/src/main/res/values/themes.xml"
+            "app/src/main/res/drawable/ic_status.xml"
+            "app/src/main/kotlin/com/mornye/setup/MainActivity.kt"
+            "app/src/main/kotlin/com/mornye/setup/ConfigServer.kt"
+            "app/src/main/kotlin/com/mornye/setup/SetupService.kt"
+          )
+          for file in "${files[@]}"; do
+            target="mornye-phone/${file}"
+            mkdir -p "$(dirname "$target")"
+            curl --fail --location --silent --show-error \
+              -H "Authorization: Bearer ${GH_TOKEN}" \
+              -H "Accept: application/vnd.github.raw" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/contents/mornye-phone/${file}?ref=${SOURCE_SHA}" \
+              --output "$target"
+          done
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
