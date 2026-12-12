@@ -235,7 +235,6 @@ class MainActivity : ComponentActivity() {
         val request = AuthorizationRequest.builder()
             .setRequestedScopes(listOf(Scope(DRIVE_READONLY_SCOPE)))
             .setOptOutIncludingGrantedScopes(true)
-            .setPrompt(AuthorizationRequest.Prompt.CONSENT)
             .build()
         Identity.getAuthorizationClient(this)
             .authorize(request)
