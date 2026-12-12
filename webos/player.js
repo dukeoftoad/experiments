@@ -11,9 +11,8 @@
   var EXT = /\.(mp3|m4a|aac|flac|wav|ogg|oga|opus|wma|aif|aiff)$/i;
   var queue = [], current = -1, seeking = false, accessToken = '', refreshToken = '';
   var favorites = [], recent = [], page = 'home', shuffleOn = false, repeatMode = 0;
-  var expiresAt = 0, clientId = '', clientSecret = '', pickerApiKey = '', publicApiKey = '', projectNumber = '';
+  var expiresAt = 0, clientId = '', publicApiKey = '', projectNumber = '';
   var pickerReady = false, pickerLoading = false, pollTimer = null, authDeviceCode = '';
-  var linkBase = '', linkToken = '', linkPairId = '', linkPairTimer = null, linkCommandTimer = null, linkCommandSeq = 2147483647;
   var audio = $('audio'), retryingPrivate = false;
 
   function say(message, error) {
@@ -45,9 +44,9 @@
   function loadSettings() {
     try {
       clientId = localStorage.getItem('mornye.drive.client_id') || '';
-      clientSecret = localStorage.getItem('mornye.drive.client_secret') || '';
-      pickerApiKey = localStorage.getItem('mornye.drive.api_key') || '';
       publicApiKey = localStorage.getItem('mornye.webos.public_api_key') || '';
+      localStorage.removeItem('mornye.drive.client_secret');
+      localStorage.removeItem('mornye.drive.api_key');
       projectNumber = localStorage.getItem('mornye.drive.project_number') || '';
       accessToken = localStorage.getItem('mornye.drive.access_token') || '';
       refreshToken = localStorage.getItem('mornye.drive.refresh_token') || '';
@@ -57,33 +56,29 @@
       recent = JSON.parse(localStorage.getItem('mornye.webos.recent') || '[]');
       shuffleOn = localStorage.getItem('mornye.webos.shuffle') === '1';
       repeatMode = parseInt(localStorage.getItem('mornye.webos.repeat') || '0', 10);
-      linkBase = localStorage.getItem('mornye.link.base') || '';
-      linkToken = localStorage.getItem('mornye.link.tv_token') || '';
       if (!queue || !queue.length) queue = [];
       if (!favorites || !favorites.length) favorites = [];
       if (!recent || !recent.length) recent = [];
+      var cleanIndex;
+      for (cleanIndex = queue.length - 1; cleanIndex >= 0; cleanIndex--) if (queue[cleanIndex] && queue[cleanIndex].remote) queue.splice(cleanIndex, 1);
+      for (cleanIndex = favorites.length - 1; cleanIndex >= 0; cleanIndex--) if (favorites[cleanIndex] && favorites[cleanIndex].remote) favorites.splice(cleanIndex, 1);
+      for (cleanIndex = recent.length - 1; cleanIndex >= 0; cleanIndex--) if (recent[cleanIndex] && recent[cleanIndex].remote) recent.splice(cleanIndex, 1);
+      localStorage.removeItem('mornye.link.base');
+      localStorage.removeItem('mornye.link.tv_token');
       if (repeatMode < 0 || repeatMode > 2) repeatMode = 0;
     } catch (e) { queue = []; favorites = []; recent = []; }
     $('api-key').value = publicApiKey;
     $('client-id').value = clientId;
-    $('client-secret').value = clientSecret;
-    $('picker-key').value = pickerApiKey;
     $('project-number').value = projectNumber;
     $('api-key').value = publicApiKey;
     $('folder-url').value = localStorage.getItem('mornye.webos.folder') || '';
     updateAuthUi();
-    if ($('link-host')) $('link-host').value = linkBase;
-    updateLinkUi();
   }
   function saveSettings() {
     clientId = $('client-id').value.replace(/^\s+|\s+$/g, '');
-    clientSecret = $('client-secret').value.replace(/^\s+|\s+$/g, '');
-    pickerApiKey = $('picker-key').value.replace(/^\s+|\s+$/g, '');
     projectNumber = $('project-number').value.replace(/^\s+|\s+$/g, '');
     try {
       localStorage.setItem('mornye.drive.client_id', clientId);
-      localStorage.setItem('mornye.drive.client_secret', clientSecret);
-      localStorage.setItem('mornye.drive.api_key', pickerApiKey);
       localStorage.setItem('mornye.drive.project_number', projectNumber);
       publicApiKey = $('api-key').value.replace(/^\s+|\s+$/g, '');
       localStorage.setItem('mornye.webos.public_api_key', publicApiKey);
@@ -100,7 +95,7 @@
   function updateAuthUi() {
     $('private-pick').disabled = !refreshToken && !accessToken;
     $('private-disconnect').disabled = !refreshToken && !accessToken;
-    $('private-auth').textContent = refreshToken ? 'Private Drive connected. Use Choose private tracks to select audio.' : 'Not connected. Enter your TV OAuth client details and connect.';
+    $('private-auth').textContent = refreshToken ? 'Google Drive is connected. Choose tracks to add music to your library.' : 'Connect Google Drive once. Your sign-in is saved on this TV.';
   }
   function addTracks(items) {
     var i, j, exists, added = 0;
@@ -352,194 +347,9 @@
     root.textContent = message;
   }
 
-  function linkRequest(method, route, body, done) {
-    if (!linkBase) { done(0, { message: 'Enter the Mornye Link helper address first.' }); return; }
-    var xhr = new XMLHttpRequest();
-    xhr.open(method, linkBase + route, true);
-    xhr.setRequestHeader('Content-Type', 'application/json');
-    if (linkToken) xhr.setRequestHeader('Authorization', 'Bearer ' + linkToken);
-    xhr.onreadystatechange = function () {
-      if (xhr.readyState !== 4) return;
-      var data = {};
-      try { data = JSON.parse(xhr.responseText || '{}'); } catch (e) {}
-      done(xhr.status, data);
-    };
-    xhr.onerror = function () { done(0, { message: 'Cannot reach the helper. Check the address and same Wi-Fi network.' }); };
-    xhr.send(body ? JSON.stringify(body) : null);
-  }
-  function updateLinkUi(message, isError) {
-    if (!$('link-status')) return;
-    if (linkToken) {
-      $('link-status').textContent = message || 'Connected to Mornye Link. Private Google Drive is managed by your phone/helper.';
-      $('link-status').className = isError ? 'auth-note error' : 'auth-note';
-      $('link-disconnect').disabled = false;
-      $('link-connect').textContent = 'Reconnect TV';
-    } else {
-      $('link-status').textContent = message || 'Not paired. Enter the helper address and connect this TV.';
-      $('link-status').className = isError ? 'auth-note error' : 'auth-note';
-      $('link-disconnect').disabled = true;
-      $('link-connect').textContent = 'Connect TV';
-    }
-  }
-  function normalizeLinkBase(value) {
-    var base = String(value || '').replace(/^\s+|\s+$/g, '').replace(/\/+$/, '');
-    if (!/^http:\/\/[a-z0-9.-]+:\d{1,5}$/i.test(base)) return '';
-    return base;
-  }
-  function connectLink() {
-    linkBase = normalizeLinkBase($('link-host').value);
-    if (!linkBase) {
-      updateLinkUi('Enter an address such as http://192.168.1.20:8787.', true);
-      return;
-    }
-    $('link-host').value = linkBase;
-    try { localStorage.setItem('mornye.link.base', linkBase); } catch (e) {}
-    linkToken = '';
-    linkCommandSeq = 2147483647;
-    try { localStorage.removeItem('mornye.link.tv_token'); } catch (e) {}
-    if (linkPairTimer) { clearTimeout(linkPairTimer); linkPairTimer = null; }
-    updateLinkUi('Checking the helper on your Wi-Fi…');
-    linkRequest('GET', '/api/health', null, function (status, health) {
-      if (status < 200 || status >= 300 || !health.ok) {
-        updateLinkUi(health.message || 'Mornye Link helper is not reachable at that address.', true);
-        return;
-      }
-      linkRequest('POST', '/api/pair/create', { name: 'Mornye webOS TV', remoteBase: linkBase }, function (pairStatus, pairing) {
-        if (pairStatus < 200 || pairStatus >= 300 || !pairing.pairId) {
-          updateLinkUi(pairing.message || 'Could not create a TV pairing request.', true);
-          return;
-        }
-        linkPairId = pairing.pairId;
-        $('link-pair-image').src = pairing.qrDataUrl;
-        $('link-pair-code').textContent = pairing.code;
-        $('link-pair-url').textContent = pairing.remoteUrl;
-        $('link-pairing').style.display = 'flex';
-        updateLinkUi('Scan this QR with your phone, enter the six-digit code shown here, then approve pairing.');
-        pollLinkPair();
-      });
-    });
-  }
-  function pollLinkPair() {
-    if (!linkPairId) return;
-    linkRequest('GET', '/api/pair/status?pairId=' + encodeURIComponent(linkPairId), null, function (status, data) {
-      if (status >= 200 && status < 300 && data.status === 'paired' && data.tvToken) {
-        linkToken = data.tvToken;
-        linkPairId = '';
-        if (linkPairTimer) { clearTimeout(linkPairTimer); linkPairTimer = null; }
-        try { localStorage.setItem('mornye.link.tv_token', linkToken); } catch (e) {}
-        $('link-pairing').style.display = 'none';
-        updateLinkUi('TV paired successfully. Google Drive sign-in and music selection are now on your phone.');
-        loadLinkLibrary();
-        startLinkCommandPolling();
-        return;
-      }
-      if (data.status === 'expired') {
-        linkPairId = '';
-        $('link-pairing').style.display = 'none';
-        updateLinkUi('Pairing expired. Choose Connect TV to start a new request.', true);
-        return;
-      }
-      linkPairTimer = setTimeout(pollLinkPair, 1800);
-    });
-  }
-  function loadLinkLibrary(playAfterId) {
-    if (!linkToken) return;
-    linkRequest('GET', '/api/tv/library', null, function (status, data) {
-      if (status < 200 || status >= 300) {
-        updateLinkUi(data.message || 'Could not load the phone Drive library.', true);
-        return;
-      }
-      var tracks = [], i, item;
-      for (i = 0; data.tracks && i < data.tracks.length; i++) {
-        item = data.tracks[i];
-        tracks.push({ id: item.id, name: item.name, private: true, remote: true });
-      }
-      addTracks(tracks);
-      if (playAfterId) {
-        var at = -1, qi;
-        for (qi = 0; qi < queue.length; qi++) if (queue[qi].id === playAfterId && queue[qi].remote) { at = qi; break; }
-        if (at >= 0) play(at);
-      }
-      updateLinkUi('Phone library synced: ' + tracks.length + ' private Drive tracks available on this TV.');
-    });
-  }
-  function startLinkCommandPolling() {
-    if (linkCommandTimer) clearTimeout(linkCommandTimer);
-    pollLinkCommands();
-  }
-  function pollLinkCommands() {
-    if (!linkToken) return;
-    linkRequest('GET', '/api/tv/commands?since=' + linkCommandSeq, null, function (status, data) {
-      if (status >= 200 && status < 300) {
-        var i, item, command;
-        if (linkCommandSeq === 2147483647) linkCommandSeq = Number(data.latest || 0);
-        for (i = 0; data.commands && i < data.commands.length; i++) {
-          item = data.commands[i];
-          linkCommandSeq = Math.max(linkCommandSeq, Number(item.id || 0));
-          command = item.command || {};
-          if (command.type === 'search') {
-            setPage('search');
-            $('search-input').value = command.value || '';
-            renderSearch();
-          } else if (command.type === 'text') {
-            var active = document.activeElement;
-            if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) {
-              active.value += command.value || '';
-              if (active.id === 'search-input') renderSearch();
-            }
-          } else if (command.type === 'toggle') {
-            toggle();
-          } else if (command.type === 'next') {
-            step(1);
-          } else if (command.type === 'previous') {
-            step(-1);
-          } else if (command.type === 'volume') {
-            audio.volume = Number(command.value);
-            $('full-volume').value = String(audio.volume);
-          } else if (command.type === 'seek') {
-            syncSeek(Math.round(Number(command.value) * 10));
-          } else if (command.type === 'play') {
-            var at = -1, q;
-            for (q = 0; q < queue.length; q++) if (queue[q].id === command.fileId && queue[q].remote) { at = q; break; }
-            if (at >= 0) play(at);
-            else loadLinkLibrary(command.fileId);
-          }
-        }
-      } else if (status === 401) {
-        linkToken = '';
-        try { localStorage.removeItem('mornye.link.tv_token'); } catch (e) {}
-        updateLinkUi('TV pairing was revoked or expired. Connect again.', true);
-        linkCommandTimer = null;
-        return;
-      }
-      linkCommandTimer = setTimeout(pollLinkCommands, 1200);
-    });
-  }
-  function disconnectLink() {
-    if (linkCommandTimer) { clearTimeout(linkCommandTimer); linkCommandTimer = null; }
-    if (linkPairTimer) { clearTimeout(linkPairTimer); linkPairTimer = null; }
-    if (linkToken) linkRequest('POST', '/api/tv/disconnect', {}, function () {});
-    if (current >= 0 && queue[current] && queue[current].remote) {
-      audio.pause(); audio.removeAttribute('src'); audio.load(); current = -1;
-    }
-    linkToken = ''; linkPairId = ''; linkCommandSeq = 2147483647;
-    var kept = [], i;
-    for (i = 0; i < queue.length; i++) if (!queue[i].remote) kept.push(queue[i]);
-    queue = kept; saveQueue(); render();
-    try { localStorage.removeItem('mornye.link.tv_token'); } catch (e) {}
-    $('link-pairing').style.display = 'none';
-    updateLinkUi('Mornye Link disconnected from this TV.');
-  }
-  function playRemoteTrack(track) {
-    linkRequest('POST', '/api/tv/media-ticket', { fileId: track.id }, function (status, data) {
-      if (status >= 200 && status < 300 && data.url) startAudio(track, data.url);
-      else say(data.message || 'Could not open the phone-hosted Drive stream.', true);
-    });
-  }
-
   function connectPrivateDrive() {
     saveSettings();
-    if (!clientId || !clientSecret) { say('Enter a Google TV OAuth Client ID and its client secret.', true); return; }
+    if (!clientId) { say('Enter your Google TVs and Limited Input devices OAuth client ID.', true); return; }
     if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
     say('Requesting a Google device sign-in code…');
     request('POST', DEVICE_CODE, formEncode({ client_id: clientId, scope: DRIVE_FILE_SCOPE }), null, function (status, data) {
@@ -565,7 +375,6 @@
     pollTimer = setTimeout(function () {
       request('POST', TOKEN_URL, formEncode({
         client_id: clientId,
-        client_secret: clientSecret,
         device_code: authDeviceCode,
         grant_type: DEVICE_GRANT
       }), null, function (status, data) {
@@ -590,7 +399,6 @@
     if (!refreshToken) { done('Connect your private Google Drive account first.'); return; }
     request('POST', TOKEN_URL, formEncode({
       client_id: clientId,
-      client_secret: clientSecret,
       refresh_token: refreshToken,
       grant_type: 'refresh_token'
     }), null, function (status, data) {
@@ -625,7 +433,7 @@
   }
   function openPrivatePicker() {
     saveSettings();
-    if (!pickerApiKey || !projectNumber) { say('Enter a Google API key and Cloud project number for Picker.', true); return; }
+    if (!publicApiKey || !projectNumber) { say('Add the Google API key and Cloud project number in Settings first.', true); return; }
     withToken(function (error, token) {
       if (error) { say(error, true); return; }
       loadPicker(function (loadError) {
@@ -639,7 +447,7 @@
           picker.addView(view);
           picker.enableFeature(google.picker.Feature.MULTISELECT_ENABLED);
           picker.setOAuthToken(token);
-          picker.setDeveloperKey(pickerApiKey);
+          picker.setDeveloperKey(publicApiKey);
           picker.setAppId(projectNumber);
           picker.setTitle('Choose music from Google Drive');
           picker.setCallback(function (data) {
@@ -689,10 +497,7 @@
     if (recent.length > 30) recent.length = 30;
     saveCollections(); render();
     retryingPrivate = false;
-    if (track.remote) {
-      if (!linkToken) { say('Reconnect Mornye Link to play this private track.', true); return; }
-      playRemoteTrack(track);
-    } else if (track.private) {
+    if (track.private) {
       withToken(function (error, token) {
         if (error) { say(error, true); return; }
         startAudio(track, 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(track.id) + '?alt=media&access_token=' + encodeURIComponent(token));
@@ -760,9 +565,6 @@
   $('add-track').addEventListener('click', addPublicOne);
   $('file-url').addEventListener('keydown', function (e) { if (e.keyCode === 13) addPublicOne(); });
   $('folder-url').addEventListener('keydown', function (e) { if (e.keyCode === 13) connectPublicFolder(); });
-  $('link-connect').addEventListener('click', connectLink);
-  $('link-disconnect').addEventListener('click', disconnectLink);
-  $('link-refresh').addEventListener('click', loadLinkLibrary);
   $('private-connect').addEventListener('click', connectPrivateDrive);
   $('private-pick').addEventListener('click', openPrivatePicker);
   $('private-disconnect').addEventListener('click', signOut);
@@ -817,9 +619,7 @@
     $('full-duration').textContent = formatTime(audio.duration);
   });
   audio.addEventListener('error', function () {
-    if (current >= 0 && queue[current] && queue[current].remote) {
-      say('Phone-hosted Drive playback failed. Check the Mornye Link connection.', true);
-    } else if (current >= 0 && queue[current] && queue[current].private && !retryingPrivate) {
+    if (current >= 0 && queue[current] && queue[current].private && !retryingPrivate) {
       retryingPrivate = true;
       withToken(function (error, token) {
         if (!error) startAudio(queue[current], 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(queue[current].id) + '?alt=media&access_token=' + encodeURIComponent(token));
@@ -900,7 +700,6 @@
     moveRemoteFocus(e.keyCode, e);
   });
   loadSettings();
-  if (linkToken) { loadLinkLibrary(); startLinkCommandPolling(); }
   setPage('home');
   render();
   window.setTimeout(function () { if ($('home-play')) $('home-play').focus(); }, 120);
