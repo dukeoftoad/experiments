@@ -405,25 +405,79 @@
       });
     } else if (audio.src) say('This Drive track could not be streamed. Check file access and TV audio codec support.', true);
   });
-  document.addEventListener('keydown', function (e) {
-    if (e.keyCode === 415 || e.keyCode === 179) { e.preventDefault(); toggle(); return; }
-    if (e.keyCode === 417) { e.preventDefault(); step(1); return; }
-    if (e.keyCode === 412) { e.preventDefault(); step(-1); return; }
-    if (e.keyCode < 37 || e.keyCode > 40) return;
+  function moveRemoteFocus(keyCode, event) {
     var active = document.activeElement;
-    if (active && active.tagName === 'INPUT' && active.type !== 'range') return;
-    var nodes = document.querySelectorAll('button:not(:disabled),input:not(:disabled)'), list = [], i, rect, cx, cy, r, dx, dy, score, best = null, bestScore = 999999;
-    for (i = 0; i < nodes.length; i++) if (nodes[i].offsetWidth && nodes[i] !== active) list.push(nodes[i]);
-    rect = active && active.getBoundingClientRect ? active.getBoundingClientRect() : { left: 0, top: 0, width: 0, height: 0 };
-    cx = rect.left + rect.width / 2; cy = rect.top + rect.height / 2;
-    for (i = 0; i < list.length; i++) {
-      r = list[i].getBoundingClientRect(); dx = r.left + r.width / 2 - cx; dy = r.top + r.height / 2 - cy;
-      if ((e.keyCode === 37 && dx >= -5) || (e.keyCode === 39 && dx <= 5) || (e.keyCode === 38 && dy >= -5) || (e.keyCode === 40 && dy <= 5)) continue;
-      score = (e.keyCode === 37 || e.keyCode === 39) ? Math.abs(dx) + Math.abs(dy) * 2 : Math.abs(dy) + Math.abs(dx) * 2;
-      if (score < bestScore) { bestScore = score; best = list[i]; }
+    var horizontal = keyCode === 37 || keyCode === 39;
+    var direction = keyCode === 37 ? 'left' : (keyCode === 39 ? 'right' : (keyCode === 38 ? 'up' : 'down'));
+    var nodes, i, node, rect, cx, cy, candidateRect, dx, dy, primary, cross, score;
+    var best = null, bestScore = 999999;
+
+    /* Leave text caret and range-slider left/right behavior to the TV browser. */
+    if (active && active.tagName === 'INPUT' && active.type !== 'range' && horizontal) return;
+    if (active && active.tagName === 'INPUT' && active.type === 'range' && horizontal) return;
+
+    nodes = document.querySelectorAll('button:not(:disabled),input:not(:disabled)');
+    if (!active || active === document.body || active === document.documentElement) {
+      node = $('play-pause');
+      if (node && !node.disabled) {
+        event.preventDefault();
+        node.focus();
+        return;
+      }
     }
-    if (best) { e.preventDefault(); best.focus(); }
+
+    rect = active && active.getBoundingClientRect ? active.getBoundingClientRect() : null;
+    if (!rect) return;
+    cx = rect.left + rect.width / 2;
+    cy = rect.top + rect.height / 2;
+
+    for (i = 0; i < nodes.length; i++) {
+      node = nodes[i];
+      if (node === active || node.disabled || !node.offsetWidth || !node.offsetHeight) continue;
+      candidateRect = node.getBoundingClientRect();
+      dx = candidateRect.left + candidateRect.width / 2 - cx;
+      dy = candidateRect.top + candidateRect.height / 2 - cy;
+      if (direction === 'left') primary = -dx;
+      else if (direction === 'right') primary = dx;
+      else if (direction === 'up') primary = -dy;
+      else primary = dy;
+      if (primary <= 6) continue;
+      cross = horizontal ? Math.abs(dy) : Math.abs(dx);
+      if (cross > primary * 2.2 + 70) continue;
+      score = primary + cross * 2.4 + (cross > primary ? 35 : 0);
+      if (score < bestScore) { bestScore = score; best = node; }
+    }
+
+    if (best) {
+      event.preventDefault();
+      best.focus();
+      if (best.scrollIntoView) best.scrollIntoView(false);
+      return;
+    }
+
+    if (!horizontal) {
+      node = active;
+      while (node && node !== document.body) {
+        if (node.scrollHeight > node.clientHeight + 2) {
+          node.scrollTop += keyCode === 40 ? 54 : -54;
+          event.preventDefault();
+          return;
+        }
+        node = node.parentNode;
+      }
+    }
+  }
+
+  document.addEventListener('keydown', function (e) {
+    /* Media keys work regardless of which control currently has focus. */
+    if (e.keyCode === 415 || e.keyCode === 179) { e.preventDefault(); toggle(); return; }
+    if (e.keyCode === 416 || e.keyCode === 19) { e.preventDefault(); audio.pause(); return; }
+    if (e.keyCode === 417 || e.keyCode === 176) { e.preventDefault(); step(1); return; }
+    if (e.keyCode === 412 || e.keyCode === 177) { e.preventDefault(); step(-1); return; }
+    if (e.keyCode < 37 || e.keyCode > 40) return;
+    moveRemoteFocus(e.keyCode, e);
   });
   loadSettings();
   render();
+  window.setTimeout(function () { if ($('play-pause')) $('play-pause').focus(); }, 120);
 }());
