@@ -27,24 +27,35 @@
     return parts.join('&');
   }
   function request(method, url, data, callback, headers) {
-    var xhr = new XMLHttpRequest(), key, hasContentType = false;
-    xhr.open(method, url, true);
-    xhr.timeout = 20000;
-    if (headers) for (key in headers) if (headers.hasOwnProperty(key)) {
-      if (key.toLowerCase() === 'content-type') hasContentType = true;
-      xhr.setRequestHeader(key, headers[key]);
+    var xhr = new XMLHttpRequest(), key, hasContentType = false, completed = false;
+    function finish(status, body) {
+      if (completed) return;
+      completed = true;
+      if (typeof callback === 'function') callback(status, body || {}, xhr);
     }
-    if (method === 'POST' && !hasContentType) xhr.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
-    xhr.onreadystatechange = function () {
-      if (xhr.readyState === 4) {
-        var body = {};
-        try { body = JSON.parse(xhr.responseText || '{}'); } catch (e) {}
-        callback(xhr.status, body, xhr);
+    try {
+      xhr.open(method, url, true);
+      xhr.timeout = 20000;
+      if (headers) for (key in headers) if (headers.hasOwnProperty(key)) {
+        if (key.toLowerCase() === 'content-type') hasContentType = true;
+        xhr.setRequestHeader(key, headers[key]);
       }
-    };
-    xhr.onerror = function () { callback(0, { error: 'network_error' }, xhr); };
-    xhr.ontimeout = function () { callback(0, { error: 'timeout' }, xhr); };
-    xhr.send(data || null);
+      if (method === 'POST' && !hasContentType) xhr.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
+      xhr.onreadystatechange = function () {
+        if (xhr.readyState === 4) {
+          var body = {};
+          try { body = JSON.parse(xhr.responseText || '{}'); } catch (e) {}
+          finish(xhr.status, body);
+        }
+      };
+      xhr.onerror = function () { finish(0, { error: 'network_error' }); };
+      xhr.ontimeout = function () { finish(0, { error: 'timeout' }); };
+      xhr.onabort = function () { finish(0, { error: 'aborted' }); };
+      xhr.send(data || null);
+    } catch (e) {
+      finish(0, { error: 'request_failed', error_description: e && e.message ? e.message : 'Could not start the network request.' });
+    }
+    return xhr;
   }
   function loadSettings() {
     try {
@@ -352,28 +363,55 @@
   }
   function listFolder(folderId, done) {
     var pending = [folderId], visited = {}, tracks = [], count = 0;
+    var scannedFiles = 0, finished = false, activeRequest = null, scanTimer;
+    function finish(error) {
+      if (finished) return;
+      finished = true;
+      if (scanTimer) clearTimeout(scanTimer);
+      done(error, tracks);
+    }
+    scanTimer = window.setTimeout(function () {
+      finish('The public folder scan timed out after two minutes. Check the TV internet connection, API key and folder sharing, then retry.');
+      if (activeRequest) activeRequest.abort();
+    }, 120000);
     function nextFolder() {
-      if (!pending.length || tracks.length >= 500 || count >= 40) { done(null, tracks); return; }
-      var folder = pending.shift(), pageToken = '';
+      if (finished) return;
+      if (!pending.length || tracks.length >= 500 || count >= 40) { finish(null); return; }
+      var folder = pending.shift(), pageToken = '', seenPageTokens = {};
       if (visited[folder]) { nextFolder(); return; }
       visited[folder] = true; count++;
+      say('Scanning public Drive folder… folder ' + count + ' · ' + tracks.length + ' audio tracks found');
       nextPage(folder);
-    }
-    function nextPage(folder) {
-      var q = "'" + folder + "' in parents and trashed = false";
-      var url = DRIVE + '?q=' + encodeURIComponent(q) + '&fields=nextPageToken,files(id,name,mimeType)&pageSize=100&orderBy=name&supportsAllDrives=true&includeItemsFromAllDrives=true&key=' + encodeURIComponent(publicApiKey);
-      if (pageToken) url += '&pageToken=' + encodeURIComponent(pageToken);
-      request('GET', url, null, function (status, data) {
-        var i, f;
-        if (status < 200 || status >= 300) { done(data.error && data.error.message ? data.error.message : 'Drive folder request failed (' + status + ')'); return; }
-        for (i = 0; data.files && i < data.files.length; i++) {
-          f = data.files[i];
-          if (f.mimeType === 'application/vnd.google-apps.folder') pending.push(f.id);
-          else if ((f.mimeType && f.mimeType.indexOf('audio/') === 0) || EXT.test(f.name || '')) tracks.push({ id: f.id, name: f.name || 'Untitled', private: false });
-        }
-        pageToken = data.nextPageToken || '';
-        if (pageToken && tracks.length < 500) nextPage(folder); else nextFolder();
-      });
+      function nextPage(currentFolder) {
+        if (finished) return;
+        var q = "'" + currentFolder + "' in parents and trashed = false";
+        var url = DRIVE + '?q=' + encodeURIComponent(q) + '&fields=nextPageToken,files(id,name,mimeType)&pageSize=100&orderBy=name&supportsAllDrives=true&includeItemsFromAllDrives=true&key=' + encodeURIComponent(publicApiKey);
+        if (pageToken) url += '&pageToken=' + encodeURIComponent(pageToken);
+        activeRequest = request('GET', url, null, function (status, data) {
+          var i, f, apiMessage, files;
+          if (finished) return;
+          if (status < 200 || status >= 300) {
+            apiMessage = data && data.error && data.error.message ? data.error.message :
+              (status === 0 ? (data.error === 'timeout' ? 'Google Drive did not respond before the request timed out' : 'Could not reach the Google Drive API') : 'Google Drive API returned HTTP ' + status);
+            finish(apiMessage);
+            return;
+          }
+          files = data.files || [];
+          scannedFiles += files.length;
+          for (i = 0; i < files.length; i++) {
+            f = files[i];
+            if (f.mimeType === 'application/vnd.google-apps.folder') pending.push(f.id);
+            else if ((f.mimeType && f.mimeType.indexOf('audio/') === 0) || EXT.test(f.name || '')) tracks.push({ id: f.id, name: f.name || 'Untitled', private: false });
+          }
+          pageToken = data.nextPageToken || '';
+          if (pageToken && tracks.length < 500) {
+            if (seenPageTokens[pageToken]) { finish('Google Drive returned a repeated page token. Please retry the folder scan.'); return; }
+            seenPageTokens[pageToken] = true;
+            say('Scanning public Drive folder… ' + scannedFiles + ' files checked · ' + tracks.length + ' audio tracks found');
+            nextPage(currentFolder);
+          } else nextFolder();
+        });
+      }
     }
     nextFolder();
   }
@@ -386,6 +424,10 @@
     listFolder(id, function (error, tracks) {
       $('connect').disabled = false;
       if (error) { say(error + '. Check folder sharing, API key and Drive API.', true); return; }
+      if (!tracks.length) {
+        say('Folder scan finished, but no audio files were found. Check that this folder contains supported audio files and is shared as Anyone with the link – Viewer.', true);
+        return;
+      }
       addTracks(tracks);
       say('Loaded ' + tracks.length + ' public audio tracks.');
     });
@@ -427,10 +469,11 @@
     if (!clientId) { say('Enter your Google TVs and Limited Input devices OAuth client ID.', true); return; }
     if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
     say('Requesting a Google device sign-in code…');
-    request('POST', DEVICE_CODE, formEncode({ client_id: clientId, scope: DRIVE_FILE_SCOPE }), null, function (status, data) {
+    request('POST', DEVICE_CODE, formEncode({ client_id: clientId, scope: DRIVE_FILE_SCOPE }), function (status, data) {
       if (status < 200 || status >= 300 || !data.device_code) {
-        showDeviceSignInMessage('Could not start Google sign-in. Check the TV OAuth client ID, client secret and internet connection, then try again.');
-        say('Google device authorization failed: ' + (data.error_description || data.error || status), true);
+        var reason = data.error_description || data.error || (status === 0 ? 'network connection failed' : 'HTTP ' + status);
+        showDeviceSignInMessage('Could not start Google sign-in (' + reason + '). Check the TV OAuth client ID, Google device-flow setup and internet connection, then try again.');
+        say('Google device authorization failed: ' + reason, true);
         return;
       }
       authDeviceCode = data.device_code;
@@ -438,7 +481,7 @@
       showDeviceSignIn(verify, data.user_code || '');
       say('Waiting for approval on your phone…');
       pollToken(data.interval || 5, data.expires_in || 1800);
-    });
+    }, null);
   }
   function pollToken(interval, remaining) {
     if (pollTimer) clearTimeout(pollTimer);
@@ -448,11 +491,12 @@
       return;
     }
     pollTimer = setTimeout(function () {
+      pollTimer = null;
       request('POST', TOKEN_URL, formEncode({
         client_id: clientId,
         device_code: authDeviceCode,
         grant_type: DEVICE_GRANT
-      }), null, function (status, data) {
+      }), function (status, data) {
         if (data.access_token) {
           accessToken = data.access_token;
           refreshToken = data.refresh_token || '';
@@ -464,9 +508,14 @@
         }
         if (data.error === 'authorization_pending') { pollToken(interval, remaining - interval); return; }
         if (data.error === 'slow_down') { pollToken(interval + 5, remaining - interval - 5); return; }
+        if (status === 0 || status >= 500) {
+          say('Temporary network issue while checking Google sign-in. Retrying…');
+          pollToken(interval + 2, remaining - interval);
+          return;
+        }
         showDeviceSignInMessage('Google sign-in was not completed. Choose Connect account to try again.');
         say('Google sign-in failed: ' + (data.error_description || data.error || status), true);
-      });
+      }, null);
     }, interval * 1000);
   }
   function withToken(done) {
