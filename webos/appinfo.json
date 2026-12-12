@@ -8,6 +8,7 @@
   "icon": "icon.png",
   "largeIcon": "largeIcon.png",
   "resolution": "1920x1080",
-  "bgColor": "#111116",
-  "appDescription": "Drive music player for legacy LG webOS TVs."
+  "bgColor": "#0d0508",
+  "appDescription": "Drive music player for legacy LG webOS TVs.",
+  "splashBackground": "splash.png"
 }
