@@ -175,6 +175,35 @@
     });
   }
 
+  function testPhoneHelper() {
+    var baseUrl = $('phone-helper-url').value.replace(/^\s+|\s+$/g, '').replace(/\/+$/, '');
+    $('phone-test').disabled = true;
+    $('phone-config-status').className = 'auth-note';
+    $('phone-config-status').textContent = 'Checking the Android phone helper…';
+    if (!/^http:\/\/[A-Za-z0-9.-]+(?::[0-9]{1,5})?$/.test(baseUrl)) {
+      $('phone-test').disabled = false;
+      $('phone-config-status').className = 'auth-note error';
+      $('phone-config-status').textContent = 'The default phone helper URL is invalid. Check the saved address.';
+      return;
+    }
+    request('GET', baseUrl + '/api/state', null, function (status, data) {
+      $('phone-test').disabled = false;
+      if (status >= 200 && status < 300 && data.status === 'running') {
+        try { localStorage.setItem('mornye.setup.phone_url', baseUrl); } catch (e) {}
+        $('phone-config-status').className = 'auth-note';
+        $('phone-config-status').textContent = 'Phone helper is online at ' + baseUrl + '. Enter the 8-digit code shown in Mornye Setup to pair.';
+        say('Android phone helper is online.');
+      } else {
+        var message = data.error || (status === 0 ?
+          'No response from the phone. Start Mornye Setup helper, check the phone address and confirm both devices share the same home network.' :
+          'Phone helper check failed (' + status + ').');
+        $('phone-config-status').className = 'auth-note error';
+        $('phone-config-status').textContent = message;
+        say(message, true);
+      }
+    });
+  }
+
   function pairPhoneHelper(done, force) {
     var baseUrl = $('phone-helper-url').value.replace(/^\s+|\s+$/g, '').replace(/\/+$/, '');
     var pairingCode = $('phone-pair-code').value.replace(/\s+/g, '');
@@ -935,6 +964,7 @@
   $('folder-url').addEventListener('keydown', function (e) { if (e.keyCode === 13) connectPublicFolder(); });
   $('phone-helper-url').addEventListener('input', updatePhoneHelperQr);
   $('phone-helper-url').addEventListener('change', updatePhoneHelperQr);
+  $('phone-test').addEventListener('click', testPhoneHelper);
   $('phone-import').addEventListener('click', importPhoneConfig);
   $('phone-library-connect').addEventListener('click', connectPhoneLibrary);
   $('phone-pair-code').addEventListener('keydown', function (e) { if (e.keyCode === 13) importPhoneConfig(); });
