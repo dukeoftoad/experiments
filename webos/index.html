@@ -399,18 +399,23 @@ button:focus{border-color:#ffe2d2;transform:scale(1.025)}button:disabled{opacity
 .sidebar.rail .nav-button{justify-content:center;padding-left:0;padding-right:0}
 .sidebar.rail .nav-icon{margin-right:0}
 .sidebar.rail .nav-button.active{border-left:0;padding-left:0;box-shadow:inset 3px 0 #ff7558}
-body.page-player .mini-player{display:none}
+.mini-player{transition:height .32s ease,min-height .32s ease,padding .32s ease,opacity .26s ease,transform .32s ease,visibility 0s linear 0s}
+body.page-player .mini-player{height:0;min-height:0;padding-top:0;padding-bottom:0;opacity:0;transform:translateY(36px);overflow:hidden;pointer-events:none;visibility:hidden;transition:height .32s ease,min-height .32s ease,padding .32s ease,opacity .2s ease,transform .32s ease,visibility 0s linear .32s}
 .player-art-wrap{position:relative;width:340px;min-width:340px;height:340px;margin-right:55px}
 .player-art-wrap .player-screen-art{width:100%;height:100%;min-width:0;margin-right:0;position:relative;z-index:2}
 .np-vinyl{position:absolute;left:128px;top:50%;width:248px;height:248px;margin-top:-124px;border-radius:50%;background:repeating-radial-gradient(circle at center,#100f13 0px,#302b32 2px,#111015 4px,#29242c 6px);border:1px solid rgba(240,224,213,.18);box-shadow:0 12px 38px rgba(0,0,0,.5);z-index:1}
 .np-vinyl:after{content:"";position:absolute;left:50%;top:50%;width:42px;height:42px;margin:-21px;border-radius:50%;background:#ff795f;border:7px solid #29232a;box-sizing:border-box}
 body.is-playing .np-vinyl{animation:vinylspin 8s linear infinite}
 @keyframes vinylspin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
-.np-lyrics{display:flex;align-items:center;max-width:650px;min-height:54px;margin:14px 0 4px;padding:8px 16px;border:1px solid rgba(242,231,218,.15);border-radius:6px;background:rgba(255,255,255,.04);text-align:left}
+.np-lyrics{display:flex;align-items:flex-start;max-width:650px;min-height:88px;margin:14px 0 4px;padding:12px 16px;border:1px solid rgba(242,231,218,.15);border-radius:6px;background:rgba(255,255,255,.04);text-align:left}
 .np-lyrics:hover{background:rgba(255,255,255,.07)}
-.np-lyrics-dot{width:7px;height:7px;min-width:7px;border-radius:50%;background:#ff7558;margin-right:12px;box-shadow:0 0 10px rgba(255,117,88,.48)}
-.np-lyrics-text{flex:1;min-width:0;font-family:Georgia,serif;font-size:16px;color:#e6d9cc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.np-lyrics-open{font-family:Arial,sans-serif;font-size:9px;letter-spacing:1.6px;color:#ff947d;font-weight:bold;margin-left:12px}
+.np-lyrics-dot{width:7px;height:7px;min-width:7px;border-radius:50%;background:#ff7558;margin-right:12px;margin-top:7px;box-shadow:0 0 10px rgba(255,117,88,.48)}
+.np-lyrics-body{flex:1;min-width:0;display:block}
+.np-lyrics-line{display:block;font-family:Georgia,serif;color:#a29491;font-size:15px;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.np-lyrics-line:empty{display:none}
+.np-lyrics-line.np-lyrics-active{color:#f2e3d5;font-size:19px;font-weight:bold;line-height:1.4}
+.np-lyrics-open{font-family:Arial,sans-serif;font-size:9px;letter-spacing:1.6px;color:#ff947d;font-weight:bold;margin-left:12px;margin-top:7px}
+.format-badge{display:inline-block;margin-left:10px;padding:2px 8px;border:1px solid rgba(255,117,88,.35);border-radius:4px;font-family:Arial,sans-serif;font-size:9px;letter-spacing:1.6px;color:#ff947d;font-weight:bold;vertical-align:1px}
 .track-action.move{font-size:15px}
 .track-action.play-next{font-size:13px;font-weight:bold;letter-spacing:.5px}
 .card-optional{display:inline-block;margin-left:8px;padding:2px 7px;border:1px solid rgba(242,231,218,.25);border-radius:4px;font-family:Arial,sans-serif;font-size:9px;letter-spacing:1.4px;color:#b6a8a4;font-weight:bold;vertical-align:2px}
@@ -472,7 +477,9 @@ body.theme-sleek .np-lyrics{border-color:rgba(215,235,255,.15);background:rgba(7
 body.theme-sleek .np-lyrics:hover{background:rgba(76,194,255,.1)}
 body.theme-sleek .np-lyrics-dot{background:#4cc2ff;box-shadow:0 0 10px rgba(76,194,255,.5)}
 body.theme-sleek .np-lyrics-text{color:#dcedf9}
+body.theme-sleek .np-lyrics-line{color:#8fa3b4}body.theme-sleek .np-lyrics-line.np-lyrics-active{color:#e6f2fc}
 body.theme-sleek .np-lyrics-open{color:#6fc6f2}
+body.theme-sleek .format-badge{border-color:rgba(76,194,255,.35);color:#6fc6f2}
 body.theme-sleek .sleeve-art{color:#eaf6ff}
 body.theme-sleek .sleeve-art:before{border-color:rgba(223,244,255,.3)}body.theme-sleek .sleeve-art:after{border-color:rgba(223,244,255,.26)}
 body.theme-sleek .sleeve-tone-0{background:radial-gradient(circle at 70% 23%,#6fc2ef 0%,transparent 28%),linear-gradient(145deg,#2d4a63,#1d2a38 68%,#141c26)}
@@ -588,7 +595,9 @@ body.theme-verdant .np-lyrics{border-color:rgba(65,96,72,.5);background:rgba(169
 body.theme-verdant .np-lyrics:hover{background:rgba(169,236,114,.1)}
 body.theme-verdant .np-lyrics-dot{background:#a9ec72;box-shadow:0 0 10px rgba(169,236,114,.5)}
 body.theme-verdant .np-lyrics-text{color:#e2efdc}
+body.theme-verdant .np-lyrics-line{color:#8fa392}body.theme-verdant .np-lyrics-line.np-lyrics-active{color:#eef5e4}
 body.theme-verdant .np-lyrics-open{color:#8ed47a}
+body.theme-verdant .format-badge{border-color:rgba(169,236,114,.35);color:#8ed47a}
 body.theme-verdant .sleeve-art{color:#eaffdf}
 body.theme-verdant .sleeve-art:before{border-color:rgba(213,255,183,.3)}body.theme-verdant .sleeve-art:after{border-color:rgba(213,255,183,.26)}
 body.theme-verdant .sleeve-tone-0{background:radial-gradient(circle at 70% 23%,#a3d878 0%,transparent 28%),linear-gradient(145deg,#3d5c3a,#1e2b22 68%,#121c14)}
@@ -803,9 +812,9 @@ body.theme-verdant .public-source-rename{border-color:rgba(169,236,114,.45);back
             <span class="eyebrow">NOW PLAYING</span>
             <h1 id="now-title">Choose your music</h1>
             <p id="now-subtitle">Add a track or connect a library to start listening.</p>
-            <div class="player-source-line"><span class="live-dot"></span> SOURCE <strong id="now-source">YOUR DRIVE LIBRARY</strong></div>
+            <div class="player-source-line"><span class="live-dot"></span> SOURCE <strong id="now-source">YOUR DRIVE LIBRARY</strong><span class="format-badge" id="now-format" style="display:none"></span></div>
             <div class="button-row player-action-row"><button id="full-like" class="button button-quiet">♡ &nbsp; Add to favorites</button><button id="full-shuffle" class="button button-quiet">Shuffle off</button><button id="full-repeat" class="button button-quiet">Repeat off</button></div>
-            <button class="np-lyrics" id="np-lyrics" title="Open the full lyrics view"><span class="np-lyrics-dot" aria-hidden="true"></span><span class="np-lyrics-text" id="np-lyrics-text">Open the full lyrics view</span><span class="np-lyrics-open">OPEN ↗</span></button>
+            <button class="np-lyrics" id="np-lyrics" title="Open the full lyrics view"><span class="np-lyrics-dot" aria-hidden="true"></span><span class="np-lyrics-body"><span class="np-lyrics-line np-lyrics-active" id="np-lyrics-line-0">Open the full lyrics view</span><span class="np-lyrics-line" id="np-lyrics-line-1"></span><span class="np-lyrics-line" id="np-lyrics-line-2"></span></span><span class="np-lyrics-open">OPEN ↗</span></button>
             <div class="player-controls-large">
               <div class="timeline-row"><span id="full-current-time" class="time-label">0:00</span><input id="full-seek" class="range" type="range" min="0" max="1000" value="0" step="1" aria-label="Seek playback"><span id="full-duration" class="time-label">0:00</span></div>
               <div class="control-row"><button id="full-previous" class="icon-button" aria-label="Previous track">|◀</button><button id="full-play-pause" class="play-button" aria-label="Play">▶</button><button id="full-next" class="icon-button" aria-label="Next track">▶|</button><div class="volume-control"><span class="volume-icon">♫</span><input id="full-volume" class="range volume-range" type="range" min="0" max="1" value="0.8" step="0.01" aria-label="Volume"></div></div>

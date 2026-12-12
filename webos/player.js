@@ -933,18 +933,35 @@
     $('search-hint').textContent = term ? results.length + (results.length === 1 ? ' matching track' : ' matching tracks') : 'Showing music already added to your library or favorites.';
     renderTrackList('search-results', results);
   }
+  function trackFormat(track) {
+    var mime = String(track && track.mimeType || '').toLowerCase(), m;
+    if (mime === 'audio/mpeg' || mime === 'audio/mp3') return 'MP3';
+    if (mime === 'audio/mp4' || mime === 'audio/x-m4a') return 'M4A';
+    if (mime === 'audio/flac') return 'FLAC';
+    if (mime === 'audio/ogg') return 'OGG';
+    if (mime === 'audio/opus') return 'OPUS';
+    if (mime === 'audio/x-ms-wma') return 'WMA';
+    if (mime === 'audio/wav' || mime === 'audio/x-wav') return 'WAV';
+    if (mime === 'audio/aiff' || mime === 'audio/x-aiff') return 'AIFF';
+    m = String(track && track.name || '').toLowerCase().match(/\.(mp3|m4a|m4b|aac|flac|wav|ogg|oga|opus|wma|aif|aiff|alac|weba|webm|mp4)$/);
+    return m ? m[1].replace('aif', 'aiff').substring(0, 4).toUpperCase() : '';
+  }
   function updateNpLyricsStrip() {
-    var text;
-    if (lastActiveLyric >= 0 && currentTimedLyrics[lastActiveLyric] && currentTimedLyrics[lastActiveLyric].text) {
-      text = currentTimedLyrics[lastActiveLyric].text;
+    var parts = [], i, start, node;
+    if (currentTimedLyrics.length) {
+      start = lastActiveLyric >= 0 ? lastActiveLyric : 0;
+      for (i = 0; i < 3; i++) parts.push(currentTimedLyrics[start + i] ? currentTimedLyrics[start + i].text : '');
     } else if (currentLyrics) {
-      text = 'Lyrics available — open the full view';
+      parts = ['Lyrics available — open the full view', '', ''];
     } else if (current >= 0 && queue[current]) {
-      text = currentLyricsSource.indexOf('Reading') === 0 ? 'Reading embedded lyrics…' : 'No embedded lyrics in this file';
+      parts = [currentLyricsSource.indexOf('Reading') === 0 ? 'Reading embedded lyrics…' : 'No embedded lyrics in this file', '', ''];
     } else {
-      text = 'Open the full lyrics view';
+      parts = ['Open the full lyrics view', '', ''];
     }
-    $('np-lyrics-text').textContent = text;
+    for (i = 0; i < 3; i++) {
+      node = document.getElementById('np-lyrics-line-' + i);
+      if (node) node.textContent = parts[i] || '';
+    }
   }
   function updatePlayerUi() {
     var track = current >= 0 && current < queue.length ? queue[current] : null;
@@ -981,6 +998,11 @@
     updateNpLyricsStrip();
     renderLyrics();
     $('now-source').textContent = track ? ((track.phoneRemote || track.phoneRelay) ? 'PHONE GOOGLE DRIVE' : (track.private ? 'PRIVATE GOOGLE DRIVE' : 'SHARED GOOGLE DRIVE')) : 'YOUR DRIVE LIBRARY';
+    var fmt = track ? trackFormat(track) : '', fmtNode = $('now-format');
+    if (fmtNode) {
+      if (fmt) { fmtNode.style.display = ''; fmtNode.textContent = fmt; }
+      else fmtNode.style.display = 'none';
+    }
     $('play-pause').textContent = playText; $('full-play-pause').textContent = playText;
     $('play-pause').setAttribute('aria-label', audio && !audio.paused ? 'Pause' : 'Play');
     $('full-play-pause').setAttribute('aria-label', audio && !audio.paused ? 'Pause' : 'Play');
