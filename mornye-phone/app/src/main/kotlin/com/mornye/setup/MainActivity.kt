@@ -360,7 +360,7 @@ private fun MornyeSetupScreen(
                         onClick = { onSavePublicSources(publicLinks) },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Save public library links") }
-                    Text("Audio formats: FLAC, MP3, M4A/M4B, AAC, WAV, OGG/Opus, WMA, AIFF, ALAC, APE, WavPack, AMR, 3GP and MIDI. Playback depends on TV firmware codec support.", color = Color(0xFFB4A8A1), fontSize = 11.sp)
+                    Text("LG webOS 4.0's documented audio formats are FLAC, MP3, PCM WAV, OGG/Vorbis and WMA. AAC/AMR audio may also be carried in supported MP4/3GP containers. Mornye recognises additional extensions (M4A/M4B, Opus, AIFF, ALAC, APE, WavPack and MIDI), but those codecs are not listed as native webOS 4.0 audio support, so playback is not guaranteed.", color = Color(0xFFB4A8A1), fontSize = 11.sp)
                 }
             }
 

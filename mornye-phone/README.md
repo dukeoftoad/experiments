@@ -38,7 +38,7 @@ The picker is Android's native document picker, not the hosted Google Picker Jav
 
 Paste one Google Drive public file or folder URL per line in the **Public Drive Library** section. Folder links are detected automatically; use `folder:` or `file:` at the beginning of a line to override the type. A line may also start with `Label | URL`. Keep any `resourcekey=` query parameter intact. Share each item as **Anyone with the link – Viewer**. After starting the helper, use **Import public library links** on the TV. The helper transfers only the public URL catalog and API key; the TV then queries Google Drive directly. Stop the phone helper after the import. The PC companion uses the same catalog transfer endpoint.
 
-The Android picker accepts common audio types including FLAC, MP3, M4A/M4B, AAC, WAV, OGG/OGA, Opus, WebM audio, WMA, AIFF, ALAC, APE, WavPack, AMR, 3GP and MIDI. Actual playback depends on the codec support built into the target LG webOS firmware.
+Android picker recognises common audio extensions including FLAC, MP3, M4A/M4B, AAC, WAV, OGG/OGA, Opus, WebM audio, WMA, AIFF, ALAC, APE, WavPack, AMR, 3GP and MIDI. LG webOS 4.0's documented native audio formats are FLAC, MP3, PCM WAV, OGG/Vorbis and WMA; AAC/AMR may be supported inside compatible MP4/3GP containers. Other extensions are offered as best-effort only and will play only if that TV's firmware supplies the decoder. See the [LG webOS TV 4.0 AV format table](https://webostv.developer.lge.com/develop/specifications/video-audio-40).
 
 ## TV Google sign-in
 

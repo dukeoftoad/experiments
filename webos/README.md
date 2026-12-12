@@ -9,7 +9,7 @@ Mornye Music is a music player for LG webOS TVs, designed for the big screen and
 - TV-side Android helper address pre-filled as `http://192.168.1.20:8788`, with a connection test and pairing-code workflow.
 - Public Google Drive files and nested shared-folder scanning directly from the IPK, including Drive resource keys from `resourcekey=` shared links. The phone/PC helper is only needed for one-time source-catalog transfer; it is not used for public browsing or playback.
 - Phone-selected audio streams from Android to the TV over the same private LAN; the helper must remain running during this separate phone-audio playback mode.
-- Common file types are recognized: FLAC, MP3, M4A/M4B, AAC, WAV, OGG/OGA, Opus, WebM audio, WMA, AIFF, ALAC, APE, WavPack, AMR, 3GP and MIDI. The TV firmware must provide the decoder for each codec.
+- The app recognises common file extensions including FLAC, MP3, M4A/M4B, AAC, WAV, OGG/OGA, Opus, WebM audio, WMA, AIFF, ALAC, APE, WavPack, AMR, 3GP and MIDI. LG's webOS TV 4.0 spec documents native audio support for FLAC, MP3, PCM WAV, OGG/Vorbis and WMA; AAC/AMR are listed in certain MP4/3GP containers. The remaining extensions are experimental and require a firmware codec. See the [LG webOS TV 4.0 AV format table](https://webostv.developer.lge.com/develop/specifications/video-audio-40).
 - Optional Google Picker on the TV for firmware/browser combinations where the hosted Picker library works.
 - Home, Search, Your Library, Favorites, Play Queue, Now Playing and dedicated Settings navigation.
 - Persistent mini-player, shuffle, repeat, recent history and local settings.

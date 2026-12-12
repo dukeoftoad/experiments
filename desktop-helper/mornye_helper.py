@@ -301,7 +301,7 @@ code,.code{color:#d9ffc9;font-weight:bold;overflow-wrap:anywhere}.urls{display:f
 <section class="card"><h2>Public audio library</h2><div class="field"><label for="apiKey">Google Drive API key</label><input id="apiKey" type="password" autocomplete="off"></div>
 <div class="field"><label for="links">One public file/folder URL per line (optional: label | URL, or folder:/file: prefix)</label><textarea id="links" placeholder="https://drive.google.com/drive/folders/...&#10;https://drive.google.com/file/d/..."></textarea></div>
 <button id="save">Save public library links</button><div id="status" class="status"></div></section>
-<p class="muted">Recognised audio file types include FLAC, MP3, M4A/M4B, AAC, WAV, OGG/Opus, WebM audio, WMA, AIFF, ALAC, APE, WavPack, AMR, 3GP and MIDI. Playback depends on the LG TV firmware codecs.</p>
+<p class="muted">Recognised file types include FLAC, MP3, M4A/M4B, AAC, WAV, OGG/Opus, WebM audio, WMA, AIFF, ALAC, APE, WavPack, AMR, 3GP and MIDI. LG webOS 4.0 documents native support for FLAC, MP3, PCM WAV, OGG/Vorbis and WMA; AAC/AMR may work in compatible MP4/3GP containers. Other extensions are best-effort and depend on TV firmware codecs.</p>
 </main><script>
 function $(id){return document.getElementById(id)}
 function load(){fetch('/api/state').then(function(r){return r.json()}).then(function(d){

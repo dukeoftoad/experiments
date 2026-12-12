@@ -26,7 +26,7 @@ The helper displays the computer's LAN URL(s) and an eight-digit pairing code. O
 
 ## Supported audio types
 
-The TV recognises FLAC, MP3, M4A/M4B, AAC, WAV, OGG/OGA, Opus, WebM audio, WMA, AIFF, ALAC, APE, WavPack, AMR, 3GP and MIDI extensions. Actual playback depends on audio codecs available in the target LG webOS firmware; the companion does not install codecs on the TV.
+The helper accepts FLAC, MP3, M4A/M4B, AAC, WAV, OGG/OGA, Opus, WebM audio, WMA, AIFF, ALAC, APE, WavPack, AMR, 3GP and MIDI extensions. LG webOS TV 4.0 documents native playback support for FLAC, MP3, PCM WAV, OGG/Vorbis and WMA; AAC/AMR may be supported in compatible MP4/3GP containers. Other listed extensions are best-effort only and depend on the TV's firmware codecs. See the [LG webOS TV 4.0 AV format table](https://webostv.developer.lge.com/develop/specifications/video-audio-40).
 
 ## Security
 
