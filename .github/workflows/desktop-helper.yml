@@ -1,0 +1,54 @@
+name: Validate Mornye PC Helper
+
+on:
+  push:
+    paths:
+      - "desktop-helper/**"
+      - ".github/workflows/desktop-helper.yml"
+  pull_request:
+    paths:
+      - "desktop-helper/**"
+      - ".github/workflows/desktop-helper.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile and test helper
+        run: |
+          python -m py_compile desktop-helper/mornye_helper.py
+          python desktop-helper/mornye_helper.py --self-test
+
+  package:
+    name: Package standalone helper
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Package executable
+        run: |
+          python -m pip install --upgrade pyinstaller
+          pyinstaller --onefile --name mornye-pc-helper desktop-helper/mornye_helper.py
+      - name: Upload PC helper
+        uses: actions/upload-artifact@v4
+        with:
+          name: mornye-pc-helper-${{ matrix.os }}
+          path: |
+            dist/mornye-pc-helper
+            dist/mornye-pc-helper.exe
+          if-no-files-found: error
+          retention-days: 30
