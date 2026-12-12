@@ -168,15 +168,16 @@
             phoneRemote: true,
             phoneUrl: phoneSessionUrl,
             phoneToken: phoneSessionToken,
-            mimeType: item.mimeType || 'audio/*'
+            mimeType: item.mimeType || 'audio/*',
+            folderPath: item.folderPath || ''
           });
         }
         if (!picked.length) {
-          done('No audio files are selected in Mornye Setup. Open the Android picker and choose audio first.', true);
+          done('No music tracks were found. Open Mornye Setup and choose Drive folders or individual audio files first.', true);
           return;
         }
         addTracks(picked);
-        done('Connected. Added ' + picked.length + ' phone-selected audio file(s). Keep Mornye Setup running while playing.', false);
+        done('Connected. Added ' + picked.length + ' phone-library track(s). Folder names are shown under each track; keep Mornye Setup running while playing.', false);
         say('Phone music library connected.');
       }
     });
@@ -328,7 +329,8 @@
       apiKey: track.apiKey || '',
       resourceKey: track.resourceKey || '',
       mimeType: track.mimeType || '',
-      webContentLink: track.webContentLink || ''
+      webContentLink: track.webContentLink || '',
+      folderPath: track.folderPath || ''
     };
   }
   function findQueuedIndex(track) {
@@ -390,7 +392,9 @@
       copy = document.createElement('span'); copy.className = 'track-copy';
       name = document.createElement('span'); name.className = 'track-name'; name.textContent = track.name || 'Untitled';
       source = document.createElement('span'); source.className = 'track-sub';
-      source.textContent = track.phoneRemote ? 'Android phone · Google Drive' : (track.phoneRelay ? 'Public Drive · phone helper' : (track.private ? 'Private Google Drive' : 'Google Drive'));
+      source.textContent = track.phoneRemote ?
+        (track.folderPath ? 'PHONE LIBRARY · ' + track.folderPath : 'ANDROID PHONE · GOOGLE DRIVE') :
+        (track.phoneRelay ? 'Public Drive · phone helper' : (track.private ? 'Private Google Drive' : 'Google Drive'));
       copy.appendChild(name); copy.appendChild(source); main.appendChild(index); main.appendChild(cover); main.appendChild(copy);
       main.addEventListener('click', (function (item) { return function () {
         var at = findQueuedIndex(item);
