@@ -439,7 +439,7 @@ private fun MornyeSetupScreen(
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Text("LOCAL-NETWORK PRIVACY", color = Color(0xFFFF927A), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
                     Text(
-                        "The helper is available only to private-network devices. TV pairing requires the displayed code. Google authorization is handled by Android; the TV receives only selected track names and temporary LAN stream URLs. The Google access token is not transferred to the TV.",
+                        "The helper is available only to private-network devices. TV pairing requires the displayed code. The Android app's Google permission token is not transferred to the TV. The TV has a separate Google device-flow session for direct private Drive playback.",
                         fontSize = 12.sp,
                         color = Color(0xFFB4A8A1)
                     )
