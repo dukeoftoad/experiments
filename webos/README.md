@@ -1,8 +1,8 @@
 # Mornye Music for LG webOS TV
 
-Mornye Music is a music player for LG webOS TVs, designed for the big screen and Magic Remote. Version **1.4.0** introduces Mornye Afterhours: a warm, editorial listening-room interface with track-specific sleeve artwork and a built-in Google Drive connection. The TV app handles sign-in, file selection and playback itself. No Mornye Link helper, Node.js service, Termux install, PC server or phone pairing is required.
+Mornye Music is a music player for LG webOS TVs, designed for the big screen and Magic Remote. Version **1.5.0** adds the Mornye Setup Android companion. The TV still handles Google sign-in, Picker file selection and music playback; the phone app only transfers the TV's Google Cloud setup values over the home network.
 
-A phone or computer is only used to approve Google's official device sign-in code, because Google requires a second device for TVs and other limited-input devices.
+A second device is used for Google's official device sign-in approval. The optional Android companion also lets you enter the TV OAuth client ID, API key and project number on your phone and transfer them to the TV over your local network.
 
 ## Features
 
@@ -13,6 +13,8 @@ A phone or computer is only used to approve Google's official device sign-in cod
 - Persistent mini-player, shuffle, repeat, recent history and local settings.
 - Mornye Afterhours interface with warm ink, ember, ivory and muted-violet tones, oversized editorial type and sleeve-inspired track visuals.
 - Track-specific sleeve artwork generated from file names and IDs; these are designed covers, not fetched album art.
+- Android 8.0+ companion app for entering and transferring Google setup values over the LAN with a short pairing code.
+- Phone helper exposes only the Google client ID, API key and project number; OAuth tokens remain on the TV.
 - ES5 JavaScript for older LG webOS TV browsers.
 
 ## One-time Google Cloud setup
@@ -24,9 +26,22 @@ Private Drive access requires a small Google Cloud project setup. This is a Goog
 3. Configure the Google Auth Platform consent screen. While the app is in testing mode, add the Google account you will use as a test user.
 4. Create an OAuth client with application type **TVs and Limited Input devices**. Copy its client ID. Do not create a Web, Android or Desktop client for this flow.
 5. Create an API key in the same project and note the project's numeric project number.
-6. On the TV, open **Settings → Google Drive · Built in** and enter the TV OAuth client ID, API key and project number. Select **Save settings**.
+6. On the TV, open **Settings → Google Drive · Built in** and enter the TV OAuth client ID, API key and project number. Select **Save settings**. You can type these on the TV, or enter them in the Mornye Setup Android app and transfer them using the Phone setup card.
 
 You do not need a client secret. Google documents the device flow as a public-client flow for distributed devices that cannot keep secrets.
+
+## Android phone setup companion
+
+The optional **Mornye Setup** APK is available from the `mornye-setup-android-apk` GitHub Actions artifact for this branch. Install it on Android 8.0 or later.
+
+1. Connect the phone and TV to the same home router (Wi-Fi on the phone and Ethernet on the TV is fine when both are on the same LAN).
+2. Open Mornye Setup on the phone and enter the TV OAuth client ID, Google API key and numeric project number.
+3. Select **Save configuration**, then **Start helper**. The app displays its local URL and an 8-digit pairing code.
+4. On the TV open **Settings → Configure from Android phone**, enter that URL and code, and select **Import Google setup**.
+5. The TV saves the three values locally. Complete Google device sign-in and use Picker on the TV as usual.
+6. Stop the helper on the phone when the transfer is complete.
+
+The helper listens only on the phone's LAN interface, requires the short pairing code, rate-limits failed attempts and issues a one-use transfer token. No cloud relay is involved. The phone does not receive or store the TV's Google OAuth access or refresh tokens.
 
 ## Connect and choose music
 
