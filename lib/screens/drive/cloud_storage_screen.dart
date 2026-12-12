@@ -8,7 +8,6 @@ import 'package:mornye/providers/drive_upload_provider.dart';
 import 'package:mornye/services/drive/drive_api.dart';
 import 'package:mornye/services/drive/drive_phone_cleanup.dart';
 import 'package:mornye/services/drive/drive_service.dart';
-import 'package:mornye/services/drive/drive_folder_library_service.dart';
 import 'package:mornye/theme/mornye_theme.dart';
 import 'package:mornye/utils/string_utils.dart';
 import 'package:mornye/widgets/app_alert_dialog.dart';
@@ -61,7 +60,6 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
   void initState() {
     super.initState();
     unawaited(DriveService.instance.initialize());
-    unawaited(DriveFolderLibraryService.instance.initialize());
     unawaited(ref.read(driveUploadQueueProvider).refreshCounts());
     unawaited(_refreshCount());
     // Every finished push adds a file to the folder; refresh when the
@@ -309,7 +307,6 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
   @override
   Widget build(BuildContext context) {
     final drive = DriveService.instance;
-    final tvLibrary = DriveFolderLibraryService.instance;
     final uploads = ref.watch(driveUploadQueueProvider);
     final transfers = ref.watch(driveStreamTransfersProvider);
     return MornyeSettingsTheme(
@@ -326,9 +323,9 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
                   ),
                   SliverToBoxAdapter(
                     child: ListenableBuilder(
-                      listenable: Listenable.merge([drive, uploads, transfers, tvLibrary]),
+                      listenable: Listenable.merge([drive, uploads, transfers]),
                       builder: (context, _) =>
-                          _group(context, drive, uploads, transfers, tvLibrary),
+                          _group(context, drive, uploads, transfers),
                     ),
                   ),
                   const SliverToBoxAdapter(
@@ -370,73 +367,16 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
     );
   }
 
-  Future<void> _configureTvLibrary(
-    DriveService drive,
-    DriveFolderLibraryService tvLibrary,
-  ) async {
-    await tvLibrary.pickFolders(
-      clientId: drive.authorizationClientId,
-      clientSecret: drive.authorizationClientSecret,
-    );
-    if (!mounted) return;
-    final message = tvLibrary.problem ??
-        (tvLibrary.connected
-            ? 'LG TV library ready: ${tvLibrary.trackCount} audio tracks in ${tvLibrary.roots.length} approved folders.'
-            : 'Google Drive folder selection was cancelled.');
-    showAppSnackBar(context, content: Text(message));
-  }
-
-  Future<void> _disconnectTvLibrary(
-    DriveFolderLibraryService tvLibrary,
-  ) async {
-    await tvLibrary.disconnect();
-    if (!mounted) return;
-    showAppSnackBar(
-      context,
-      content: const Text('LG TV library disconnected. Cloud Storage is unchanged.'),
-    );
-  }
-
   Widget _group(
     BuildContext context,
     DriveService drive,
     DriveUploadQueue uploads,
     DriveStreamTransfers transfers,
-    DriveFolderLibraryService tvLibrary,
   ) {
     final connected = drive.connected;
     final account = drive.account;
     return SettingsGroup(
       children: [
-        SettingsItem(
-          icon: Icons.tv_outlined,
-          title: 'LG TV music folders',
-          subtitle: tvLibrary.busy
-              ? tvLibrary.scanStatus
-              : tvLibrary.connected
-                  ? '${tvLibrary.roots.length} approved folders · ${tvLibrary.trackCount} tracks · ${tvLibrary.scanStatus}'
-                  : (tvLibrary.problem ?? 'Sign in on this phone and choose Drive music folders for your TV'),
-          trailing: tvLibrary.busy
-              ? const AppLoadingIndicator(size: 18, strokeWidth: 2)
-              : null,
-          onTap: tvLibrary.busy
-              ? null
-              : () => unawaited(_configureTvLibrary(drive, tvLibrary)),
-        ),
-        if (tvLibrary.connected)
-          SettingsItem(
-            icon: Icons.refresh,
-            title: 'Rescan LG TV library',
-            subtitle: 'Refresh folders and track metadata from Google Drive',
-            onTap: tvLibrary.busy ? null : () => unawaited(tvLibrary.rescan()),
-          ),
-        if (tvLibrary.connected)
-          SettingsItem(
-            icon: Icons.link_off_outlined,
-            title: 'Disconnect LG TV library',
-            subtitle: 'Revoke the saved phone-side TV library session',
-            onTap: tvLibrary.busy ? null : () => unawaited(_disconnectTvLibrary(tvLibrary)),
-          ),
         if (!connected)
           SettingsItem(
             icon: Icons.cloud_outlined,
