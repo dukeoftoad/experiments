@@ -1,6 +1,6 @@
 # Mornye Music for LG webOS TV
 
-A compact, music-only LG webOS TV app. It is isolated in this directory and does not change Mornye's Flutter or Rust code.
+A remote-first, music-only LG webOS TV app with large focus targets, clear source panels, a persistent queue and readable playback controls. It is isolated in this directory and does not change Mornye's Flutter or Rust code.
 
 ## Features
 
@@ -54,13 +54,24 @@ The TV OAuth flow requires a TV / limited-input OAuth client. Google documents t
 
 webOS packaged apps do not expose the same platform secure-store integration used by Mornye's native Android app. This build stores the OAuth refresh token in the app's local storage so it can persist across launches. Use this only on a TV profile you control; signing out clears the token and requests revocation. For private playback, the audio element uses a short-lived access token in the Google Drive media URL because the HTML audio element cannot attach a custom Authorization header. Avoid sharing playback URLs or diagnostic logs.
 
-## Package and install
+## Build the IPK
 
-Install the LG webOS TV SDK / CLI, then from this directory run:
+Install the maintained LG webOS CLI (the older webOS TV CLI packages are deprecated):
 
 ```sh
-ares-package .
+npm install -g @webos-tools/cli
 ```
+
+Build an unminified debug-friendly IPK from the repository root:
+
+```sh
+sh webos/package.sh
+```
+
+The package is written to `webos/dist/` by default. Pass a different output directory as the first argument to `package.sh`.
+
+The GitHub Actions workflow `.github/workflows/webos-ipk.yml` also validates the app, packages the IPK and uploads it as the `mornye-music-webos-ipk` artifact on pull-request builds. Open the successful workflow run and download that artifact to get the ready-to-install `.ipk` file.
+
 
 Register the TV with `ares-setup-device`, then install and launch using the package produced by your CLI:
 
