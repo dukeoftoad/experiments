@@ -6,6 +6,7 @@ import fi.iki.elonen.NanoHTTPD
 import fi.iki.elonen.NanoHTTPD.Method
 import fi.iki.elonen.NanoHTTPD.Response
 import fi.iki.elonen.NanoHTTPD.Response.Status
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.FilterInputStream
 import java.io.InputStream
@@ -376,9 +377,9 @@ class ConfigServer(context: Context) : NanoHTTPD(null, SetupService.PORT) {
             val payload = runCatching { JSONObject(responseText) }.getOrElse {
                 error("Google Drive returned a non-JSON response ($statusCode).")
             }
-            json(Status.lookup(statusCode) ?: Status.BAD_GATEWAY, payload)
+            json(Status.lookup(statusCode) ?: Status.INTERNAL_ERROR, payload)
         } catch (exception: Exception) {
-            json(Status.BAD_GATEWAY, error("Phone could not reach Google Drive: ${exception.message ?: exception.javaClass.simpleName}"))
+            json(Status.INTERNAL_ERROR, error("Phone could not reach Google Drive: ${exception.message ?: exception.javaClass.simpleName}"))
         } finally {
             connection?.disconnect()
         }
@@ -426,7 +427,7 @@ class ConfigServer(context: Context) : NanoHTTPD(null, SetupService.PORT) {
                 val payload = runCatching { JSONObject(errorText) }.getOrElse {
                     error("Google Drive audio request failed ($statusCode).")
                 }
-                return json(Status.lookup(statusCode) ?: Status.BAD_GATEWAY, payload)
+                return json(Status.lookup(statusCode) ?: Status.INTERNAL_ERROR, payload)
             }
 
             val upstream = upstreamConnection.inputStream
@@ -458,7 +459,7 @@ class ConfigServer(context: Context) : NanoHTTPD(null, SetupService.PORT) {
         } catch (exception: Exception) {
             remoteConnection?.disconnect()
             json(
-                Status.BAD_GATEWAY,
+                Status.INTERNAL_ERROR,
                 error("Phone could not stream this public Drive file: ${exception.message ?: exception.javaClass.simpleName}")
             )
         }
@@ -500,7 +501,7 @@ class ConfigServer(context: Context) : NanoHTTPD(null, SetupService.PORT) {
             }
             json(Status.lookup(statusCode) ?: Status.INTERNAL_ERROR, payload)
         } catch (exception: Exception) {
-            json(Status.BAD_GATEWAY, error("Phone could not reach Google's authorization service: ${exception.message ?: exception.javaClass.simpleName}"))
+            json(Status.INTERNAL_ERROR, error("Phone could not reach Google's authorization service: ${exception.message ?: exception.javaClass.simpleName}"))
         } finally {
             connection?.disconnect()
         }
@@ -554,7 +555,7 @@ class ConfigServer(context: Context) : NanoHTTPD(null, SetupService.PORT) {
             }
             json(Status.lookup(statusCode) ?: Status.INTERNAL_ERROR, payload)
         } catch (exception: Exception) {
-            json(Status.BAD_GATEWAY, error("Phone could not reach Google Drive: ${exception.message ?: exception.javaClass.simpleName}"))
+            json(Status.INTERNAL_ERROR, error("Phone could not reach Google Drive: ${exception.message ?: exception.javaClass.simpleName}"))
         } finally {
             connection?.disconnect()
         }
