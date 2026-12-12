@@ -163,7 +163,7 @@ internal object DriveFolderLibrary {
             }
             val meta = driveJson(
                 accessToken,
-                "https://www.googleapis.com/drive/v3/files/${Uri.encode(folderId)}?fields=id,name,mimeType,resourceKey",
+                "https://www.googleapis.com/drive/v3/files/${Uri.encode(folderId)}?fields=id,name,mimeType,resourceKey&supportsAllDrives=true",
                 resourceId = folderId,
                 resourceKey = selectedFolder.resourceKey
             )
@@ -205,7 +205,7 @@ internal object DriveFolderLibrary {
             throw DriveFolderLibraryException(404, "This track is not part of the folders selected on the phone.")
         }
         val token = accessToken(context)
-        val connection = (URL("https://www.googleapis.com/drive/v3/files/${Uri.encode(fileId)}?alt=media").openConnection() as HttpURLConnection).apply {
+        val connection = (URL("https://www.googleapis.com/drive/v3/files/${Uri.encode(fileId)}?alt=media&supportsAllDrives=true").openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = CONNECT_TIMEOUT_MS
             readTimeout = READ_TIMEOUT_MS
