@@ -658,6 +658,27 @@ body.theme-verdant .phone-config-card{border-color:rgba(169,236,114,.25);backgro
 @media(max-width:1250px){.player-art-wrap{width:240px;min-width:240px;height:240px;margin-right:28px}.np-vinyl{width:178px;height:178px;margin-top:-89px;left:90px}}
 @media(max-height:790px){.player-art-wrap{width:225px;min-width:225px;height:225px;margin-right:28px}.np-vinyl{width:166px;height:166px;margin-top:-83px;left:86px}.np-lyrics{min-height:46px;margin:10px 0 2px}}
 @media(max-width:1050px){.player-art-wrap{width:170px;min-width:170px;height:170px;margin-right:20px}.np-vinyl{display:none}.np-lyrics{min-height:44px;padding:6px 10px}.np-lyrics-text{font-size:13px}.theme-option{min-width:130px}}
+/* Mornye 2.0 — public source manager. */
+.public-source-list{margin-top:12px}
+.public-source-item{display:flex;align-items:center;padding:10px 12px;margin:8px 0;border:1px solid rgba(242,231,218,.12);border-radius:6px;background:rgba(255,255,255,.03)}
+.public-source-item.editing{border-color:rgba(255,117,88,.4)}
+.public-source-copy{flex:1;min-width:0}
+.public-source-name{display:block;font-size:13px;font-weight:bold;color:#efe4da;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.public-source-meta{display:block;margin-top:3px;font-size:10px;letter-spacing:.4px;color:#a29491}
+.public-source-meta.error{color:#ff9898}
+.public-source-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;margin-left:10px}
+.public-source-actions .button{min-height:36px;padding:7px 13px;font-size:11px}
+.public-source-rename{width:100%;padding:8px 12px;border:1px solid rgba(255,117,88,.45);border-radius:5px;background:#1d1a21;color:#f2e7dc;font-size:13px}
+body.theme-sleek .public-source-item{border-color:rgba(215,235,255,.12);background:rgba(76,194,255,.05)}
+body.theme-sleek .public-source-item.editing{border-color:rgba(76,194,255,.45)}
+body.theme-sleek .public-source-name{color:#eaf3fa}
+body.theme-sleek .public-source-meta{color:#8fa3b4}
+body.theme-sleek .public-source-rename{border-color:rgba(76,194,255,.45);background:#141c26;color:#eef5fb}
+body.theme-verdant .public-source-item{border-color:#334c3d;background:rgba(169,236,114,.04)}
+body.theme-verdant .public-source-item.editing{border-color:rgba(169,236,114,.45)}
+body.theme-verdant .public-source-name{color:#e8f2e0}
+body.theme-verdant .public-source-meta{color:#8fa392}
+body.theme-verdant .public-source-rename{border-color:rgba(169,236,114,.45);background:#131d1a;color:#eef5e8}
 
 </style>
 </head>
@@ -743,7 +764,7 @@ body.theme-verdant .phone-config-card{border-color:rgba(169,236,114,.25);backgro
         <span class="eyebrow">YOUR COLLECTION</span>
         <h1 style="font-size:32px;margin:7px 0 4px">Your Library</h1>
         <p class="page-intro" id="library-summary">Your Google Drive tracks, ready when you are.</p>
-        <div class="section-row" id="library-phone-heading" style="display:none"><h2>Phone folders</h2><div class="push"></div><button class="text-button" id="library-open-settings">MANAGE SOURCES</button></div>
+        <div class="section-row" id="library-phone-heading" style="display:none"><h2>Sources</h2><div class="push"></div><button class="text-button" id="library-open-settings">MANAGE SOURCES</button></div>
         <div id="library-folder-filters" class="folder-filter-list"></div>
         <div class="section-row"><h2>All tracks</h2></div>
         <div id="library-list" class="track-list"><div class="empty-state">Add music with a shared Google Drive folder below, or connect your Google account in Settings.</div></div>
@@ -823,7 +844,14 @@ body.theme-verdant .phone-config-card{border-color:rgba(169,236,114,.25);backgro
       <section class="page" id="page-settings">
         <span class="eyebrow">MAKE IT YOURS</span>
         <h1 style="font-size:32px;margin:7px 0 4px">Settings</h1>
-        <p class="page-intro">Everything runs on this TV. Add shared Drive music in Your Library, connect your Google account here, and pick a look. The phone / PC companion is an optional extra.</p>
+        <p class="page-intro">Everything runs on this TV. Saved public Drive sources are rescanned automatically when Mornye starts, private Google music connects directly, and the legacy companion is optional.</p>
+        <div class="source-card" id="public-sources-card">
+          <div class="card-heading"><span class="drive-glyph">↗</span><div><h2>Public Drive library</h2><p>Saved shared folders and files — rescanned automatically on every start</p></div></div>
+          <div class="field"><label for="public-add-url">Public Drive folder or file link</label><input id="public-add-url" type="text" autocomplete="off" spellcheck="false" placeholder="Paste an Anyone with the link URL"></div>
+          <div class="button-row"><button class="button button-primary" id="public-add">Add public source</button><button class="button button-quiet" id="settings-open-library">Open Your Library</button></div>
+          <div id="public-source-list" class="public-source-list"></div>
+          <p class="helper" id="public-sources-note">Sources must be shared as Anyone with the link – Viewer and need the Google API key below. New tracks are merged automatically; your queue, favorites and recent rotation always stay intact.</p>
+        </div>
         <div class="source-card">
           <div class="card-heading"><span class="drive-glyph">◐</span><div><h2>Appearance</h2><p>Choose the Mornye look for this TV</p></div></div>
           <div class="theme-row">
@@ -847,13 +875,8 @@ body.theme-verdant .phone-config-card{border-color:rgba(169,236,114,.25);backgro
           <div class="button-row"><button class="button button-primary" id="private-connect">Connect Google Drive</button><button class="button button-secondary" id="private-pick" disabled>Choose music</button><button class="button button-quiet" id="private-disconnect" disabled>Sign out</button><button class="button button-quiet" id="save-settings">Save settings</button></div>
           <div id="private-auth" class="auth-note">Add your Google Cloud app details once, then connect. No companion app, helper server or computer service is required.</div>
         </div>
-        <div class="source-card">
-          <div class="card-heading"><span class="drive-glyph">↗</span><div><h2>Shared public library</h2><p>For folders shared as Anyone with the link</p></div></div>
-          <p class="helper">Public files must be shared as Anyone with the link – Viewer. Paste file and folder URLs straight into Your Library on this TV; the TV reads public metadata and plays the audio directly from Google Drive. Direct requests need the Google Drive API key above and firmware CORS support.</p>
-          <div class="button-row"><button class="button button-primary" id="settings-open-library">Open Your Library to add music</button></div>
-        </div>
         <div class="source-card phone-config-card">
-          <div class="card-heading"><span class="drive-glyph">↔</span><div><h2>Phone / PC companion <span class="card-optional">OPTIONAL</span></h2><p>Advanced: transfer phone-selected music or helper links over your home network</p></div></div>
+          <div class="card-heading"><span class="drive-glyph">↔</span><div><h2>Optional legacy companion <span class="card-optional">LEGACY</span></h2><p>Phone / PC helper for phone-selected music or helper links over your home network</p></div></div>
           <p class="helper">Not needed for normal use. Mornye runs fully on this TV: shared folders, shared files and your own Google account all connect directly. Use a companion only for phone-picked audio files or bulk link transfer.</p>
           <div id="phone-helper-panel" style="display:none">
             <p class="helper">Enter the Android phone or PC helper's LAN URL and 8-digit pairing code here. Use Mornye Setup on Android to transfer TV settings or phone-selected music; use the PC companion to transfer public file/folder links. After importing public links, the helper can be stopped and public Drive browsing/playback runs from the TV.</p>

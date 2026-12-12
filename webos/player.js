@@ -12,7 +12,7 @@
   var EXT = /\.(mp3|m4a|m4b|m4p|aac|flac|wav|wave|ogg|oga|opus|weba|webm|wma|aif|aiff|alac|ape|wv|amr|3gp|mp4|mid|midi)$/i;
   var queue = [], current = -1, seeking = false, accessToken = '', refreshToken = '';
   var favorites = [], recent = [], page = 'home', shuffleOn = false, repeatMode = 0;
-  var libraryFolderFilter = '';
+  var libraryFolderFilter = '', libraryFilterName = '';
   var expiresAt = 0, clientId = '', tvClientSecret = '', publicApiKey = '', projectNumber = '';
   var pickerReady = false, pickerLoading = false, pollTimer = null, authDeviceCode = '';
   var phoneSessionToken = '', phoneSessionExpiresAt = 0, phoneSessionUrl = '';
@@ -21,6 +21,7 @@
   var currentTimedLyrics = [], lastActiveLyric = -1, metadataLoadingKey = '';
   var activeTheme = 'afterhours', navStack = [], sideHideTimer = null, lyricsNodes = [], lyricsBuiltKey = '';
   var coverCache = {}, coverOrder = [], phonePanelOpen = false;
+  var publicSources = [], sourceScanning = {};
 
   function say(message, error) {
     $('status').textContent = message;
@@ -98,6 +99,7 @@
     $('folder-url').value = localStorage.getItem('mornye.webos.folder') || '';
     $('phone-helper-url').value = localStorage.getItem('mornye.setup.phone_url') || PHONE_HELPER_DEFAULT;
     loadCoverCache();
+    loadPublicSources();
     applyTheme(localStorage.getItem('mornye.webos.theme') || 'afterhours', false);
     updatePhoneHelperQr();
     updateAuthUi();
@@ -184,6 +186,224 @@
     };
     img.onerror = function () {};
     img.src = dataUrl;
+  }
+  function loadPublicSources() {
+    var raw = [], i;
+    try { raw = JSON.parse(localStorage.getItem('mornye.webos.public_sources') || '[]') || []; } catch (e) { raw = []; }
+    publicSources = [];
+    for (i = 0; i < raw.length; i++) {
+      if (!raw[i] || !raw[i].id) continue;
+      publicSources.push({
+        id: String(raw[i].id),
+        type: raw[i].type === 'file' ? 'file' : 'folder',
+        label: raw[i].label || raw[i].name || '',
+        resourceKey: raw[i].resourceKey || '',
+        lastScan: Number(raw[i].lastScan) || 0,
+        trackCount: Number(raw[i].trackCount) || 0,
+        lastError: raw[i].lastError || ''
+      });
+    }
+  }
+  function savePublicSources() {
+    try { localStorage.setItem('mornye.webos.public_sources', JSON.stringify(publicSources)); } catch (e) {}
+  }
+  function sourceLabel(source) {
+    return source.label || ('Shared ' + (source.type === 'file' ? 'file ' : 'folder ') + String(source.id).substring(0, 8));
+  }
+  function sourceTimeAgo(at) {
+    var minutes;
+    if (!at) return 'not scanned yet';
+    minutes = Math.max(0, Math.round((Date.now() - at) / 60000));
+    if (minutes < 1) return 'scanned just now';
+    if (minutes < 60) return 'scanned ' + minutes + ' min ago';
+    if (minutes < 1440) return 'scanned ' + Math.round(minutes / 60) + ' h ago';
+    return 'scanned ' + Math.round(minutes / 1440) + ' d ago';
+  }
+  function registerPublicSource(id, type, label, resourceKey, trackCount, keepError) {
+    var i, entry = null;
+    for (i = 0; i < publicSources.length; i++) if (publicSources[i].id === id) { entry = publicSources[i]; break; }
+    if (!entry) {
+      entry = { id: String(id), type: type === 'file' ? 'file' : 'folder', label: '', resourceKey: '', lastScan: 0, trackCount: 0, lastError: '' };
+      publicSources.push(entry);
+    }
+    entry.type = type === 'file' ? 'file' : 'folder';
+    if (label && (!entry.label || entry.label.indexOf('Shared ') === 0)) entry.label = label;
+    if (resourceKey) entry.resourceKey = resourceKey;
+    entry.lastScan = Date.now();
+    if (typeof trackCount === 'number') entry.trackCount = trackCount;
+    if (!keepError) entry.lastError = '';
+    savePublicSources();
+    renderPublicSources();
+    renderLibraryFilters();
+    return entry;
+  }
+  function removePublicSource(source) {
+    var i, name = sourceLabel(source);
+    for (i = publicSources.length - 1; i >= 0; i--) if (publicSources[i].id === source.id) publicSources.splice(i, 1);
+    savePublicSources();
+    renderPublicSources();
+    renderLibraryFilters();
+    say('Removed ' + name + ' from saved sources. Its tracks stay in your queue.');
+  }
+  function renamePublicSource(source, label) {
+    source.label = String(label || '').replace(/^\s+|\s+$/g, '').substring(0, 60);
+    if (!source.label) source.label = 'Shared source';
+    savePublicSources();
+    renderPublicSources();
+    renderLibraryFilters();
+    say('Renamed the source to ' + source.label + '.');
+  }
+  function scanSource(source, manual, done) {
+    var info = { id: source.id, resourceKey: source.resourceKey || '', label: sourceLabel(source) };
+    if (sourceScanning[source.id]) { if (done) done(0, null); return; }
+    sourceScanning[source.id] = true;
+    function finish(added, error) {
+      sourceScanning[source.id] = false;
+      if (done) done(added || 0, error || null);
+    }
+    function absorb(error, tracks) {
+      var added = 0;
+      if (error) {
+        source.lastError = String(error).substring(0, 90);
+        savePublicSources(); renderPublicSources();
+        finish(0, { network: error.indexOf('could not reach') !== -1 || error.indexOf('timed out') !== -1, message: error });
+        return;
+      }
+      added = mergeTracks(tracks);
+      source.lastScan = Date.now();
+      source.trackCount = tracks.length;
+      source.lastError = '';
+      savePublicSources(); renderPublicSources(); renderLibraryFilters();
+      if (added) render();
+      finish(added, null);
+    }
+    if (source.type === 'file') {
+      addPublicFile(info, function (error, track) {
+        if (error || !track) { absorb(error || 'The public file could not be loaded.', []); return; }
+        absorb(null, [track]);
+      });
+    } else {
+      listFolder(info, absorb);
+    }
+  }
+  function rescanSource(source) {
+    if (!publicApiKey) {
+      say('Add your Google API key in Settings first, then rescan.', true);
+      setPage('settings');
+      window.setTimeout(function () { $('api-key').focus(); }, 60);
+      return;
+    }
+    say('Rescanning ' + sourceLabel(source) + '…');
+    scanSource(source, true, function (added, error) {
+      if (error && error.message) { say(error.message, true); return; }
+      say(added ? sourceLabel(source) + ' refreshed · ' + added + ' new track' + (added === 1 ? '' : 's') + '.' : sourceLabel(source) + ' is up to date.');
+    });
+  }
+  function rescanPublicSourcesAtStartup() {
+    var list = [], i;
+    if (!publicSources.length) return;
+    if (!publicApiKey) return;
+    for (i = 0; i < publicSources.length; i++) if (!sourceScanning[publicSources[i].id]) list.push(publicSources[i]);
+    if (!list.length) return;
+    say('Refreshing ' + list.length + ' saved public source' + (list.length === 1 ? '' : 's') + '…');
+    staggeredScan(list, 0, 0, Date.now());
+  }
+  function staggeredScan(list, index, added, startedAt) {
+    var source, elapsed;
+    if (index >= list.length) {
+      elapsed = Math.round((Date.now() - startedAt) / 1000);
+      if (added) say('Library refreshed · ' + added + ' new track' + (added === 1 ? '' : 's') + ' from saved sources.');
+      else if (elapsed > 4) say('Saved sources checked in ' + elapsed + ' s · no new tracks.');
+      return;
+    }
+    source = list[index];
+    window.setTimeout(function () {
+      scanSource(source, false, function (newTracks, error) {
+        if (error && error.network) {
+          /* Offline or blocked: stop quietly, the saved queue keeps working. */
+          return;
+        }
+        staggeredScan(list, index + 1, added + (newTracks || 0), startedAt);
+      });
+    }, index === 0 ? 600 : 1200);
+  }
+  function renderPublicSources() {
+    var root = $('public-source-list'), i, source, row, copy, label, meta, actions, button, empty;
+    if (!root) return;
+    while (root.firstChild) root.removeChild(root.firstChild);
+    if (!publicSources.length) {
+      empty = document.createElement('div');
+      empty.className = 'empty-state';
+      empty.textContent = 'No saved public sources yet. Add an Anyone with the link Drive folder above or in Your Library.';
+      root.appendChild(empty);
+      return;
+    }
+    for (i = 0; i < publicSources.length; i++) {
+      source = publicSources[i];
+      row = document.createElement('div');
+      row.className = 'public-source-item';
+      row.setAttribute('data-source-id', source.id);
+      copy = document.createElement('div');
+      copy.className = 'public-source-copy';
+      label = document.createElement('span');
+      label.className = 'public-source-name';
+      label.textContent = sourceLabel(source) + (source.type === 'file' ? ' · single file' : ' · folder');
+      meta = document.createElement('span');
+      meta.className = 'public-source-meta' + (source.lastError ? ' error' : '');
+      meta.textContent = source.lastError ? ('Attention · ' + source.lastError) :
+        ((source.trackCount ? source.trackCount + (source.trackCount === 1 ? ' track · ' : ' tracks · ') : '') + sourceTimeAgo(source.lastScan));
+      copy.appendChild(label); copy.appendChild(meta);
+      actions = document.createElement('div');
+      actions.className = 'public-source-actions';
+      button = document.createElement('button');
+      button.type = 'button'; button.className = 'button button-quiet'; button.textContent = 'Rescan';
+      button.setAttribute('aria-label', 'Rescan ' + sourceLabel(source));
+      button.addEventListener('click', (function (item) { return function () { rescanSource(item); }; }(source)));
+      actions.appendChild(button);
+      button = document.createElement('button');
+      button.type = 'button'; button.className = 'button button-quiet'; button.textContent = 'Rename';
+      button.setAttribute('aria-label', 'Rename ' + sourceLabel(source));
+      button.addEventListener('click', (function (item) { return function () { editPublicSource(item); }; }(source)));
+      actions.appendChild(button);
+      button = document.createElement('button');
+      button.type = 'button'; button.className = 'button button-quiet'; button.textContent = 'Remove';
+      button.setAttribute('aria-label', 'Remove ' + sourceLabel(source));
+      button.addEventListener('click', (function (item) { return function () { removePublicSource(item); }; }(source)));
+      actions.appendChild(button);
+      row.appendChild(copy); row.appendChild(actions);
+      root.appendChild(row);
+    }
+  }
+  function editPublicSource(source) {
+    var root = $('public-source-list'), row = null, i, copy, input, actions, save, cancel;
+    if (!root) return;
+    for (i = 0; i < root.childNodes.length; i++) {
+      if (root.childNodes[i].getAttribute && root.childNodes[i].getAttribute('data-source-id') === source.id) { row = root.childNodes[i]; break; }
+    }
+    if (!row) return;
+    row.className = 'public-source-item editing';
+    while (row.firstChild) row.removeChild(row.firstChild);
+    copy = document.createElement('div');
+    copy.className = 'public-source-copy';
+    input = document.createElement('input');
+    input.type = 'text'; input.className = 'public-source-rename'; input.maxLength = 60;
+    input.value = sourceLabel(source);
+    copy.appendChild(input);
+    actions = document.createElement('div');
+    actions.className = 'public-source-actions';
+    save = document.createElement('button');
+    save.type = 'button'; save.className = 'button button-primary'; save.textContent = 'Save name';
+    save.addEventListener('click', (function (item, field) { return function () { renamePublicSource(item, field.value); }; }(source, input)));
+    cancel = document.createElement('button');
+    cancel.type = 'button'; cancel.className = 'button button-quiet'; cancel.textContent = 'Cancel';
+    cancel.addEventListener('click', function () { renderPublicSources(); });
+    actions.appendChild(save); actions.appendChild(cancel);
+    row.appendChild(copy); row.appendChild(actions);
+    input.addEventListener('keydown', function (e) {
+      if (e.keyCode === 13) { renamePublicSource(source, input.value); }
+      if (e.keyCode === 27) { renderPublicSources(); }
+    });
+    window.setTimeout(function () { input.focus(); }, 30);
   }
   function wakeSidebar() {
     var sb = document.querySelector('.sidebar');
@@ -402,15 +622,19 @@
     $('private-disconnect').disabled = !refreshToken && !accessToken;
     $('private-auth').textContent = refreshToken ? 'Google Drive is connected. Choose tracks to add music to your library.' : 'Connect Google Drive once. Your sign-in is saved on this TV.';
   }
-  function addTracks(items) {
+  function mergeTracks(items) {
     var i, j, exists, added = 0;
     for (i = 0; i < items.length && queue.length < 500; i++) {
       exists = false;
       for (j = 0; j < queue.length; j++) if (trackKey(queue[j]) === trackKey(items[i])) { exists = true; break; }
       if (!exists && items[i].id) { queue.push(items[i]); added++; }
     }
-    saveQueue();
-    render();
+    if (added) { saveQueue(); }
+    return added;
+  }
+  function addTracks(items) {
+    var added = mergeTracks(items);
+    if (added) render();
     say(added ? 'Added ' + added + ' track' + (added === 1 ? '.' : 's.') : 'No new tracks selected.');
   }
   function saveQueue() {
@@ -600,37 +824,47 @@
   function phoneFolderKey(track) {
     return String(track && (track.rootFolderId || track.rootFolder) || phoneFolderName(track));
   }
-  function renderPhoneFolderFilters() {
-    var root = $('library-folder-filters'), folders = {}, order = [], counts = {}, i, track, name, key, button, hadFocus;
+  function renderLibraryFilters() {
+    var root = $('library-folder-filters'), folders = {}, order = [], counts = {}, i, k, track, name, key, button, hadFocus;
+    var entries = [], activeButton = null, src, count;
     if (!root) return;
     hadFocus = document.activeElement && document.activeElement.className &&
       String(document.activeElement.className).indexOf('folder-filter-button') !== -1;
     while (root.firstChild) root.removeChild(root.firstChild);
+    /* Phone companion folders */
     for (i = 0; i < queue.length; i++) {
       track = queue[i];
       if (!track.phoneRemote) continue;
       name = phoneFolderName(track);
       key = '$' + phoneFolderKey(track);
       if (!name) continue;
-      if (!folders[key]) { folders[key] = true; order.push({ id: phoneFolderKey(track), name: name }); counts[key] = 0; }
+      if (!folders[key]) { folders[key] = true; order.push({ value: phoneFolderKey(track), label: name }); counts[key] = 0; }
       counts[key]++;
     }
-    if (!order.length) {
+    for (i = 0; i < order.length; i++) entries.push({ label: order[i].label, value: order[i].value, count: counts['$' + order[i].value] });
+    /* Saved public sources */
+    for (i = 0; i < publicSources.length; i++) {
+      src = publicSources[i];
+      count = 0;
+      for (k = 0; k < queue.length; k++) if (!queue[k].phoneRemote && queue[k].rootFolderId === src.id) count++;
+      entries.push({ label: sourceLabel(src), value: 'pub:' + src.id, count: count });
+    }
+    if (!entries.length) {
       var heading = $('library-phone-heading');
       if (heading) heading.style.display = 'none';
       root.style.display = 'none';
-      while (root.firstChild) root.removeChild(root.firstChild);
       libraryFolderFilter = '';
+      libraryFilterName = '';
       return;
     }
     var headingRow = $('library-phone-heading');
     if (headingRow) headingRow.style.display = '';
     root.style.display = '';
-    function addFilter(label, value, count) {
+    function addFilter(label, value, filterCount) {
       var item = document.createElement('button');
       item.type = 'button';
       item.className = 'folder-filter-button' + (libraryFolderFilter === value ? ' active' : '');
-      item.textContent = label + (typeof count === 'number' ? ' · ' + count : '');
+      item.textContent = label + (typeof filterCount === 'number' ? ' · ' + filterCount : '');
       item.setAttribute('aria-pressed', libraryFolderFilter === value ? 'true' : 'false');
       item.addEventListener('click', function () {
         libraryFolderFilter = value;
@@ -639,28 +873,30 @@
       root.appendChild(item);
       return item;
     }
-    var activeButton = addFilter('All phone folders', '', null);
-    if (libraryFolderFilter === '') activeButton = root.lastChild;
-    for (i = 0; i < order.length; i++) {
-      button = addFilter(order[i].name, order[i].id, counts['$' + order[i].id]);
-      if (libraryFolderFilter === order[i].id) activeButton = button;
+    activeButton = addFilter('All sources', '', null);
+    for (i = 0; i < entries.length; i++) {
+      button = addFilter(entries[i].label, entries[i].value, entries[i].count);
+      if (libraryFolderFilter === entries[i].value) { activeButton = button; libraryFilterName = entries[i].label; }
     }
+    if (!libraryFolderFilter) libraryFilterName = '';
     if (hadFocus && activeButton && typeof activeButton.focus === 'function') activeButton.focus();
   }
   function renderCollections() {
-    var libraryItems = [], i, track, folderName;
+    var libraryItems = [], i, track, folderName, pubId;
     $('home-library-count').innerHTML = queue.length + ' <span>TRACKS</span>';
     $('favorite-summary').textContent = favorites.length + (favorites.length === 1 ? ' saved track.' : ' saved tracks.');
-    renderPhoneFolderFilters();
+    renderLibraryFilters();
+    pubId = libraryFolderFilter.indexOf('pub:') === 0 ? libraryFolderFilter.substring(4) : '';
     for (i = 0; i < queue.length; i++) {
       track = queue[i];
       folderName = track.phoneRemote ? phoneFolderKey(track) : '';
-      if (!libraryFolderFilter || folderName === libraryFolderFilter) {
+      if (!libraryFolderFilter ||
+          (pubId ? (!track.phoneRemote && String(track.rootFolderId || '') === pubId) : folderName === libraryFolderFilter)) {
         libraryItems.push(track);
       }
     }
     $('library-summary').textContent = libraryItems.length + (libraryItems.length === 1 ? ' track' : ' tracks') +
-      (libraryFolderFilter ? ' in ' + libraryFolderFilter + '.' : ' in your library.');
+      (libraryFilterName ? ' in ' + libraryFilterName + '.' : ' in your library.');
     renderTrackList('library-list', libraryItems);
     renderTrackList('favorite-list', favorites);
     renderTrackList('home-favorites', favorites.slice(0, 3));
@@ -829,7 +1065,10 @@
     try { localStorage.setItem('mornye.webos.public_api_key', publicApiKey); } catch (e) {}
     addPublicFile(info, function (error, track) {
       if (error) say(error, true);
-      if (track) addTracks([track]);
+      if (track) {
+        addTracks([track]);
+        registerPublicSource(track.id, 'file', track.name || '', info.resourceKey || '', 1);
+      }
       $('file-url').value = '';
     });
   }
@@ -882,7 +1121,8 @@
               tracks.push({
                 id: item.id, name: item.name || 'Untitled', private: false,
                 resourceKey: item.resourceKey || '', mimeType: item.mimeType || '',
-                webContentLink: item.webContentLink || ''
+                webContentLink: item.webContentLink || '',
+                rootFolderId: folderInfo.id || '', rootFolder: folderInfo.label || ''
               });
             }
           }
@@ -917,14 +1157,40 @@
     say('Scanning the public Google Drive folder directly from this TV…');
     listFolder(folderInfo, function (error, tracks) {
       $('connect').disabled = false;
-      if (error) { say(error, true); return; }
+      if (error) {
+        registerPublicSource(folderInfo.id, 'folder', folderInfo.label || '', folderInfo.resourceKey || '', 0, true);
+        say(error, true); return;
+      }
       if (!tracks.length) {
+        registerPublicSource(folderInfo.id, 'folder', folderInfo.label || '', folderInfo.resourceKey || '', 0);
         say('Folder scan finished, but no supported audio files were found. Supported types include FLAC, MP3, M4A/AAC, WAV, OGG/Opus, WMA and AIFF.', true);
         return;
       }
+      registerPublicSource(folderInfo.id, 'folder', folderInfo.label || '', folderInfo.resourceKey || '', tracks.length);
+      fetchDriveName(folderInfo.id, folderInfo.resourceKey || '', function (name) { applySourceLabel(folderInfo.id, name); });
       addTracks(tracks);
-      say('Loaded ' + tracks.length + ' public audio tracks. The phone/PC helper is not needed for playback.');
+      say('Loaded ' + tracks.length + ' public audio tracks. The folder is saved and refreshed on startup.');
     });
+  }
+  function fetchDriveName(id, resourceKey, done) {
+    if (!publicApiKey || !id) { done(''); return; }
+    var headers = {};
+    if (resourceKey) headers['X-Goog-Drive-Resource-Keys'] = id + '/' + resourceKey;
+    request('GET', 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(id) +
+      '?fields=name&key=' + encodeURIComponent(publicApiKey), null, function (status, data) {
+        done(status >= 200 && status < 300 && data && data.name ? String(data.name) : '');
+      }, headers);
+  }
+  function applySourceLabel(id, label) {
+    var i;
+    if (!id || !label) return;
+    for (i = 0; i < publicSources.length; i++) if (publicSources[i].id === id) {
+      if (!publicSources[i].label || publicSources[i].label.indexOf('Shared ') === 0) {
+        publicSources[i].label = String(label).substring(0, 60);
+        savePublicSources(); renderPublicSources(); renderLibraryFilters();
+      }
+      return;
+    }
   }
   function importPublicSources() {
     var button = $('phone-public-import');
@@ -948,7 +1214,7 @@
           say(error, true);
           return;
         }
-        var sources = data.sources || [];
+        var sources = data.sources || [], fresh = [], i, entry;
         if (!sources.length) {
           $('phone-config-status').textContent = 'No valid public Drive links were saved in the companion yet. Add one file or folder URL per line and save it there.';
           return;
@@ -958,50 +1224,65 @@
           $('api-key').value = publicApiKey;
           saveSettings();
         }
-        try { localStorage.setItem('mornye.webos.public_sources', JSON.stringify(sources)); } catch (e) {}
-        $('phone-config-status').textContent = 'Imported ' + sources.length + ' public source(s). The TV will now read them directly from Google Drive.';
+        for (i = 0; i < sources.length; i++) {
+          if (!sources[i] || !sources[i].id) continue;
+          entry = registerPublicSource(sources[i].id, sources[i].type,
+            sources[i].name || sources[i].label || '', sources[i].resourceKey || '', 0, true);
+          fresh.push(entry);
+        }
+        $('phone-config-status').textContent = 'Imported ' + fresh.length + ' public source(s). Scanning them directly from this TV…';
         say('Public source catalog imported. The helper can now be stopped.');
-        loadImportedPublicSources(sources, 0, []);
+        scanImportedSources(fresh, 0, 0);
       }, { 'Authorization': 'Bearer ' + token });
     });
   }
-  function loadImportedPublicSources(sources, index, collected) {
-    if (index >= sources.length || collected.length >= 500) {
-      if (collected.length) addTracks(collected);
-      say('Public library import finished: ' + collected.length + ' audio tracks loaded. Phone/PC helper is no longer needed.');
-      $('phone-config-status').textContent = 'Public library imported. Public browsing and playback now run directly from this TV.';
+  function scanImportedSources(list, index, added) {
+    if (index >= list.length) {
+      $('phone-config-status').className = 'auth-note';
+      $('phone-config-status').textContent = 'Public library imported · ' + added + ' audio track' + (added === 1 ? '' : 's') +
+        ' loaded. Public browsing and playback now run directly from this TV.';
+      say('Public library import finished: ' + added + ' audio track' + (added === 1 ? '' : 's') + ' loaded. The helper is no longer needed.');
       return;
     }
-    var source = sources[index] || {}, info = {
-      id: source.id, resourceKey: source.resourceKey || '',
-      name: source.name || source.label || ''
-    };
-    if (!info.id) { loadImportedPublicSources(sources, index + 1, collected); return; }
-    if (source.type === 'folder') {
+    scanSource(list[index], false, function (newTracks, error) {
+      if (error && error.message) {
+        $('phone-config-status').className = 'auth-note error';
+        $('phone-config-status').textContent = 'Could not load ' + sourceLabel(list[index]) + ': ' + error.message;
+      }
+      scanImportedSources(list, index + 1, added + (newTracks || 0));
+    });
+  }
+
+  function addPublicSourceFromSettings() {
+    var info = driveLinkInfo($('public-add-url').value), type;
+    publicApiKey = $('api-key').value.replace(/^\s+|\s+$/g, '');
+    if (!info) { say('Paste a public Google Drive folder or file link.', true); return; }
+    if (!publicApiKey) {
+      say('Add your Google API key in the Google Drive card first, then add the source.', true);
+      window.setTimeout(function () { $('api-key').focus(); }, 60);
+      return;
+    }
+    try { localStorage.setItem('mornye.webos.public_api_key', publicApiKey); } catch (e) {}
+    type = info.type === 'folder' ? 'folder' : 'file';
+    say('Adding the ' + (type === 'folder' ? 'shared folder' : 'public file') + '…');
+    if (type === 'folder') {
       listFolder(info, function (error, tracks) {
-        if (error) {
-          $('phone-config-status').className = 'auth-note error';
-          $('phone-config-status').textContent = 'Could not load ' + (info.name || 'a public folder') + ': ' + error;
-          say(error, true);
-          loadImportedPublicSources(sources, index + 1, collected);
-          return;
-        }
-        collected = collected.concat(tracks);
-        loadImportedPublicSources(sources, index + 1, collected);
+        if (error) { registerPublicSource(info.id, 'folder', '', info.resourceKey || '', 0, true); say(error, true); return; }
+        registerPublicSource(info.id, 'folder', '', info.resourceKey || '', tracks.length);
+        fetchDriveName(info.id, info.resourceKey || '', function (name) { applySourceLabel(info.id, name); });
+        if (tracks.length) addTracks(tracks);
+        else say('The folder has no supported audio files yet. It stays saved and is rescanned at startup.', true);
+        $('public-add-url').value = '';
       });
     } else {
       addPublicFile(info, function (error, track) {
-        if (track) collected.push(track);
-        if (error) {
-          $('phone-config-status').className = 'auth-note error';
-          $('phone-config-status').textContent = error;
-          say(error, true);
-        }
-        loadImportedPublicSources(sources, index + 1, collected);
+        if (error) { registerPublicSource(info.id, 'file', '', info.resourceKey || '', 0, true); say(error, true); return; }
+        registerPublicSource(track.id, 'file', track.name || '', info.resourceKey || '', 1);
+        addTracks([track]);
+        $('public-add-url').value = '';
       });
     }
   }
-
   function showDeviceSignIn(verify, userCode) {
     var root = $('private-auth'), layout, qrFrame, qr, copy, heading, instruction, code, url, note;
     root.className = 'auth-note signin-active';
@@ -1730,6 +2011,8 @@
     $('phone-helper-toggle').textContent = phonePanelOpen ? 'Hide companion options' : 'Show companion options';
   });
   $('connect').addEventListener('click', connectPublicFolder);
+  $('public-add').addEventListener('click', addPublicSourceFromSettings);
+  $('public-add-url').addEventListener('keydown', function (e) { if (e.keyCode === 13) addPublicSourceFromSettings(); });
   $('phone-public-import').addEventListener('click', importPublicSources);
   $('add-track').addEventListener('click', addPublicOne);
   $('file-url').addEventListener('keydown', function (e) { if (e.keyCode === 13) addPublicOne(); });
@@ -1943,5 +2226,7 @@
   initSidebarRail();
   setPage('home');
   render();
+  renderPublicSources();
   window.setTimeout(function () { if ($('home-play')) $('home-play').focus(); }, 120);
+  window.setTimeout(rescanPublicSourcesAtStartup, 1200);
 }());
