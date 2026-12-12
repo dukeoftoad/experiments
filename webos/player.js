@@ -89,6 +89,7 @@
     $('api-key').value = publicApiKey;
     $('folder-url').value = localStorage.getItem('mornye.webos.folder') || '';
     $('phone-helper-url').value = localStorage.getItem('mornye.setup.phone_url') || '';
+    updatePhoneHelperQr();
     updateAuthUi();
   }
   function saveSettings() {
@@ -101,6 +102,25 @@
       localStorage.setItem('mornye.webos.public_api_key', publicApiKey);
     } catch (e) {}
   }
+  function updatePhoneHelperQr() {
+    var value = $('phone-helper-url').value.replace(/^\\s+|\\s+$/g, '').replace(/\\/+$/, '');
+    var layout = $('phone-helper-qr-layout'), image = $('phone-helper-qr');
+    if (!/^http:\\/\\/[A-Za-z0-9.-]+(?::[0-9]{1,5})?$/.test(value)) {
+      layout.style.display = 'none';
+      image.removeAttribute('src');
+      $('phone-helper-qr-url').textContent = '';
+      return;
+    }
+    layout.style.display = 'flex';
+    image.alt = 'QR code for ' + value;
+    image.src = 'https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=4&data=' + encodeURIComponent(value);
+    image.onerror = function () {
+      $('phone-helper-qr-url').textContent = value + ' (QR image unavailable)';
+    };
+    $('phone-helper-qr-url').textContent = value;
+    try { localStorage.setItem('mornye.setup.phone_url', value); } catch (e) {}
+  }
+
   function importPhoneConfig() {
     var baseUrl = $('phone-helper-url').value.replace(/^\s+|\s+$/g, '').replace(/\/+$/, '');
     var pairingCode = $('phone-pair-code').value.replace(/\s+/g, '');
@@ -690,6 +710,8 @@
   $('add-track').addEventListener('click', addPublicOne);
   $('file-url').addEventListener('keydown', function (e) { if (e.keyCode === 13) addPublicOne(); });
   $('folder-url').addEventListener('keydown', function (e) { if (e.keyCode === 13) connectPublicFolder(); });
+  $('phone-helper-url').addEventListener('input', updatePhoneHelperQr);
+  $('phone-helper-url').addEventListener('change', updatePhoneHelperQr);
   $('phone-import').addEventListener('click', importPhoneConfig);
   $('phone-pair-code').addEventListener('keydown', function (e) { if (e.keyCode === 13) importPhoneConfig(); });
   $('private-connect').addEventListener('click', connectPrivateDrive);
