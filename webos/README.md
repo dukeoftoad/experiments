@@ -27,7 +27,7 @@ Use one Google Cloud project for the Drive API and the two separate OAuth client
 5. Create an API key for Drive API requests and note the project's numeric project number. The same key is used by the Android helper and the optional TV Picker. Restrict it to the Drive API and (if used) Google Picker API. This version shares one key across the phone helper and TV Picker, so do not apply an Android-only or HTTP-referrer-only application restriction to that shared key.
 6. On the TV, open **Settings → Configure from Android phone**. The phone helper address is pre-filled as `http://192.168.1.20:8788`. Reserve that address for the phone in your router's DHCP settings so it remains stable. Open Settings and use **Test phone connection** to verify the helper before pairing.
 
-No client secret is needed for the TV limited-input device flow.
+The TV's limited-input client secret is required by Google's token-poll request. Mornye keeps it in local TV settings and transfers it only over the paired home-LAN helper when using phone setup.
 
 ## Android phone setup
 
