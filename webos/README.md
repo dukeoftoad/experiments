@@ -1,6 +1,6 @@
 # Mornye Music for LG webOS TV
 
-Mornye Music is a music player for LG webOS TVs, designed for the big screen and Magic Remote. Version **1.3.3** includes the Aurora Glass interface and a built-in Google Drive connection. The TV app handles sign-in, file selection and playback itself. No Mornye Link helper, Node.js service, Termux install, PC server or phone pairing is required.
+Mornye Music is a music player for LG webOS TVs, designed for the big screen and Magic Remote. Version **1.4.0** introduces Mornye Afterhours: a warm, editorial listening-room interface with track-specific sleeve artwork and a built-in Google Drive connection. The TV app handles sign-in, file selection and playback itself. No Mornye Link helper, Node.js service, Termux install, PC server or phone pairing is required.
 
 A phone or computer is only used to approve Google's official device sign-in code, because Google requires a second device for TVs and other limited-input devices.
 
@@ -11,7 +11,8 @@ A phone or computer is only used to approve Google's official device sign-in cod
 - Public Google Drive file links and shared-folder scanning.
 - Home, Search, Your Library, Favorites, Play Queue, Now Playing and a dedicated Settings button in the persistent side navigation.
 - Persistent mini-player, shuffle, repeat, recent history and local settings.
-- Aurora Glass theme with legacy-compatible CSS.
+- Mornye Afterhours interface with warm ink, ember, ivory and muted-violet tones, oversized editorial type and sleeve-inspired track visuals.
+- Track-specific sleeve artwork generated from file names and IDs; these are designed covers, not fetched album art.
 - ES5 JavaScript for older LG webOS TV browsers.
 
 ## One-time Google Cloud setup
@@ -52,7 +53,7 @@ The Google Picker library is loaded from Google's hosted service at runtime. Its
 
 ## Legacy TV compatibility
 
-The player code targets webOS TV 4.x / Chromium 53 and avoids modern JavaScript syntax and newer CSS features that are unavailable on that browser. The Settings page is always available as its own item in the left navigation, and the side rail can scroll on shorter TV screens. Frosted/glass effects are built from standard gradients, transparency, borders and shadows rather than `backdrop-filter`. Google-hosted services can change independently of the TV firmware, so private Picker behavior should be tested on the target TV.
+The player code targets webOS TV 4.x / Chromium 53 and avoids modern JavaScript syntax and newer CSS features that are unavailable on that browser. The interface uses established flex layouts, gradients and borders rather than CSS Grid, `gap` or `backdrop-filter`. The Settings page is always available in the left navigation, the side rail can scroll on shorter TV screens, and remote focus is visibly highlighted. Track names come from Drive; artist, album and embedded artwork metadata are not currently extracted. Google-hosted services can change independently of the TV firmware, so private Picker behavior should be tested on the target TV.
 
 ## Build and install
 
