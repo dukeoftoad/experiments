@@ -1,6 +1,6 @@
 # Mornye Music for LG webOS TV
 
-Mornye Music is a music player for LG webOS TVs, designed for the big screen and Magic Remote. Version **1.7.3** keeps the legacy Google Drive download URL as the primary public playback route, then retries once with Drive's `webContentLink` if the TV reports a stream error. The fallback URL is cached for later playback. Navigation icons are drawn with CSS shapes instead of relying on symbol-font glyph coverage, with visible labels and stronger Magic Remote focus feedback. It also provides the Android-assisted Google connection path, native multi-file audio picker, paired local helper, public-folder resource-key support and phone-selected music streams. The phone's Android Google permission token stays on the phone; the TV receives its own device-flow session.
+Mornye Music is a music player for LG webOS TVs, designed for the big screen and Magic Remote. Version **1.8.0** requests and polls Google's TV device sign-in directly from the TV, so manually entered TV credentials no longer require a phone helper. Public playback remains legacy-URL-first with a `webContentLink` fallback. The player adds a dedicated Lyrics page, embedded MP3 ID3 and FLAC Vorbis-comment / cover parsing, M4A lyric / cover atom support, an upcoming-queue panel, explicit media-key handling and loaded / playing status updates. Embedded metadata reads are best-effort and do not interrupt audio playback.
 
 ## Features
 
@@ -11,7 +11,8 @@ Mornye Music is a music player for LG webOS TVs, designed for the big screen and
 - Phone-selected audio streams from Android to the TV over the same private LAN; the helper must remain running during this separate phone-audio playback mode.
 - The app recognises common file extensions including FLAC, MP3, M4A/M4B, AAC, WAV, OGG/OGA, Opus, WebM audio, WMA, AIFF, ALAC, APE, WavPack, AMR, 3GP and MIDI. LG's webOS TV 4.0 spec documents native audio support for FLAC, MP3, PCM WAV, OGG/Vorbis and WMA; AAC/AMR are listed in certain MP4/3GP containers. The remaining extensions are experimental and require a firmware codec. See the [LG webOS TV 4.0 AV format table](https://webostv.developer.lge.com/develop/specifications/video-audio-40).
 - Optional Google Picker on the TV for firmware/browser combinations where the hosted Picker library works.
-- Home, Search, Your Library, Favorites, Play Queue, Now Playing and dedicated Settings navigation.
+- Home, Search, Your Library, Favorites, Play Queue, Now Playing, Lyrics and dedicated Settings navigation.
+- Now Playing preview of upcoming tracks, synchronized display for embedded LRC lyrics, embedded cover art, plus clear Loaded / Playing / Buffering status updates.
 - Persistent mini-player, shuffle, repeat, recent history and local settings.
 - Mornye Afterhours interface with warm ink, ember, ivory and muted-violet tones, oversized editorial type and sleeve-inspired track visuals.
 - ES5 JavaScript for older LG webOS TV browsers.
@@ -45,16 +46,14 @@ The native Android picker is a system document picker, not the hosted Google Pic
 
 ## Google sign-in on the TV
 
-For the TV's own private Drive session, select **Connect Google Drive** in TV Settings. Mornye asks the paired Android helper to make the Google device-code and token requests using the phone's current TLS stack. The TV then displays Google's verification address and short code. Approve that code on a phone or computer. Google authorizes the TV OAuth client, and the TV stores its own refresh token locally. This authorization is separate from the Android app's Drive permission.
-
-Keep the Android helper running for the device-code request and token polling. If the phone helper restarts, its pairing code changes; test the connection and pair again using the current code shown in Mornye Setup.
+For the TV's own private Drive session, select **Connect Google Drive** in TV Settings. Mornye sends the device-code request and token polling directly to Google's OAuth endpoints from the TV browser. The device-code request contains `client_id` and the `drive.file` scope; token polling contains the matching client ID, client secret, device code and device grant type. Open Google's verification page on any phone, tablet or computer and enter the code. The TV stores its own refresh token locally. No Mornye phone helper or PC companion is required for Google sign-in. If a specific legacy firmware cannot reach Google's OAuth endpoint because of TLS, network or browser CORS support, the app reports that separately; manual credentials cannot bypass a browser/network restriction.
 
 ## Public Drive music
 
 - For one public audio file, paste its Google Drive share link into **Your Library → Add music → Shared audio file**.
 - For a public folder, share it as **Anyone with the link – Viewer**, paste the folder link into **Shared folder**, and choose **Load folder**.
 - Keep the original share link, including any `resourcekey=` value. Mornye sends Drive's `X-Goog-Drive-Resource-Keys` header when a shared file or folder requires it.
-- The phone/PC helper transfers a public source catalog once; the TV then queries Google Drive API directly and plays public file URLs without the helper. Folder listing uses `X-Goog-Drive-Resource-Keys` for shared links when required. Direct listing depends on the legacy webOS browser's TLS and CORS implementation; test the IPK on the actual TV. The Google API key must have Drive API enabled and allowed by its API-key restrictions.
+- The phone/PC helper is optional and transfers a public source catalog once; the TV then queries Google Drive API directly and plays public file URLs without the helper. Folder listing uses `X-Goog-Drive-Resource-Keys` for shared links when required. Direct listing depends on the legacy webOS browser's TLS and CORS implementation; test the IPK on the actual TV. The Google API key must have Drive API enabled and allowed by its API-key restrictions.
 - Public shared-folder scanning does not give Mornye access to every private Drive file. Private TV access remains limited to files explicitly selected in Google Picker or the Android picker.
 
 ## Local-network security
@@ -63,7 +62,7 @@ The helper listens on the phone's LAN interface and rejects non-private network 
 
 ## Legacy TV compatibility
 
-The player code targets webOS TV 4.x / Chromium 53 and avoids modern JavaScript syntax and CSS features unavailable on that browser. The interface uses established flex layouts, gradients and borders rather than CSS Grid, `gap` or `backdrop-filter`. Google services and firmware network stacks can change independently, so private Picker behavior and audio codec support should be tested on the target TV.
+The player code targets webOS TV 4.x / Chromium 53 and avoids modern JavaScript syntax and CSS features unavailable on that browser. The interface uses established flex layouts, gradients and borders rather than CSS Grid, `gap` or `backdrop-filter`. Embedded MP3 ID3 tags (APIC cover and USLT/TXXX lyrics), FLAC Vorbis comments and PICTURE blocks, and basic M4A `covr` / `©lyr` atoms are read from the first 2 MB via the Drive API when the TV browser permits the request. Larger files, inaccessible metadata endpoints and unsupported containers may not expose tags; a metadata failure never blocks audio playback. LRC timestamps are highlighted during playback. Google services and firmware network stacks can change independently, so private Picker behavior and audio codec support should be tested on the target TV.
 
 ## Build and install
 
