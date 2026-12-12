@@ -637,21 +637,37 @@
     say('Connecting through the Android helper before requesting a Google sign-in code…');
     pairPhoneHelper(function (pairError, baseUrl, bridgeToken) {
       if (pairError) { showDeviceSignInMessage(pairError); say(pairError, true); return; }
-      request('POST', baseUrl + '/api/google/device-code', formEncode({ client_id: clientId, scope: DRIVE_FILE_SCOPE }), function (status, data) {
-        if (status < 200 || status >= 300 || !data.device_code) {
-          var reason = data.error_description || data.error || (status === 0 ? 'phone helper network connection failed' : 'HTTP ' + status);
-          showDeviceSignInMessage('Could not start Google sign-in (' + reason + '). Check the TV OAuth client ID and Google Cloud setup, then retry.');
-          say('Google device authorization failed: ' + reason, true);
-          return;
-        }
-        authDeviceCode = data.device_code;
-        var verify = data.verification_url || 'https://www.google.com/device';
-        showDeviceSignIn(verify, data.user_code || '');
-        say('Waiting for approval on your phone…');
-        pollToken(data.interval || 5, data.expires_in || 1800);
-      }, { 'Authorization': 'Bearer ' + bridgeToken });
+      requestDeviceCode(baseUrl, bridgeToken, false);
     });
+
+    function requestDeviceCode(baseUrl, bridgeToken, retried) {
+      request('POST', baseUrl + '/api/google/device-code',
+        formEncode({ client_id: clientId, scope: DRIVE_FILE_SCOPE }),
+        function (status, data) {
+          if (status === 401 && !retried) {
+            pairPhoneHelper(function (retryError, retryUrl, retryToken) {
+              if (retryError) { showDeviceSignInMessage(retryError); say(retryError, true); return; }
+              requestDeviceCode(retryUrl, retryToken, true);
+            }, true);
+            return;
+          }
+          if (status < 200 || status >= 300 || !data.device_code) {
+            var reason = data.error_description || data.error ||
+              (status === 0 ? 'phone helper network connection failed' : 'HTTP ' + status);
+            showDeviceSignInMessage('Could not start Google sign-in (' + reason + '). Check the TV OAuth client ID, Google Cloud device-flow configuration and phone helper, then retry.');
+            say('Google device authorization failed: ' + reason, true);
+            return;
+          }
+          authDeviceCode = data.device_code;
+          var verify = data.verification_url || 'https://www.google.com/device';
+          showDeviceSignIn(verify, data.user_code || '');
+          say('Waiting for approval on your phone…');
+          pollToken(data.interval || 5, data.expires_in || 1800);
+        },
+        { 'Authorization': 'Bearer ' + bridgeToken });
+    }
   }
+
   function pollToken(interval, remaining) {
     if (pollTimer) clearTimeout(pollTimer);
     if (remaining <= 0) {
@@ -675,6 +691,17 @@
           say('Private Google Drive connected. Choose tracks to add them.');
           return;
         }
+        if (status === 401) {
+          pairPhoneHelper(function (retryError) {
+            if (retryError) {
+              showDeviceSignInMessage(retryError);
+              say(retryError, true);
+            } else {
+              pollToken(interval, remaining - interval);
+            }
+          }, true);
+          return;
+        }
         if (data.error === 'authorization_pending') { pollToken(interval, remaining - interval); return; }
         if (data.error === 'slow_down') { pollToken(interval + 5, remaining - interval - 5); return; }
         if (status === 0 || status >= 500) {
@@ -688,27 +715,49 @@
     }, interval * 1000);
   }
   function withToken(done) {
-    if (accessToken && expiresAt > new Date().getTime() + 60000) { done(null, accessToken); return; }
-    if (!refreshToken) { done('Connect your private Google Drive account first.'); return; }
+    if (accessToken && expiresAt > new Date().getTime() + 60000) {
+      done(null, accessToken);
+      return;
+    }
+    if (!refreshToken) {
+      done('Connect your private Google Drive account first.');
+      return;
+    }
+
     pairPhoneHelper(function (pairError, baseUrl, bridgeToken) {
       if (pairError) { done(pairError); return; }
-      request('POST', baseUrl + '/api/google/token', formEncode({
-      client_id: clientId,
-      refresh_token: refreshToken,
-      grant_type: 'refresh_token'
-    }), function (status, data) {
-      if (status >= 200 && status < 300 && data.access_token) {
-        accessToken = data.access_token;
-        expiresAt = new Date().getTime() + (parseInt(data.expires_in || '3600', 10) * 1000);
-        saveTokens();
-        done(null, accessToken);
-      } else {
-        accessToken = ''; refreshToken = ''; expiresAt = 0; saveTokens();
-        done('Google session expired. Sign in again.');
-      }
-      }, { 'Authorization': 'Bearer ' + bridgeToken });
+      refreshThroughPhone(baseUrl, bridgeToken, false);
     });
+
+    function refreshThroughPhone(baseUrl, bridgeToken, retried) {
+      request('POST', baseUrl + '/api/google/token', formEncode({
+        client_id: clientId,
+        refresh_token: refreshToken,
+        grant_type: 'refresh_token'
+      }), function (status, data) {
+        if (status === 401 && !retried) {
+          pairPhoneHelper(function (retryError, retryUrl, retryToken) {
+            if (retryError) { done(retryError); return; }
+            refreshThroughPhone(retryUrl, retryToken, true);
+          }, true);
+          return;
+        }
+        if (status >= 200 && status < 300 && data.access_token) {
+          accessToken = data.access_token;
+          expiresAt = new Date().getTime() + (parseInt(data.expires_in || '3600', 10) * 1000);
+          saveTokens();
+          done(null, accessToken);
+        } else {
+          accessToken = '';
+          refreshToken = '';
+          expiresAt = 0;
+          saveTokens();
+          done('Google session refresh failed: ' + (data.error_description || data.error || status) + '. Sign in again.');
+        }
+      }, { 'Authorization': 'Bearer ' + bridgeToken });
+    }
   }
+
   function loadPicker(done) {
     if (pickerReady && window.google && window.google.picker) { done(); return; }
     if (pickerLoading) { setTimeout(function () { loadPicker(done); }, 500); return; }
@@ -791,19 +840,31 @@
     for (i = recent.length - 1; i >= 0; i--) if (trackKey(recent[i]) === key) recent.splice(i, 1);
     recent.unshift(savedTrackReference(track));
     if (recent.length > 30) recent.length = 30;
-    saveCollections(); render();
+    saveCollections();
+    render();
     retryingPrivate = false;
-    if (track.phoneRemote) {
-      startAudio(track, track.phoneUrl + '/api/audio/' + encodeURIComponent(track.id) + '?session=' + encodeURIComponent(track.phoneToken));
-    } else if (track.phoneRelay) {
-      var relayUrl = track.phoneUrl + '/api/drive/public/audio/' + encodeURIComponent(track.id) +
-        '?session=' + encodeURIComponent(track.phoneToken) + '&key=' + encodeURIComponent(track.apiKey);
-      if (track.resourceKey) relayUrl += '&resourcekey=' + encodeURIComponent(track.resourceKey);
-      startAudio(track, relayUrl);
+
+    if (track.phoneRemote || track.phoneRelay) {
+      pairPhoneHelper(function (pairError, baseUrl, token) {
+        if (pairError) { say(pairError, true); return; }
+        track.phoneUrl = baseUrl;
+        track.phoneToken = token;
+        saveQueue();
+        if (track.phoneRelay) {
+          var relayUrl = baseUrl + '/api/drive/public/audio/' + encodeURIComponent(track.id) +
+            '?session=' + encodeURIComponent(token) + '&key=' + encodeURIComponent(track.apiKey);
+          if (track.resourceKey) relayUrl += '&resourcekey=' + encodeURIComponent(track.resourceKey);
+          startAudio(track, relayUrl);
+        } else {
+          startAudio(track, baseUrl + '/api/audio/' + encodeURIComponent(track.id) +
+            '?session=' + encodeURIComponent(token));
+        }
+      });
     } else if (track.private) {
       withToken(function (error, token) {
         if (error) { say(error, true); return; }
-        startAudio(track, 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(track.id) + '?alt=media&access_token=' + encodeURIComponent(token));
+        startAudio(track, 'https://www.googleapis.com/drive/v3/files/' +
+          encodeURIComponent(track.id) + '?alt=media&access_token=' + encodeURIComponent(token));
       });
     } else {
       var publicUrl = 'https://drive.google.com/uc?export=download&id=' + encodeURIComponent(track.id);
@@ -811,6 +872,7 @@
       startAudio(track, publicUrl);
     }
   }
+
   function startAudio(track, url) {
     audio.src = url;
     say('Loading ' + track.name + '…');
