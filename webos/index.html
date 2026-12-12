@@ -688,6 +688,25 @@ body.theme-verdant .public-source-item.editing{border-color:rgba(169,236,114,.45
 body.theme-verdant .public-source-name{color:#e8f2e0}
 body.theme-verdant .public-source-meta{color:#8fa392}
 body.theme-verdant .public-source-rename{border-color:rgba(169,236,114,.45);background:#131d1a;color:#eef5e8}
+/* Mornye 2.0 — queue actions, jump flash, sleep chip. */
+.up-next-row{display:flex;align-items:center;margin:3px 0}
+.up-next-row .up-next-item{flex:1;min-width:0;margin:0}
+.up-next-action{width:26px;min-width:26px;min-height:30px;margin-left:3px;padding:0;border:1px solid transparent;border-radius:4px;background:transparent;color:#b7a8a2;font-size:13px}
+.up-next-action:hover{color:#e8d2c4}
+.up-next-action:focus{border-color:rgba(255,117,88,.4);background:rgba(255,117,88,.12);color:#ff967e}
+.up-next-action.play-next{font-size:11px;font-weight:bold}
+@keyframes jumpflash{0%,100%{box-shadow:inset 3px 0 #ff7558}50%{box-shadow:inset 3px 0 #ff7558,0 0 0 3px rgba(255,117,88,.35)}}
+.track-item.jump-flash{animation:jumpflash 1.6s ease}
+.sleep-chip{display:inline-block;margin-left:12px;padding:3px 10px;border:1px solid rgba(255,117,88,.4);border-radius:12px;color:#ffb9a4;font-size:10px;letter-spacing:1.4px}
+body.theme-sleek .up-next-action{color:#8fa3b4}
+body.theme-sleek .up-next-action:hover{color:#d6e9f5}
+body.theme-sleek .up-next-action:focus{border-color:rgba(76,194,255,.4);background:rgba(76,194,255,.12);color:#6fd2ff}
+body.theme-sleek .track-item.jump-flash{animation-name:jumpflash}
+body.theme-sleek .sleep-chip{border-color:rgba(76,194,255,.4);color:#a8ddff}
+body.theme-verdant .up-next-action{color:#8fa392}
+body.theme-verdant .up-next-action:hover{color:#d3ead0}
+body.theme-verdant .up-next-action:focus{border-color:rgba(169,236,114,.4);background:rgba(169,236,114,.12);color:#bdf794}
+body.theme-verdant .sleep-chip{border-color:rgba(169,236,114,.4);color:#cdebb0}
 
 </style>
 </head>
@@ -796,12 +815,12 @@ body.theme-verdant .public-source-rename{border-color:rgba(169,236,114,.45);back
         <span class="eyebrow">UP NEXT</span>
         <h1 style="font-size:32px;margin:7px 0 4px">Play Queue</h1>
         <p class="page-intro" id="queue-summary">Your listening session, in order.</p>
-        <div class="section-row"><h2>Coming up</h2><div class="push"></div><button class="text-button" id="shuffle-queue">SHUFFLE</button><button class="text-button" id="repeat-queue">REPEAT OFF</button><button class="text-button" id="clear-queue">CLEAR QUEUE</button></div>
+        <div class="section-row"><h2>Coming up</h2><div class="push"></div><button class="text-button" id="jump-current">JUMP TO PLAYING</button><button class="text-button" id="shuffle-queue">SHUFFLE</button><button class="text-button" id="repeat-queue">REPEAT OFF</button><button class="text-button" id="clear-queue">CLEAR QUEUE</button></div>
         <div id="queue" class="track-list"><div class="empty-state">Your tracks will appear here.</div></div>
       </section>
 
       <section class="page" id="page-player">
-        <div class="player-heading-line"><span>THE LISTENING ROOM / SIDE A</span><button class="text-button" id="player-open-lyrics">LYRICS</button><button class="text-button" id="player-open-queue">UP NEXT ↗</button></div>
+        <div class="player-heading-line"><span>THE LISTENING ROOM / SIDE A</span><span class="sleep-chip" id="sleep-chip" style="display:none">SLEEP</span><button class="text-button" id="player-open-lyrics">LYRICS</button><button class="text-button" id="player-open-queue">UP NEXT ↗</button></div>
         <div class="player-layout">
         <div class="player-screen">
           <div class="player-art-wrap">
@@ -813,7 +832,7 @@ body.theme-verdant .public-source-rename{border-color:rgba(169,236,114,.45);back
             <h1 id="now-title">Choose your music</h1>
             <p id="now-subtitle">Add a track or connect a library to start listening.</p>
             <div class="player-source-line"><span class="live-dot"></span> SOURCE <strong id="now-source">YOUR DRIVE LIBRARY</strong><span class="format-badge" id="now-format" style="display:none"></span></div>
-            <div class="button-row player-action-row"><button id="full-like" class="button button-quiet">♡ &nbsp; Add to favorites</button><button id="full-shuffle" class="button button-quiet">Shuffle off</button><button id="full-repeat" class="button button-quiet">Repeat off</button></div>
+            <div class="button-row player-action-row"><button id="full-play-next" class="button button-quiet">+▶ &nbsp; Play next</button><button id="full-like" class="button button-quiet">♡ &nbsp; Add to favorites</button><button id="full-shuffle" class="button button-quiet">Shuffle off</button><button id="full-repeat" class="button button-quiet">Repeat off</button><button id="full-sleep" class="button button-quiet">Sleep off</button></div>
             <button class="np-lyrics" id="np-lyrics" title="Open the full lyrics view"><span class="np-lyrics-dot" aria-hidden="true"></span><span class="np-lyrics-body"><span class="np-lyrics-line np-lyrics-active" id="np-lyrics-line-0">Open the full lyrics view</span><span class="np-lyrics-line" id="np-lyrics-line-1"></span><span class="np-lyrics-line" id="np-lyrics-line-2"></span></span><span class="np-lyrics-open">OPEN ↗</span></button>
             <div class="player-controls-large">
               <div class="timeline-row"><span id="full-current-time" class="time-label">0:00</span><input id="full-seek" class="range" type="range" min="0" max="1000" value="0" step="1" aria-label="Seek playback"><span id="full-duration" class="time-label">0:00</span></div>

@@ -22,6 +22,7 @@
   var activeTheme = 'afterhours', navStack = [], sideHideTimer = null, lyricsNodes = [], lyricsBuiltKey = '';
   var coverCache = {}, coverOrder = [], phonePanelOpen = false;
   var publicSources = [], sourceScanning = {}, railMode = 'auto', pointerOnRail = false;
+  var sleepMinutes = 0, sleepAt = 0, sleepTimerId = null, sleepBaseVolume = 0.8;
 
   function say(message, error) {
     $('status').textContent = message;
@@ -770,6 +771,7 @@
         row.appendChild(next);
       }
       if (targetId === 'queue') {
+        row.setAttribute('data-qindex', i);
         up = document.createElement('button');
         up.className = 'track-action move';
         up.textContent = '↑';
@@ -808,7 +810,7 @@
     say('Coming up next: ' + (track.name || 'Untitled') + '.');
   }
   function moveQueueTrack(at, direction) {
-    var to = at + direction, moving;
+    var to = at + direction, moving, row, moves, upNode;
     if (at < 0 || at >= queue.length || to < 0 || to >= queue.length) return;
     moving = queue.splice(at, 1)[0];
     queue.splice(to, 0, moving);
@@ -817,6 +819,59 @@
     else if (at > current && to <= current) current++;
     saveQueue(); render();
     say('Moved ' + (moving.name || 'the track') + (direction < 0 ? ' up' : ' down') + ' in the queue.');
+    /* Keep Magic Remote focus on the moved row so arrow presses keep walking it up or down. */
+    row = document.querySelector('#queue .track-item[data-qindex="' + to + '"]');
+    if (row) {
+      moves = row.querySelectorAll('.move');
+      if (moves.length) moves[direction < 0 ? 0 : 1].focus();
+      return;
+    }
+    upNode = document.querySelector('#up-next-list .up-next-row[data-qindex="' + to + '"]');
+    if (upNode) {
+      moves = upNode.querySelectorAll('.move');
+      if (moves.length) moves[direction < 0 ? 0 : 1].focus();
+    }
+  }
+  function jumpToCurrentTrack() {
+    var row = document.querySelector('#queue .track-item.active'), host = document.querySelector('.page-host');
+    if (!row) { say('Nothing is playing right now.'); return; }
+    if (host) {
+      host.scrollTop += row.getBoundingClientRect().top - host.getBoundingClientRect().top - host.clientHeight / 2 + 40;
+    }
+    if (row.className.indexOf('jump-flash') === -1) row.className += ' jump-flash';
+    window.setTimeout(function () {
+      row.className = row.className.replace(' jump-flash', '').replace('jump-flash', '');
+    }, 1800);
+    say('Jumped to the playing track.');
+  }
+  function startSleepTimer(minutes) {
+    sleepMinutes = minutes;
+    sleepAt = Date.now() + minutes * 60000;
+    sleepBaseVolume = Number($('full-volume').value) || 0.8;
+    if (sleepTimerId) clearInterval(sleepTimerId);
+    sleepTimerId = window.setInterval(tickSleepTimer, 1000);
+    updatePlayerUi();
+    say('Sleep timer set for ' + minutes + ' minutes. Playback fades out near the end.');
+  }
+  function cancelSleepTimer(message) {
+    if (sleepTimerId) { clearInterval(sleepTimerId); sleepTimerId = null; }
+    sleepMinutes = 0; sleepAt = 0;
+    audio.volume = Number($('full-volume').value) || 0.8;
+    updatePlayerUi();
+    if (message !== false) say('Sleep timer cancelled.');
+  }
+  function tickSleepTimer() {
+    var remaining = sleepAt - Date.now(), fade, chip;
+    if (remaining <= 0) {
+      audio.pause();
+      cancelSleepTimer(false);
+      say('Sleep timer ended. Playback paused.');
+      return;
+    }
+    fade = Math.min(1, remaining / 20000);
+    audio.volume = Math.max(0, sleepBaseVolume * fade);
+    chip = $('sleep-chip');
+    if (chip) chip.textContent = 'SLEEP ' + formatTime(remaining / 1000);
   }
   function removeQueueTrack(index) {
     if (index < 0 || index >= queue.length) return;
@@ -1013,14 +1068,19 @@
     $('full-shuffle').textContent = shuffleOn ? 'Shuffle on' : 'Shuffle off';
     $('repeat-queue').textContent = repeatMode === 1 ? 'REPEAT ALL' : (repeatMode === 2 ? 'REPEAT ONE' : 'REPEAT OFF');
     $('full-repeat').textContent = repeatMode === 1 ? 'Repeat all' : (repeatMode === 2 ? 'Repeat one' : 'Repeat off');
+    $('full-sleep').textContent = sleepMinutes ? ('Sleep · ' + sleepMinutes + ' min') : 'Sleep off';
+    $('sleep-chip').style.display = sleepMinutes ? '' : 'none';
     syncBodyClass();
   }
   function renderUpNext() {
-    var root = $('up-next-list'), start = current >= 0 ? current + 1 : 0, count = 0, i, button, index, copy, name, source, item, art, cachedCover;
+    var root = $('up-next-list'), start = current >= 0 ? current + 1 : 0, count = 0, i, row, button, index, copy, name, source, item, art, cachedCover, action;
     if (!root) return;
     while (root.firstChild) root.removeChild(root.firstChild);
     for (i = start; i < queue.length && count < 6; i++) {
       item = queue[i]; count++;
+      row = document.createElement('div');
+      row.className = 'up-next-row';
+      row.setAttribute('data-qindex', i);
       button = document.createElement('button'); button.className = 'up-next-item';
       index = document.createElement('span'); index.className = 'up-next-index'; index.textContent = (count < 10 ? '0' : '') + count;
       cachedCover = coverCache[trackKey(item)] || '';
@@ -1034,7 +1094,23 @@
       source.textContent = item.phoneRemote ? 'PHONE LIBRARY' : (item.private ? 'PRIVATE DRIVE' : 'SHARED DRIVE');
       copy.appendChild(name); copy.appendChild(source); button.appendChild(index); button.appendChild(art); button.appendChild(copy);
       button.addEventListener('click', (function (at) { return function () { play(at); }; }(i)));
-      root.appendChild(button);
+      row.appendChild(button);
+      action = document.createElement('button');
+      action.type = 'button'; action.className = 'up-next-action play-next'; action.textContent = '+▶';
+      action.title = 'Play next'; action.setAttribute('aria-label', 'Play next');
+      action.addEventListener('click', (function (at) { return function () { playNextTrack(queue[at]); }; }(i)));
+      row.appendChild(action);
+      action = document.createElement('button');
+      action.type = 'button'; action.className = 'up-next-action move'; action.textContent = '↑';
+      action.title = 'Move up in queue'; action.setAttribute('aria-label', 'Move up in queue');
+      action.addEventListener('click', (function (at) { return function () { moveQueueTrack(at, -1); }; }(i)));
+      row.appendChild(action);
+      action = document.createElement('button');
+      action.type = 'button'; action.className = 'up-next-action move'; action.textContent = '↓';
+      action.title = 'Move down in queue'; action.setAttribute('aria-label', 'Move down in queue');
+      action.addEventListener('click', (function (at) { return function () { moveQueueTrack(at, 1); }; }(i)));
+      row.appendChild(action);
+      root.appendChild(row);
     }
     $('up-next-count').textContent = count + (count === 1 ? ' track after this' : ' tracks after this');
     if (!count) {
@@ -2019,7 +2095,7 @@
     }
     queue = nextQueue; saveQueue(); render(); play(0);
   }
-  function changeVolume() { audio.volume = Number($('full-volume').value); }
+  function changeVolume() { var v = Number($('full-volume').value); sleepBaseVolume = v; audio.volume = v; }
   var navButtons = document.querySelectorAll('.nav-button'), navIndex;
   for (navIndex = 0; navIndex < navButtons.length; navIndex++) {
     navButtons[navIndex].addEventListener('click', (function (node) { return function () { setPage(node.getAttribute('data-page')); }; }(navButtons[navIndex])));
@@ -2098,6 +2174,19 @@
   $('full-shuffle').addEventListener('click', toggleShuffle);
   $('repeat-queue').addEventListener('click', cycleRepeat);
   $('full-repeat').addEventListener('click', cycleRepeat);
+  $('jump-current').addEventListener('click', jumpToCurrentTrack);
+  $('full-play-next').addEventListener('click', function () {
+    if (current < 0 || !queue[current]) { say('Nothing is playing yet.'); return; }
+    queue.splice(current + 1, 0, savedTrackReference(queue[current]));
+    saveQueue(); render();
+    say('Playing again next: ' + (queue[current].name || 'this track') + '.');
+  });
+  $('full-sleep').addEventListener('click', function () {
+    if (!sleepMinutes) startSleepTimer(15);
+    else if (sleepMinutes === 15) startSleepTimer(30);
+    else if (sleepMinutes === 30) startSleepTimer(60);
+    else cancelSleepTimer();
+  });
   $('favorites-play-all').addEventListener('click', playFavorites);
   $('search-input').addEventListener('input', renderSearch);
   $('search-input').addEventListener('keydown', function (e) {
