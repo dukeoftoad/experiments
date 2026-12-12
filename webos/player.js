@@ -23,6 +23,7 @@
   var activeTheme = 'afterhours', navStack = [], sideHideTimer = null, lyricsNodes = [], lyricsBuiltKey = '';
   var coverCache = {}, coverOrder = [], phonePanelOpen = false;
   var publicSources = [], sourceScanning = {}, railMode = 'auto', pointerOnRail = false;
+  var listSignatures = {}, favoritesVersion = 0, coverVersion = 0;
   var sleepMinutes = 0, sleepAt = 0, sleepTimerId = null, sleepBaseVolume = 0.8;
   var lyricsSize = 'm';
 
@@ -228,6 +229,7 @@
   function cacheCover(key, dataUrl) {
     if (!key || !dataUrl) return;
     coverCache[key] = dataUrl;
+    coverVersion++;
     if (coverOrder.indexOf(key) === -1) coverOrder.push(key);
     var size = 0, k, i;
     for (k in coverCache) if (coverCache.hasOwnProperty(k)) size += coverCache[k].length;
@@ -804,6 +806,7 @@
     var i, key = trackKey(track), found = false;
     for (i = favorites.length - 1; i >= 0; i--) if (trackKey(favorites[i]) === key) { favorites.splice(i, 1); found = true; }
     if (!found) favorites.unshift(savedTrackReference(track));
+    favoritesVersion++;
     saveCollections(); render(); say(found ? 'Removed from favorites.' : 'Added to favorites.');
   }
   function coverTone(track) {
@@ -818,11 +821,52 @@
     else result = name.substring(0, 2);
     return (result || 'MO').toUpperCase();
   }
+  function updateListActive(targetId, items) {
+    /* Surgical refresh when only the playing position moved: toggle the active
+       row class and swap its cover instead of rebuilding hundreds of rows. */
+    var root = $(targetId), rows, i, row, item, at, cover, art, wasActive;
+    var indexByKey = {}, key;
+    if (!root) return;
+    rows = root.children;
+    for (i = 0; i < queue.length; i++) {
+      key = trackKey(queue[i]);
+      if (indexByKey[key] === undefined) indexByKey[key] = i;
+    }
+    for (i = 0; i < rows.length; i++) {
+      row = rows[i];
+      item = items[i];
+      if (!item || row.className.indexOf('track-item') === -1) continue;
+      key = trackKey(item);
+      at = indexByKey[key] === undefined ? -1 : indexByKey[key];
+      wasActive = row.className.indexOf(' active') !== -1;
+      if (wasActive !== (at === current)) {
+        row.className = wasActive ? row.className.replace(' active', '') : row.className + ' active';
+        cover = row.querySelector('.track-cover');
+        if (cover) {
+          art = at === current ? resolvedArt(item) : (coverCache[key] || '');
+          cover.className = 'track-cover sleeve-art sleeve-tone-' + coverTone(item) + (art ? ' has-embedded-cover' : '');
+          cover.style.backgroundImage = art ? "url('" + art + "')" : '';
+          cover.textContent = art ? '' : coverInitials(item);
+        }
+      }
+    }
+  }
   function renderTrackList(targetId, items) {
     var root = $(targetId), i, track, row, main, index, cover, copy, name, source, like, queuedIndex, cachedCover;
     var compact = targetId === 'home-favorites';
     var next, remove, up, down;
     if (!root) return;
+    /* Rebuilding long lists is the TV's biggest lag source; skip when nothing
+       visible changed, and surgically update rows when only playback moved. */
+    var sigKeys = [];
+    for (i = 0; i < items.length; i++) sigKeys.push(trackKey(items[i]));
+    var sig = { keys: sigKeys.join(','), fav: favoritesVersion, cov: coverVersion, art: currentCoverDataUrl ? 'A' : '', cur: current };
+    var prev = listSignatures[targetId];
+    if (prev && prev.keys === sig.keys && prev.fav === sig.fav && prev.cov === sig.cov && prev.art === sig.art) {
+      if (prev.cur !== sig.cur) { updateListActive(targetId, items); prev.cur = sig.cur; }
+      return;
+    }
+    listSignatures[targetId] = sig;
     while (root.firstChild) root.removeChild(root.firstChild);
     if (!items || !items.length) {
       var empty = document.createElement('div');
@@ -1291,6 +1335,7 @@
     syncBodyClass();
     if (page === 'search') window.setTimeout(function () { $('search-input').focus(); }, 40);
     if (page === 'player' && focusInMini) window.setTimeout(function () { if ($('full-play-pause')) $('full-play-pause').focus(); }, 60);
+    if (page === 'lyrics') highlightActiveLyric(true);
   }
   function driveLinkInfo(value) {
     var s = String(value || '').replace(/^\s+|\s+$/g, ''), m, resource = '';
@@ -2165,16 +2210,18 @@
       node = document.createElement('div'); node.className = 'lyrics-plain'; node.textContent = currentLyrics; root.appendChild(node);
     }
   }
-  function highlightActiveLyric() {
+  function highlightActiveLyric(force) {
     var seconds, activeIndex = -1, i, root;
     if (!lyricsNodes.length || !currentTimedLyrics.length) return;
     seconds = audio && isFinite(audio.currentTime) ? audio.currentTime : 0;
     for (i = 0; i < currentTimedLyrics.length; i++) if (currentTimedLyrics[i].time <= seconds) activeIndex = i;
-    if (activeIndex === lastActiveLyric) return;
+    if (activeIndex === lastActiveLyric && !force) return;
+    /* Only the leaving and entering lines change, never the whole column. */
+    if (lastActiveLyric >= 0 && lyricsNodes[lastActiveLyric] && lastActiveLyric !== activeIndex) lyricsNodes[lastActiveLyric].className = 'lyrics-line';
+    if (activeIndex >= 0 && lyricsNodes[activeIndex]) lyricsNodes[activeIndex].className = 'lyrics-line active';
     lastActiveLyric = activeIndex;
-    for (i = 0; i < lyricsNodes.length; i++) lyricsNodes[i].className = 'lyrics-line' + (i === activeIndex ? ' active' : '');
     root = $('lyrics-content');
-    if (activeIndex >= 0 && lyricsNodes[activeIndex] && root) {
+    if ((force || page === 'lyrics') && activeIndex >= 0 && lyricsNodes[activeIndex] && root) {
       /* Hold the active line centered in the view. */
       root.scrollTop = Math.max(0, lyricsNodes[activeIndex].offsetTop - root.offsetTop - (root.clientHeight / 2) + (lyricsNodes[activeIndex].clientHeight / 2));
     }
