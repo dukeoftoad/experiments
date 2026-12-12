@@ -22,7 +22,7 @@ The Android client package/signature must match the installed APK. A debug APK c
 
 ## Use
 
-1. Open Mornye Setup and enter the **TV OAuth client ID**, **Google API key** and numeric **Google Cloud project number**. Select **Save TV configuration**.
+1. Open Mornye Setup and enter the **TV OAuth client ID**, **TV OAuth client secret**, **Google API key** and numeric **Google Cloud project number**. Select **Save TV configuration**.
 2. Select **Grant Google Drive permission**. Android opens Google's account/consent flow for the `drive.file` scope. Complete the grant. This permission belongs to the Android companion; it is separate from the TV OAuth device sign-in.
 3. Select **Choose audio from Drive**. Android opens its multi-document picker. Choose the **Drive** provider and select one or more audio files. The Drive app/provider must be installed and signed in. Android gives Mornye read access only to the specific URIs selected.
 4. Select **Start helper**. Mornye Setup shows its local helper URL, QR code and 8-digit pairing code.
@@ -34,7 +34,7 @@ The picker is Android's native document picker, not the hosted Google Picker Jav
 
 ## TV Google sign-in and public folders
 
-The phone helper relays the TV's Google device-code/token requests and public Drive metadata/folder-list requests. This allows the older webOS browser to use the phone's current TLS/network stack. The TV still shows Google's verification code and receives its own Google access/refresh tokens. The phone helper relays the Google response in memory and does not persist the TV tokens.
+The phone helper relays the TV's Google device-code/token requests and public Drive metadata/folder-list requests. This allows the older webOS browser to use the phone's current TLS/network stack. The TV still shows Google's verification code and receives its own Google access/refresh tokens. The TV client secret is imported over the paired LAN connection and sent to Google's token endpoint; the phone helper relays the response in memory and does not persist the TV tokens.
 
 For public folders, share the folder as **Anyone with the link – Viewer** and retain the original URL's `resourcekey=` parameter. Mornye sends the matching `X-Goog-Drive-Resource-Keys` header when needed.
 
