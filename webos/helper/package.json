@@ -1,0 +1,17 @@
+{
+  "name": "mornye-link-helper",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local companion host for Mornye Music on legacy LG webOS TVs",
+  "main": "server.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "check": "node --check server.js && node --check remote.js"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4"
+  }
+}
