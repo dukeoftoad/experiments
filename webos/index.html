@@ -503,6 +503,59 @@ button:disabled{opacity:.38}
   .button{border-radius:13px}
 }
 
+
+/* Aurora Glass side rail and legacy remote usability */
+.sidebar{
+  background:
+    radial-gradient(ellipse at 15% 0%,rgba(80,157,150,.16),rgba(80,157,150,0) 46%),
+    linear-gradient(180deg,rgba(14,28,40,.97),rgba(8,17,29,.98));
+  border-right:1px solid rgba(203,239,236,.17);
+  box-shadow:8px 0 28px rgba(0,0,0,.16),inset -1px 0 0 rgba(255,255,255,.035);
+  overflow-y:auto;
+  overflow-x:hidden;
+}
+.nav-settings-label{
+  margin-top:22px;
+  padding-top:15px;
+  border-top:1px solid rgba(204,237,235,.12);
+}
+.nav-settings{
+  min-height:55px;
+  border-color:rgba(195,237,225,.10);
+  background:linear-gradient(120deg,rgba(255,255,255,.035),rgba(95,148,157,.07));
+}
+.nav-settings.active{
+  border-color:rgba(174,241,218,.30);
+  background:linear-gradient(115deg,rgba(116,224,188,.22),rgba(96,149,184,.16));
+}
+.nav-settings .nav-icon{color:#b3d7d0}
+.nav-settings:focus{
+  background:linear-gradient(115deg,rgba(116,224,188,.28),rgba(96,149,184,.20));
+}
+.sidebar-bottom{
+  border-top-color:rgba(211,244,243,.14);
+  color:#8ba6ad;
+}
+.page-host::-webkit-scrollbar,.sidebar::-webkit-scrollbar{width:7px}
+.page-host::-webkit-scrollbar-track,.sidebar::-webkit-scrollbar-track{background:rgba(4,12,20,.22)}
+.page-host::-webkit-scrollbar-thumb,.sidebar::-webkit-scrollbar-thumb{
+  border-radius:8px;
+  background:rgba(164,218,207,.30);
+  border:1px solid rgba(225,255,246,.12);
+}
+@media(max-height:790px){
+  .sidebar{padding-top:14px;padding-bottom:10px}
+  .brand{margin-bottom:17px}
+  .nav-button{min-height:45px;margin:3px 0}
+  .nav-settings-label{margin-top:13px;padding-top:10px}
+  .sidebar-bottom{font-size:10px;padding-top:9px}
+}
+@media(max-width:1050px){
+  .sidebar{width:166px;min-width:166px;padding-left:9px;padding-right:9px}
+  .nav-button{min-height:45px;padding-left:8px;padding-right:8px;font-size:13px}
+  .nav-icon{width:24px;font-size:18px}
+}
+
 </style>
 </head>
 <body>
@@ -521,6 +574,8 @@ button:disabled{opacity:.38}
       <button class="nav-button" id="nav-queue" data-page="queue"><span class="nav-icon">☷</span>Play Queue</button>
       <button class="nav-button" id="nav-player" data-page="player"><span class="nav-icon">♫</span>Now Playing</button>
     </nav>
+    <div class="nav-label nav-settings-label">PREFERENCES</div>
+    <button class="nav-button nav-settings" id="nav-settings" data-page="settings"><span class="nav-icon">⚙</span>Settings</button>
     <div class="sidebar-bottom">Made for the big screen<br>Use the Magic Remote to navigate</div>
   </aside>
 
