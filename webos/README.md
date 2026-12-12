@@ -1,6 +1,6 @@
 # Mornye Music for LG webOS TV
 
-Mornye Music is a music player for LG webOS TVs, designed for the big screen and Magic Remote. Version **1.6.0** adds an Android-assisted Google connection path: Mornye Setup grants Google Drive permission on Android, provides a native multi-file audio picker, and runs a paired local helper for the TV's Google device-flow requests, public-folder scans and phone-selected music streams. The TV keeps its own playback session; the phone's Google access token is never transferred to the TV.
+Mornye Music is a music player for LG webOS TVs, designed for the big screen and Magic Remote. Version **1.6.1** adds the TV OAuth client-secret field required by Google's device-token exchange, and includes it in the paired phone setup import. It also provides the Android-assisted Google connection path, native multi-file audio picker, paired local helper, public-folder resource-key support and phone-selected music streams. The phone's Android Google permission token stays on the phone; the TV receives its own device-flow session.
 
 ## Features
 
@@ -22,7 +22,7 @@ Use one Google Cloud project for the Drive API and the two separate OAuth client
 
 1. Enable **Google Drive API** and, when using the TV's optional Picker, **Google Picker API**.
 2. Configure the Google Auth Platform consent screen. While the app is in testing mode, add the Google account you will authorize as a test user.
-3. Create a TV OAuth client with application type **TVs and Limited Input devices**. This is the client ID entered in Mornye Music on the TV (or transferred from Mornye Setup). Do not replace it with an Android, Web or Desktop client.
+3. Create a TV OAuth client with application type **TVs and Limited Input devices**. Copy both its client ID and client secret; enter them on the TV or in Mornye Setup for transfer. The token exchange includes this client secret as required by Google's device-flow documentation. Do not replace this credential with an Android, Web or Desktop client.
 4. Create a separate OAuth client with application type **Android** for package `com.mornye.setup`. Add the SHA-1 signing-certificate fingerprint printed by the **Print Android APK signing certificate fingerprint** step in the GitHub Actions APK build. The Android permission screen uses this client; it is distinct from the TV device-flow client.
 5. Create an API key for Drive API requests and note the project's numeric project number. The same key is used by the Android helper and the optional TV Picker. Restrict it to the Drive API and (if used) Google Picker API. This version shares one key across the phone helper and TV Picker, so do not apply an Android-only or HTTP-referrer-only application restriction to that shared key.
 6. On the TV, open **Settings → Configure from Android phone**. The phone helper address is pre-filled as `http://192.168.1.20:8788`. Reserve that address for the phone in your router's DHCP settings so it remains stable. Open Settings and use **Test phone connection** to verify the helper before pairing.
