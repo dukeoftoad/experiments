@@ -12,7 +12,7 @@
   var EXT = /\.(mp3|m4a|aac|flac|wav|ogg|oga|opus|wma|aif|aiff)$/i;
   var queue = [], current = -1, seeking = false, accessToken = '', refreshToken = '';
   var favorites = [], recent = [], page = 'home', shuffleOn = false, repeatMode = 0;
-  var expiresAt = 0, clientId = '', publicApiKey = '', projectNumber = '';
+  var expiresAt = 0, clientId = '', tvClientSecret = '', publicApiKey = '', projectNumber = '';
   var pickerReady = false, pickerLoading = false, pollTimer = null, authDeviceCode = '';
   var phoneSessionToken = '', phoneSessionExpiresAt = 0, phoneSessionUrl = '';
   var audio = $('audio'), retryingPrivate = false;
@@ -63,7 +63,7 @@
     try {
       clientId = localStorage.getItem('mornye.drive.client_id') || '';
       publicApiKey = localStorage.getItem('mornye.webos.public_api_key') || '';
-      localStorage.removeItem('mornye.drive.client_secret');
+      tvClientSecret = localStorage.getItem('mornye.drive.tv_client_secret') || '';
       localStorage.removeItem('mornye.drive.api_key');
       projectNumber = localStorage.getItem('mornye.drive.project_number') || '';
       accessToken = localStorage.getItem('mornye.drive.access_token') || '';
@@ -87,6 +87,7 @@
     } catch (e) { queue = []; favorites = []; recent = []; }
     $('api-key').value = publicApiKey;
     $('client-id').value = clientId;
+    $('tv-client-secret').value = tvClientSecret;
     $('project-number').value = projectNumber;
     $('api-key').value = publicApiKey;
     $('folder-url').value = localStorage.getItem('mornye.webos.folder') || '';
@@ -96,9 +97,11 @@
   }
   function saveSettings() {
     clientId = $('client-id').value.replace(/^\s+|\s+$/g, '');
+    tvClientSecret = $('tv-client-secret').value.replace(/^\s+|\s+$/g, '');
     projectNumber = $('project-number').value.replace(/^\s+|\s+$/g, '');
     try {
       localStorage.setItem('mornye.drive.client_id', clientId);
+      localStorage.setItem('mornye.drive.tv_client_secret', tvClientSecret);
       localStorage.setItem('mornye.drive.project_number', projectNumber);
       publicApiKey = $('api-key').value.replace(/^\s+|\s+$/g, '');
       localStorage.setItem('mornye.webos.public_api_key', publicApiKey);
@@ -263,11 +266,12 @@
           done(config.error || 'The phone did not return Google setup values (' + configStatus + ').', true);
           return;
         }
-        if (!config.clientId || !config.apiKey || !/^[0-9]+$/.test(String(config.projectNumber || ''))) {
-          done('The phone app has incomplete Google setup. Save the client ID, API key and project number on the phone first.', true);
+        if (!config.clientId || !config.clientSecret || !config.apiKey || !/^[0-9]+$/.test(String(config.projectNumber || ''))) {
+          done('The phone app has incomplete Google setup. Save the TV client ID, client secret, API key and project number on the phone first.', true);
           return;
         }
         $('client-id').value = config.clientId;
+        $('tv-client-secret').value = config.clientSecret;
         $('api-key').value = config.apiKey;
         $('project-number').value = String(config.projectNumber);
         saveSettings();
@@ -661,7 +665,7 @@
 
   function connectPrivateDrive() {
     saveSettings();
-    if (!clientId) { say('Enter your Google TVs and Limited Input devices OAuth client ID.', true); return; }
+    if (!clientId || !tvClientSecret) { say('Enter the TV OAuth client ID and client secret from the TVs and Limited Input devices client in Google Cloud.', true); return; }
     if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
     say('Connecting through the Android helper before requesting a Google sign-in code…');
     pairPhoneHelper(function (pairError, baseUrl, bridgeToken) {
@@ -708,6 +712,7 @@
       pollTimer = null;
       request('POST', phoneSessionUrl + '/api/google/token', formEncode({
         client_id: clientId,
+        client_secret: tvClientSecret,
         device_code: authDeviceCode,
         grant_type: DEVICE_GRANT
       }), function (status, data) {
@@ -761,6 +766,7 @@
     function refreshThroughPhone(baseUrl, bridgeToken, retried) {
       request('POST', baseUrl + '/api/google/token', formEncode({
         client_id: clientId,
+        client_secret: tvClientSecret,
         refresh_token: refreshToken,
         grant_type: 'refresh_token'
       }), function (status, data) {
