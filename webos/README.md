@@ -70,7 +70,7 @@ From the repository root, create and inspect an IPK:
 sh webos/package.sh
 ```
 
-The script explicitly selects the `tv` profile, excludes developer-only README and shell files, packages with `ares-package --no-minify`, then inspects the result with `ares-package --info`. The default output is `dist/com.mornye.musicplayer_1.1.1_all.ipk`. Pass a different output directory as the first argument to `package.sh` to change the destination.
+The script explicitly selects the `tv` profile, stages only `appinfo.json`, `index.html`, `player.js`, `icon.png` and `largeIcon.png`, packages with `ares-package --no-minify`, then inspects the result with `ares-package --info`. Developer documentation and packaging scripts are not installed on the TV. The default output is `dist/com.mornye.musicplayer_1.1.1_all.ipk`. Pass a different output directory as the first argument to `package.sh` to change the destination.
 
 The GitHub Actions workflow `.github/workflows/webos-ipk.yml` performs the same metadata, icon, JavaScript, DOM-reference and legacy-layout checks, then uploads the `mornye-music-webos-ipk` artifact. A failed workflow without an assigned hosted runner does not produce an IPK; use the local CLI build if GitHub Actions is not enabled for the repository.
 
