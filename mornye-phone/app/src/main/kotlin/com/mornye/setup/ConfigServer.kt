@@ -334,7 +334,7 @@ class ConfigServer(context: Context) : NanoHTTPD(null, SetupService.PORT) {
         val response = newFixedLengthResponse(
             Status.lookup(416) ?: Status.BAD_REQUEST,
             "application/json; charset=utf-8",
-            "{\\"error\\":\\"Requested audio range is not available.\\"}"
+            "{\"error\":\"Requested audio range is not available.\"}"
         )
         response.addHeader("Content-Range", "bytes */$length")
         response.addHeader("Cache-Control", "no-store")
