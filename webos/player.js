@@ -311,10 +311,15 @@
     });
   }
   function signOut() {
-    if (accessToken) {
+    if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
+    authDeviceCode = '';
+    if (accessToken || refreshToken) {
       request('POST', 'https://oauth2.googleapis.com/revoke', formEncode({ token: refreshToken || accessToken }), null, function () {});
     }
-    accessToken = ''; refreshToken = ''; expiresAt = 0; authDeviceCode = '';
+    accessToken = ''; refreshToken = ''; expiresAt = 0;
+    var kept = [], qi;
+    for (qi = 0; qi < queue.length; qi++) if (!queue[qi].private) kept.push(queue[qi]);
+    queue = kept; saveQueue(); render();
     try {
       localStorage.removeItem('mornye.drive.access_token');
       localStorage.removeItem('mornye.drive.refresh_token');
