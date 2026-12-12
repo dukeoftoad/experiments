@@ -60,6 +60,8 @@ class ConfigServer(context: Context) : NanoHTTPD(null, SetupService.PORT) {
             session.method == Method.POST && session.uri == "/api/library/pair" -> pairLibrary(session)
             session.method == Method.GET && session.uri == "/api/library" -> getLibrary(session)
             session.method == Method.GET && session.uri.startsWith("/api/audio/") -> streamAudio(session)
+            session.method == Method.GET && session.uri.startsWith("/api/drive/public/audio/") -> streamPublicAudio(session)
+            session.method == Method.POST && session.uri == "/api/drive/public/get" -> proxyPublicFileMetadata(session)
             session.method == Method.POST && session.uri == "/api/google/device-code" -> proxyGoogle(session, "device/code")
             session.method == Method.POST && session.uri == "/api/google/token" -> proxyGoogle(session, "token")
             session.method == Method.POST && session.uri == "/api/google/revoke" -> proxyGoogle(session, "revoke")
@@ -336,6 +338,116 @@ class ConfigServer(context: Context) : NanoHTTPD(null, SetupService.PORT) {
         response.addHeader("Content-Range", "bytes */$length")
         response.addHeader("Cache-Control", "no-store")
         return response
+    }
+
+    private fun proxyPublicFileMetadata(session: IHTTPSession): Response {
+        if (!isLibraryAuthorized(session)) {
+            return json(Status.UNAUTHORIZED, error("Pair this TV with the phone helper first."))
+        }
+        val body = readBody(session)
+            ?: return json(Status.BAD_REQUEST, error("Send file ID and API key as JSON."))
+        val data = runCatching { JSONObject(body) }.getOrElse {
+            return json(Status.BAD_REQUEST, error("Invalid public-file request."))
+        }
+        val fileId = data.optString("fileId", "")
+        val apiKey = data.optString("apiKey", "")
+        val resourceKey = data.optString("resourceKey", "")
+        if (!fileId.matches(Regex("^[A-Za-z0-9_-]{10,}$")) || apiKey.isBlank()) {
+            return json(Status.BAD_REQUEST, error("The public file ID or Google API key is missing."))
+        }
+        val endpoint = Uri.parse("https://www.googleapis.com/drive/v3/files/$fileId").buildUpon()
+            .appendQueryParameter("fields", "id,name,mimeType,resourceKey")
+            .appendQueryParameter("key", apiKey)
+            .build()
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL(endpoint.toString()).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = GOOGLE_CONNECT_TIMEOUT_MS
+                readTimeout = GOOGLE_READ_TIMEOUT_MS
+                setRequestProperty("Accept", "application/json")
+                if (resourceKey.isNotBlank()) {
+                    setRequestProperty("X-Goog-Drive-Resource-Keys", "$fileId/$resourceKey")
+                }
+            }
+            val statusCode = connection.responseCode
+            val stream = if (statusCode in 200..299) connection.inputStream else connection.errorStream
+            val responseText = stream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() } ?: "{}"
+            val payload = runCatching { JSONObject(responseText) }.getOrElse {
+                error("Google Drive returned a non-JSON response ($statusCode).")
+            }
+            json(Status.lookup(statusCode) ?: Status.BAD_GATEWAY, payload)
+        } catch (exception: Exception) {
+            json(Status.BAD_GATEWAY, error("Phone could not reach Google Drive: ${exception.message ?: exception.javaClass.simpleName}"))
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    private fun streamPublicAudio(session: IHTTPSession): Response {
+        val presented = session.parameters["session"]?.firstOrNull() ?: ""
+        synchronized(pairingLock) {
+            if (libraryToken.isEmpty() ||
+                System.currentTimeMillis() > libraryTokenExpiresAt ||
+                !constantTimeEquals(presented, libraryToken)
+            ) {
+                return json(Status.UNAUTHORIZED, error("Phone library session expired. Pair the TV again."))
+            }
+        }
+        val fileId = session.uri.removePrefix("/api/drive/public/audio/").substringBefore("/")
+        val apiKey = session.parameters["key"]?.firstOrNull() ?: ""
+        val resourceKey = session.parameters["resourcekey"]?.firstOrNull() ?: ""
+        if (!fileId.matches(Regex("^[A-Za-z0-9_-]{10,}$")) || apiKey.isBlank()) {
+            return json(Status.BAD_REQUEST, error("Invalid public audio request."))
+        }
+        val endpoint = Uri.parse("https://www.googleapis.com/drive/v3/files/$fileId").buildUpon()
+            .appendQueryParameter("alt", "media")
+            .appendQueryParameter("key", apiKey)
+            .build()
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL(endpoint.toString()).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = GOOGLE_CONNECT_TIMEOUT_MS
+                readTimeout = GOOGLE_READ_TIMEOUT_MS
+                setRequestProperty("Accept", "*/*")
+                session.headers["range"]?.let { setRequestProperty("Range", it) }
+                if (resourceKey.isNotBlank()) {
+                    setRequestProperty("X-Goog-Drive-Resource-Keys", "$fileId/$resourceKey")
+                }
+            }
+            val statusCode = connection.responseCode
+            if (statusCode !in 200..299) {
+                val errorText = connection.errorStream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() } ?: "Google Drive returned HTTP $statusCode."
+                connection.disconnect()
+                val payload = runCatching { JSONObject(errorText) }.getOrElse {
+                    error("Google Drive audio request failed ($statusCode).")
+                }
+                return json(Status.lookup(statusCode) ?: Status.BAD_GATEWAY, payload)
+            }
+            val upstream = connection.inputStream
+            val wrapped = object : FilterInputStream(upstream) {
+                override fun close() {
+                    try { super.close() } finally { connection?.disconnect() }
+                }
+            }
+            val contentType = connection.contentType?.substringBefore(";")?.takeIf { it.isNotBlank() } ?: "audio/mpeg"
+            val contentLength = connection.getHeaderFieldLong("Content-Length", -1L)
+            val status = if (statusCode == 206) Status.PARTIAL_CONTENT else Status.OK
+            val response = if (contentLength >= 0) {
+                newFixedLengthResponse(status, contentType, wrapped, contentLength)
+            } else {
+                newChunkedResponse(status, contentType, wrapped)
+            }
+            connection.getHeaderField("Content-Range")?.let { response.addHeader("Content-Range", it) }
+            response.addHeader("Accept-Ranges", connection.getHeaderField("Accept-Ranges") ?: "bytes")
+            response.addHeader("Cache-Control", "no-store")
+            response.addHeader("X-Content-Type-Options", "nosniff")
+            response
+        } catch (exception: Exception) {
+            connection?.disconnect()
+            json(Status.BAD_GATEWAY, error("Phone could not stream this public Drive file: ${exception.message ?: exception.javaClass.simpleName}"))
+        }
     }
 
     /**
