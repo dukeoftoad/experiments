@@ -110,12 +110,12 @@ class MainActivity : ComponentActivity() {
                     .getAuthorizationResultFromIntent(result.data!!)
                 handleAuthorizationResult(authorization)
             } catch (error: Exception) {
-                pendingDriveFolderPicker = false
+                pendingDriveFolderAuthorization = false
                 driveFolderStatus.value = authorizationError(error)
             }
         } else {
-            pendingDriveFolderPicker = false
-            driveFolderStatus.value = "Google Drive folder selection was cancelled."
+            pendingDriveFolderAuthorization = false
+            driveFolderStatus.value = "Google Drive read-only access was cancelled."
         }
     }
 
@@ -782,7 +782,7 @@ private fun MornyeSetupScreen(
                 }
             }
             Spacer(Modifier.height(8.dp))
-            Text("Mornye Setup 1.3.0 · Android 8.0+ · Target API 36", color = Color(0xFF857B81), fontSize = 11.sp)
+            Text("Mornye Setup 1.4.0 · Android 8.0+ · Target API 36", color = Color(0xFF857B81), fontSize = 11.sp)
         }
         if (driveFolderBrowserOpen) {
             AlertDialog(
