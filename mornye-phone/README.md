@@ -16,7 +16,7 @@ Use the same Cloud project as Mornye Music, but create two distinct OAuth client
 1. Enable **Google Drive API** and configure the Google Auth Platform consent screen. Add the account as a test user while the consent screen is in testing mode.
 2. Create an OAuth client of type **Android** with package name `com.mornye.setup` and the SHA-1 certificate fingerprint printed in the **Print Android APK signing certificate fingerprint** step of the GitHub Actions APK build.
 3. Separately create the TV OAuth client of type **TVs and Limited Input devices**. This client ID is the value entered in Mornye Setup as **TV OAuth client ID**. Do not use the Android client ID for the TV app.
-4. Create a Google API key with Drive API enabled. The app uses it for public shared-folder lookups. The optional TV Picker also uses an API key; if one key is application-restricted to Android, use a separate key for the TV Picker.
+4. Create a Google API key with Drive API enabled. The same key is used by the phone helper for public shared-folder lookups and by the optional TV Picker running on the TV. Restrict it to the Drive API and (if used) Google Picker API, but do not add Android-only or HTTP-referrer-only application restrictions to this shared key.
 
 The Android client package/signature must match the installed APK. A debug APK can have a different signing fingerprint when it is built by a different CI runner; use the fingerprint printed for the APK you install.
 
