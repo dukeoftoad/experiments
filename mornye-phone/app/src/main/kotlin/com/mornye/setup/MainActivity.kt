@@ -489,10 +489,27 @@ private fun MornyeSetupScreen(
     selectedDriveFolderNames: List<String>,
     publicSourcesText: String,
     publicSourcesStatus: String,
+    driveFolderBrowserOpen: Boolean,
+    driveFolderBrowserBusy: Boolean,
+    driveFolderBrowserItems: List<DriveFolderBrowserItem>,
+    driveFolderBrowserError: String?,
+    driveFolderBrowserHasMore: Boolean,
+    selectedDriveFolders: Map<String, String>,
+    currentDriveFolderName: String,
+    canNavigateUp: Boolean,
+    currentDriveFolderIsSharedRoot: Boolean,
     onSavePublicSources: (String) -> Unit,
     onPickAudio: () -> Unit,
     onClearSelection: () -> Unit,
     onPickDriveFolders: () -> Unit,
+    onOpenDriveFolder: (DriveFolderBrowserItem) -> Unit,
+    onToggleDriveFolder: (DriveFolderBrowserItem) -> Unit,
+    onNavigateUpDriveFolder: () -> Unit,
+    onShowMyDrive: () -> Unit,
+    onShowSharedWithMe: () -> Unit,
+    onLoadMoreDriveFolders: () -> Unit,
+    onConfirmDriveFolders: () -> Unit,
+    onDismissDriveFolderBrowser: () -> Unit,
     onRescanDriveFolders: () -> Unit,
     onClearDriveFolders: () -> Unit
 ) {
@@ -538,14 +555,14 @@ private fun MornyeSetupScreen(
             ) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
                     Text("DRIVE FOLDERS FOR YOUR LG TV", color = Color(0xFFFF927A), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
-                    Text("Choose the music folders once. Mornye keeps your Google access on this phone.", fontWeight = FontWeight.SemiBold)
+                    Text("Browse your Drive on this phone and add music folders to the TV library.", fontWeight = FontWeight.SemiBold)
                     Text(
-                        "Sign in with Google, select one or more folders in Google's own picker, and Mornye scans their subfolders for audio. The TV receives only track details and a temporary local-network playback session — never your Google token.",
+                        "Google requires read-only access to Drive so Mornye can list music inside a folder. This permission technically covers all files in Drive; Mornye only indexes folders you select here and never edits or deletes Drive content. Your Google token stays on the phone.",
                         color = Color(0xFFB4A8A1),
                         fontSize = 12.sp
                     )
                     Button(onClick = onPickDriveFolders, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (selectedDriveFolderNames.isEmpty()) "Sign in & choose Drive folders" else "Change selected Drive folders")
+                        Text(if (selectedDriveFolderNames.isEmpty()) "Sign in & browse Drive folders" else "Change selected folders")
                     }
                     if (selectedDriveFolderNames.isNotEmpty()) {
                         Text("${selectedDriveFolderNames.size} approved folder(s) · ${DriveFolderLibrary.trackCount(context)} tracks", color = Color(0xFFB4A8A1), fontSize = 12.sp)
@@ -766,6 +783,95 @@ private fun MornyeSetupScreen(
             }
             Spacer(Modifier.height(8.dp))
             Text("Mornye Setup 1.3.0 · Android 8.0+ · Target API 36", color = Color(0xFF857B81), fontSize = 11.sp)
+        }
+        if (driveFolderBrowserOpen) {
+            AlertDialog(
+                onDismissRequest = onDismissDriveFolderBrowser,
+                title = { Text("Choose your music folders") },
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 420.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            "Select one or more folders. Mornye scans only the folders you add to this library. Google’s consent permission itself is read-only and covers all Drive files.",
+                            color = Color(0xFFB4A8A1),
+                            fontSize = 12.sp
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(onClick = onShowMyDrive) {
+                                Text("My Drive", fontWeight = if (!currentDriveFolderIsSharedRoot && currentDriveFolderName == "My Drive") FontWeight.Bold else FontWeight.Normal)
+                            }
+                            TextButton(onClick = onShowSharedWithMe) {
+                                Text("Shared with me", fontWeight = if (currentDriveFolderIsSharedRoot) FontWeight.Bold else FontWeight.Normal)
+                            }
+                        }
+                        if (canNavigateUp) {
+                            TextButton(onClick = onNavigateUpDriveFolder) { Text("‹ Back") }
+                        }
+                        Text(currentDriveFolderName, fontWeight = FontWeight.SemiBold, color = Color(0xFFFF927A))
+                        if (driveFolderBrowserBusy) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                CircularProgressIndicator()
+                            }
+                        } else if (driveFolderBrowserItems.isEmpty()) {
+                            Text(
+                                "No folders found here. Try another location or use Shared with me.",
+                                color = Color(0xFFB4A8A1),
+                                fontSize = 12.sp
+                            )
+                        } else {
+                            driveFolderBrowserItems.forEach { folder ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Checkbox(
+                                        checked = selectedDriveFolders.containsKey(folder.id),
+                                        onCheckedChange = { onToggleDriveFolder(folder) }
+                                    )
+                                    TextButton(
+                                        onClick = { onOpenDriveFolder(folder) },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(folder.name, maxLines = 1)
+                                    }
+                                    Text("›", color = Color(0xFFB4A8A1), fontSize = 20.sp)
+                                }
+                            }
+                        }
+                        if (driveFolderBrowserHasMore && !driveFolderBrowserBusy) {
+                            TextButton(onClick = onLoadMoreDriveFolders) { Text("Load more folders") }
+                        }
+                        Text(
+                            "${selectedDriveFolders.size} folder(s) selected",
+                            color = Color(0xFFFFD7CA),
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp
+                        )
+                        driveFolderBrowserError?.let {
+                            Text(it, color = Color(0xFFFFB6A7), fontSize = 12.sp)
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = onConfirmDriveFolders,
+                        enabled = selectedDriveFolders.isNotEmpty() && !driveFolderBrowserBusy
+                    ) {
+                        Text("Add selected folders")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = onDismissDriveFolderBrowser) { Text("Cancel") }
+                }
+            )
         }
     }
 }
