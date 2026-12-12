@@ -58,6 +58,10 @@ class ConfigServer(context: Context) : NanoHTTPD(null, SetupService.PORT) {
             session.method == Method.POST && session.uri == "/api/library/pair" -> pairLibrary(session)
             session.method == Method.GET && session.uri == "/api/library" -> getLibrary(session)
             session.method == Method.GET && session.uri.startsWith("/api/audio/") -> streamAudio(session)
+            session.method == Method.POST && session.uri == "/api/google/device-code" -> proxyGoogle(session, "device/code")
+            session.method == Method.POST && session.uri == "/api/google/token" -> proxyGoogle(session, "token")
+            session.method == Method.POST && session.uri == "/api/google/revoke" -> proxyGoogle(session, "revoke")
+            session.method == Method.POST && session.uri == "/api/drive/public/list" -> proxyPublicFolderList(session)
             else -> json(Status.NOT_FOUND, error("Not found."))
         }
     }
@@ -332,6 +336,102 @@ class ConfigServer(context: Context) : NanoHTTPD(null, SetupService.PORT) {
         return response
     }
 
+    /**
+     * The TV has an older Chromium/TLS stack. These fixed Google endpoints are relayed
+     * through the paired phone so the TV only needs to reach the phone on its LAN.
+     * The response is returned to the TV; OAuth tokens are not saved on the phone.
+     */
+    private fun proxyGoogle(session: IHTTPSession, endpoint: String): Response {
+        if (!isLibraryAuthorized(session)) {
+            return json(Status.UNAUTHORIZED, error("Pair this TV with the phone helper first."))
+        }
+        val body = readBody(session)
+            ?: return json(Status.BAD_REQUEST, error("Invalid Google authorization request."))
+        return proxyGooglePost(endpoint, body)
+    }
+
+    private fun proxyGooglePost(endpoint: String, body: String): Response {
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL("https://oauth2.googleapis.com/$endpoint").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = GOOGLE_CONNECT_TIMEOUT_MS
+                readTimeout = GOOGLE_READ_TIMEOUT_MS
+                doOutput = true
+                setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+                setRequestProperty("Accept", "application/json")
+            }
+            connection.outputStream.use { output ->
+                output.write(body.toByteArray(StandardCharsets.UTF_8))
+            }
+            val statusCode = connection.responseCode
+            val stream = if (statusCode in 200..299) connection.inputStream else connection.errorStream
+            val responseText = stream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() } ?: "{}"
+            val payload = runCatching { JSONObject(responseText) }.getOrElse {
+                error("Google returned a non-JSON authorization response ($statusCode).")
+            }
+            json(Status.lookup(statusCode) ?: Status.INTERNAL_ERROR, payload)
+        } catch (exception: Exception) {
+            json(Status.BAD_GATEWAY, error("Phone could not reach Google's authorization service: ${exception.message ?: exception.javaClass.simpleName}"))
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    private fun proxyPublicFolderList(session: IHTTPSession): Response {
+        if (!isLibraryAuthorized(session)) {
+            return json(Status.UNAUTHORIZED, error("Pair this TV with the phone helper first."))
+        }
+        val body = readBody(session)
+            ?: return json(Status.BAD_REQUEST, error("Send folder ID, API key and optional resource key as JSON."))
+        val data = runCatching { JSONObject(body) }.getOrElse {
+            return json(Status.BAD_REQUEST, error("Invalid public-folder request."))
+        }
+        val folderId = data.optString("folderId", "")
+        val apiKey = data.optString("apiKey", "")
+        val resourceKey = data.optString("resourceKey", "")
+        val pageToken = data.optString("pageToken", "")
+        if (!folderId.matches(Regex("^[A-Za-z0-9_-]{10,}$")) || apiKey.isBlank()) {
+            return json(Status.BAD_REQUEST, error("The public folder ID or Google API key is missing."))
+        }
+
+        val query = "'$folderId' in parents and trashed = false"
+        val endpoint = Uri.parse("https://www.googleapis.com/drive/v3/files").buildUpon()
+            .appendQueryParameter("q", query)
+            .appendQueryParameter("fields", "nextPageToken,files(id,name,mimeType,resourceKey)")
+            .appendQueryParameter("pageSize", "100")
+            .appendQueryParameter("spaces", "drive")
+            .appendQueryParameter("supportsAllDrives", "true")
+            .appendQueryParameter("includeItemsFromAllDrives", "true")
+            .appendQueryParameter("key", apiKey)
+            .apply { if (pageToken.isNotBlank()) appendQueryParameter("pageToken", pageToken) }
+            .build()
+
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL(endpoint.toString()).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = GOOGLE_CONNECT_TIMEOUT_MS
+                readTimeout = GOOGLE_READ_TIMEOUT_MS
+                setRequestProperty("Accept", "application/json")
+                if (resourceKey.isNotBlank()) {
+                    setRequestProperty("X-Goog-Drive-Resource-Keys", "$folderId/$resourceKey")
+                }
+            }
+            val statusCode = connection.responseCode
+            val stream = if (statusCode in 200..299) connection.inputStream else connection.errorStream
+            val responseText = stream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() } ?: "{}"
+            val payload = runCatching { JSONObject(responseText) }.getOrElse {
+                error("Google Drive returned a non-JSON response ($statusCode).")
+            }
+            json(Status.lookup(statusCode) ?: Status.INTERNAL_ERROR, payload)
+        } catch (exception: Exception) {
+            json(Status.BAD_GATEWAY, error("Phone could not reach Google Drive: ${exception.message ?: exception.javaClass.simpleName}"))
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
     private fun readBody(session: IHTTPSession): String? = runCatching {
         val length = session.headers["content-length"]?.toLongOrNull() ?: 0L
         if (length > MAX_BODY_CHARS) return null
@@ -410,6 +510,8 @@ class ConfigServer(context: Context) : NanoHTTPD(null, SetupService.PORT) {
         private const val LOCKOUT_MILLIS = 60_000L
         private const val TOKEN_LIFETIME_MILLIS = 120_000L
         private const val LIBRARY_TOKEN_LIFETIME_MILLIS = 12 * 60 * 60 * 1000L
+        private const val GOOGLE_CONNECT_TIMEOUT_MS = 15_000
+        private const val GOOGLE_READ_TIMEOUT_MS = 25_000
         private const val MAX_BODY_CHARS = 4096
     }
 }
