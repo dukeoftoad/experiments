@@ -763,6 +763,20 @@ body.theme-verdant .mini-tool{color:#8fa392;border-color:rgba(169,236,114,.16)}
 body.theme-verdant .mini-tool:hover{color:#d3ead0;border-color:rgba(169,236,114,.34)}
 body.theme-verdant .mini-tool:focus{border-color:rgba(169,236,114,.55);background:rgba(169,236,114,.12);color:#bdf794}
 body.theme-verdant .mini-tool.active{color:#bdf794;border-color:rgba(169,236,114,.45);background:rgba(169,236,114,.08)}
+/* Mornye 2.1 — feature-rich home. */
+.home-clock{font-family:Georgia,serif;font-size:46px;color:#f2e6da;line-height:1;letter-spacing:2px;margin-bottom:7px}
+.home-stat-row{display:flex;margin:13px 0 9px;border-top:1px solid rgba(242,231,218,.12);padding-top:13px}
+.home-stat{flex:1;text-align:center}
+.home-stat strong{display:block;font-family:Georgia,serif;font-size:23px;font-weight:normal;color:#f2e6da}
+.home-stat span{display:block;margin-top:4px;font-size:8px;letter-spacing:1.7px;color:#a29491}
+body.theme-sleek .home-clock{color:#e6f2fc}
+body.theme-sleek .home-stat strong{color:#e6f2fc}
+body.theme-sleek .home-stat span{color:#8fa3b4}
+body.theme-sleek .home-stat-row{border-top-color:rgba(215,235,255,.14)}
+body.theme-verdant .home-clock{color:#eef5e8}
+body.theme-verdant .home-stat strong{color:#eef5e8}
+body.theme-verdant .home-stat span{color:#8fa392}
+body.theme-verdant .home-stat-row{border-top-color:#334c3d}
 
 </style>
 </head>
@@ -799,7 +813,7 @@ body.theme-verdant .mini-tool.active{color:#bdf794;border-color:rgba(169,236,114
       <section class="page active" id="page-home">
         <div class="home-intro">
           <div><span class="eyebrow">MORNYE AFTERHOURS</span><div class="home-intro-title">The music you keep.</div></div>
-          <div class="home-edition">A LISTENING ROOM<br><span>MADE OF YOUR DRIVE LIBRARY</span></div>
+          <div class="home-edition"><div class="home-clock" id="home-clock">--:--</div><span id="home-clock-date">YOUR DRIVE. YOUR SOUND.</span></div>
         </div>
         <div class="home-feature">
           <div class="home-feature-copy">
@@ -809,6 +823,8 @@ body.theme-verdant .mini-tool.active{color:#bdf794;border-color:rgba(169,236,114
             <div class="button-row">
               <button class="button button-primary" id="home-play">▶ &nbsp; Start listening</button>
               <button class="button button-secondary" id="home-browse">Explore library</button>
+              <button class="button button-quiet" id="home-shuffle-all">Shuffle everything</button>
+              <button class="button button-quiet" id="home-favorites-radio">Favorites radio</button>
               <button class="button button-quiet" id="home-add-folder">Add shared folder</button>
             </div>
             <div class="feature-footnote"><span class="live-dot"></span> YOUR COLLECTION · YOUR CONTROL</div>
@@ -821,12 +837,17 @@ body.theme-verdant .mini-tool.active{color:#bdf794;border-color:rgba(169,236,114
         </div>
         <div class="home-bottom">
           <section class="home-recent-pane">
-            <div class="section-row home-section-row"><div><h2>Recently in rotation</h2><p>The last tracks you spent time with</p></div><div class="push"></div><button class="text-button" id="home-see-recent">VIEW LIBRARY ↗</button></div>
+            <div class="section-row home-section-row"><div><h2>Recently in rotation</h2><p>The last tracks you spent time with</p></div><div class="push"></div><button class="text-button" id="home-clear-recent">CLEAR</button><button class="text-button" id="home-see-recent">VIEW LIBRARY ↗</button></div>
             <div class="track-list shelf-list" id="home-recent"><div class="empty-state"><strong>Nothing in rotation yet</strong>Play a track and it will find its place here.</div></div>
           </section>
           <aside class="home-side-pane">
             <span class="feature-label">THE COLLECTION</span>
             <div class="collection-count" id="home-library-count">0 <span>TRACKS</span></div>
+            <div class="home-stat-row">
+              <div class="home-stat"><strong id="home-stat-favorites">0</strong><span>FAVORITES</span></div>
+              <div class="home-stat"><strong id="home-stat-sources">0</strong><span>SOURCES</span></div>
+              <div class="home-stat"><strong id="home-stat-queue">0</strong><span>IN QUEUE</span></div>
+            </div>
             <p>Your Drive music, gathered in one place. No recommendations, no noise.</p>
             <div class="home-side-divider"></div>
             <div class="section-row home-section-row"><div><h2>Kept close</h2><p>Your favorites</p></div><div class="push"></div><button class="text-button" id="home-see-favorites">ALL ↗</button></div>

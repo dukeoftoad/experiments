@@ -30,6 +30,13 @@
     $('status').textContent = message;
     $('status').className = error ? 'status error' : 'status';
   }
+  function updateHomeClock() {
+    var now = new Date(), h = now.getHours(), m = now.getMinutes();
+    var days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    $('home-clock').textContent = (h < 10 ? '0' : '') + h + ':' + (m < 10 ? '0' : '') + m;
+    $('home-clock-date').textContent = days[now.getDay()] + ' · ' + months[now.getMonth()] + ' ' + now.getDate() + ' · MADE OF YOUR DRIVE LIBRARY';
+  }
   function formEncode(obj) {
     var parts = [], k;
     for (k in obj) if (obj.hasOwnProperty(k)) {
@@ -1054,6 +1061,9 @@
   function renderCollections() {
     var libraryItems = [], i, track, folderName, pubId;
     $('home-library-count').innerHTML = queue.length + ' <span>TRACKS</span>';
+    $('home-stat-favorites').textContent = String(favorites.length);
+    $('home-stat-sources').textContent = String(publicSources.length);
+    $('home-stat-queue').textContent = String(queue.length);
     $('favorite-summary').textContent = favorites.length + (favorites.length === 1 ? ' saved track.' : ' saved tracks.');
     renderLibraryFilters();
     pubId = libraryFolderFilter.indexOf('pub:') === 0 ? libraryFolderFilter.substring(4) : '';
@@ -1070,7 +1080,7 @@
     renderTrackList('library-list', libraryItems);
     renderTrackList('favorite-list', favorites);
     renderTrackList('home-favorites', favorites.slice(0, 3));
-    renderTrackList('home-recent', recent.slice(0, 4));
+    renderTrackList('home-recent', recent.slice(0, 6));
     $('favorites-play-all').disabled = !favorites.length;
   }
   function renderSearch() {
@@ -1126,6 +1136,8 @@
     var featureTitle = featured ? (featured.name || 'Untitled recording') : 'A room for your music.';
     var featureSubtitle = featured ? (track ? 'Ready when you are. Continue your listening session.' : 'Last in rotation · ' + ((featured.phoneRemote || featured.phoneRelay) ? 'Phone library' : (featured.private ? 'Private Drive' : 'Shared Drive'))) : 'Your Google Drive collection, gathered into one quiet place. Add a track to begin.';
     var art = resolvedArt(track || featured);
+    var homeLabel = current >= 0 ? '▶  Resume playback' : '▶  Start listening';
+    if ($('home-play').textContent !== homeLabel) $('home-play').textContent = homeLabel;
     $('mini-title').textContent = title; $('mini-subtitle').textContent = subtitle;
     $('now-title').textContent = track ? title : 'Choose your music';
     $('now-subtitle').textContent = track ? subtitle : 'Add a track or connect a library to start listening.';
@@ -2300,6 +2312,20 @@
     play(current >= 0 ? current : 0);
   });
   $('home-browse').addEventListener('click', function () { setPage('library'); });
+  $('home-shuffle-all').addEventListener('click', function () {
+    if (!queue.length) { setPage('library'); say('Add music from Google Drive to get started.'); return; }
+    if (!shuffleOn) toggleShuffle();
+    play(Math.floor(Math.random() * queue.length));
+  });
+  $('home-favorites-radio').addEventListener('click', function () {
+    if (!favorites.length) { setPage('favorites'); say('Save a track with the heart to build your favorites radio.', true); return; }
+    playFavorites();
+  });
+  $('home-clear-recent').addEventListener('click', function () {
+    recent = [];
+    saveCollections(); render();
+    say('Recent rotation cleared.');
+  });
   $('home-see-recent').addEventListener('click', function () { setPage('library'); });
   $('home-see-favorites').addEventListener('click', function () { setPage('favorites'); });
   $('library-open-settings').addEventListener('click', function () { setPage('settings'); });
@@ -2569,6 +2595,8 @@
   setPage('home');
   render();
   renderPublicSources();
+  updateHomeClock();
+  window.setInterval(updateHomeClock, 15000);
   window.setTimeout(function () { if ($('home-play')) $('home-play').focus(); }, 120);
   window.setTimeout(rescanPublicSourcesAtStartup, 1200);
 }());
