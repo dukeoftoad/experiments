@@ -3,6 +3,7 @@
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
   var DRIVE = 'https://www.googleapis.com/drive/v3/files';
+  var PHONE_HELPER_DEFAULT = 'http://192.168.1.20:8788';
   var DEVICE_CODE = 'https://oauth2.googleapis.com/device/code';
   var TOKEN_URL = 'https://oauth2.googleapis.com/token';
   var DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
@@ -88,7 +89,7 @@
     $('project-number').value = projectNumber;
     $('api-key').value = publicApiKey;
     $('folder-url').value = localStorage.getItem('mornye.webos.folder') || '';
-    $('phone-helper-url').value = localStorage.getItem('mornye.setup.phone_url') || '';
+    $('phone-helper-url').value = localStorage.getItem('mornye.setup.phone_url') || PHONE_HELPER_DEFAULT;
     updatePhoneHelperQr();
     updateAuthUi();
   }
@@ -119,6 +120,62 @@
     };
     $('phone-helper-qr-url').textContent = value;
     try { localStorage.setItem('mornye.setup.phone_url', value); } catch (e) {}
+  }
+
+  function connectPhoneLibrary() {
+    var baseUrl = $('phone-helper-url').value.replace(/^\s+|\s+$/g, '').replace(/\/+$/, '');
+    var pairingCode = $('phone-pair-code').value.replace(/\s+/g, '');
+    function done(message, isError) {
+      $('phone-library-connect').disabled = false;
+      $('phone-config-status').textContent = message;
+      $('phone-config-status').className = isError ? 'auth-note error' : 'auth-note';
+      if (isError) say(message, true);
+    }
+    if (!/^http:\/\/[A-Za-z0-9.-]+(?::[0-9]{1,5})?$/.test(baseUrl)) {
+      done('The phone helper URL is invalid. Check the saved default address.', true);
+      return;
+    }
+    if (!/^[0-9]{8}$/.test(pairingCode)) {
+      done('Enter the 8-digit pairing code shown in Mornye Setup on your phone.', true);
+      return;
+    }
+    $('phone-library-connect').disabled = true;
+    $('phone-config-status').textContent = 'Pairing with the phone music library…';
+    $('phone-config-status').className = 'auth-note';
+    try { localStorage.setItem('mornye.setup.phone_url', baseUrl); } catch (e) {}
+    request('POST', baseUrl + '/api/library/pair', JSON.stringify({ code: pairingCode }), function (status, paired) {
+      if (status < 200 || status >= 300 || !paired.token) {
+        done(paired.error || (status === 0 ? 'Could not reach the phone helper. Check that it is running on the same home network.' : 'Phone pairing failed (' + status + ').'), true);
+        return;
+      }
+      request('GET', baseUrl + '/api/library', null, function (libraryStatus, library) {
+        if (libraryStatus < 200 || libraryStatus >= 300) {
+          done(library.error || 'Could not read the selected phone music (' + libraryStatus + ').', true);
+          return;
+        }
+        var items = library.tracks || [], picked = [], i, item;
+        for (i = 0; i < items.length; i++) {
+          item = items[i];
+          if (!item.id || !item.name) continue;
+          picked.push({
+            id: item.id,
+            name: item.name,
+            private: false,
+            phoneRemote: true,
+            phoneUrl: baseUrl,
+            phoneToken: paired.token,
+            mimeType: item.mimeType || 'audio/*'
+          });
+        }
+        if (!picked.length) {
+          done('No audio files are selected in Mornye Setup. Choose audio from Drive in the Android app first.', true);
+          return;
+        }
+        addTracks(picked);
+        done('Connected to the Android phone. Added ' + picked.length + ' selected audio file(s). Keep Mornye Setup running while playing.', false);
+        say('Phone music library connected.');
+      }, { 'Authorization': 'Bearer ' + paired.token });
+    }, { 'Content-Type': 'application/json' });
   }
 
   function importPhoneConfig() {
@@ -160,7 +217,7 @@
         $('api-key').value = config.apiKey;
         $('project-number').value = String(config.projectNumber);
         saveSettings();
-        $('phone-pair-code').value = '';
+        /* Keep the phone pairing code available for the music-library connection below. */
         done('Google setup imported and saved on this TV. You can now connect your Google Drive account here.', false);
         say('Google setup imported from your Android phone.');
       }, { 'Authorization': 'Bearer ' + data.token });
@@ -183,7 +240,7 @@
     var i, j, exists, added = 0;
     for (i = 0; i < items.length && queue.length < 500; i++) {
       exists = false;
-      for (j = 0; j < queue.length; j++) if (queue[j].id === items[i].id) { exists = true; break; }
+      for (j = 0; j < queue.length; j++) if (trackKey(queue[j]) === trackKey(items[i])) { exists = true; break; }
       if (!exists && items[i].id) { queue.push(items[i]); added++; }
     }
     saveQueue();
@@ -193,7 +250,21 @@
   function saveQueue() {
     try { localStorage.setItem('mornye.webos.queue', JSON.stringify(queue)); } catch (e) {}
   }
-  function trackKey(track) { return (track && track.private ? 'private:' : 'public:') + (track ? track.id : ''); }
+  function trackKey(track) {
+    if (track && track.phoneRemote) return 'phone:' + (track.id || '');
+    return (track && track.private ? 'private:' : 'public:') + (track ? track.id : '');
+  }
+  function savedTrackReference(track) {
+    return {
+      id: track.id,
+      name: track.name || 'Untitled',
+      private: !!track.private,
+      phoneRemote: !!track.phoneRemote,
+      phoneUrl: track.phoneUrl || '',
+      phoneToken: track.phoneToken || '',
+      mimeType: track.mimeType || ''
+    };
+  }
   function findQueuedIndex(track) {
     var i, key = trackKey(track);
     for (i = 0; i < queue.length; i++) if (trackKey(queue[i]) === key) return i;
@@ -215,7 +286,7 @@
   function toggleFavorite(track) {
     var i, key = trackKey(track), found = false;
     for (i = favorites.length - 1; i >= 0; i--) if (trackKey(favorites[i]) === key) { favorites.splice(i, 1); found = true; }
-    if (!found) favorites.unshift({ id: track.id, name: track.name || 'Untitled', private: !!track.private });
+    if (!found) favorites.unshift(savedTrackReference(track));
     saveCollections(); render(); say(found ? 'Removed from favorites.' : 'Added to favorites.');
   }
   function coverTone(track) {
@@ -252,7 +323,7 @@
       copy = document.createElement('span'); copy.className = 'track-copy';
       name = document.createElement('span'); name.className = 'track-name'; name.textContent = track.name || 'Untitled';
       source = document.createElement('span'); source.className = 'track-sub';
-      source.textContent = track.private ? 'Private Google Drive' : 'Google Drive';
+      source.textContent = track.phoneRemote ? 'Android phone · Google Drive' : (track.private ? 'Private Google Drive' : 'Google Drive');
       copy.appendChild(name); copy.appendChild(source); main.appendChild(index); main.appendChild(cover); main.appendChild(copy);
       main.addEventListener('click', (function (item) { return function () {
         var at = findQueuedIndex(item);
@@ -317,13 +388,13 @@
     var track = current >= 0 && current < queue.length ? queue[current] : null;
     var featured = track || recent[0] || queue[0] || null;
     var title = track ? (track.name || 'Untitled') : 'Nothing playing';
-    var subtitle = track ? (track.private ? 'Private Google Drive' : 'Shared Google Drive') : 'Choose a track from your library';
+    var subtitle = track ? (track.phoneRemote ? 'Android phone · Google Drive' : (track.private ? 'Private Google Drive' : 'Shared Google Drive')) : 'Choose a track from your library';
     var playText = audio && !audio.paused ? 'Ⅱ' : '▶';
     var liked = track ? isFavorite(track) : false;
     var tone = featured ? coverTone(featured) : 0;
     var initials = featured ? coverInitials(featured) : 'MO';
     var featureTitle = featured ? (featured.name || 'Untitled recording') : 'A room for your music.';
-    var featureSubtitle = featured ? (track ? 'Ready when you are. Continue your listening session.' : 'Last in rotation · ' + (featured.private ? 'Private Drive' : 'Shared Drive')) : 'Your Google Drive collection, gathered into one quiet place. Add a track to begin.';
+    var featureSubtitle = featured ? (track ? 'Ready when you are. Continue your listening session.' : 'Last in rotation · ' + (featured.phoneRemote ? 'Phone library' : (featured.private ? 'Private Drive' : 'Shared Drive'))) : 'Your Google Drive collection, gathered into one quiet place. Add a track to begin.';
     $('mini-title').textContent = title; $('mini-subtitle').textContent = subtitle;
     $('now-title').textContent = track ? title : 'Choose your music';
     $('now-subtitle').textContent = track ? subtitle : 'Add a track or connect a library to start listening.';
@@ -335,7 +406,7 @@
     $('now-art-mark').textContent = initials;
     $('mini-open').querySelector('.mini-art').className = 'mini-art sleeve-art sleeve-tone-' + tone;
     $('mini-open').querySelector('.mini-art').textContent = initials;
-    $('now-source').textContent = track ? (track.private ? 'PRIVATE GOOGLE DRIVE' : 'SHARED GOOGLE DRIVE') : 'YOUR DRIVE LIBRARY';
+    $('now-source').textContent = track ? (track.phoneRemote ? 'PHONE GOOGLE DRIVE' : (track.private ? 'PRIVATE GOOGLE DRIVE' : 'SHARED GOOGLE DRIVE')) : 'YOUR DRIVE LIBRARY';
     $('play-pause').textContent = playText; $('full-play-pause').textContent = playText;
     $('play-pause').setAttribute('aria-label', audio && !audio.paused ? 'Pause' : 'Play');
     $('full-play-pause').setAttribute('aria-label', audio && !audio.paused ? 'Pause' : 'Play');
@@ -358,31 +429,38 @@
     $('page-eyebrow').textContent = page === 'home' ? 'YOUR MUSIC SPACE' : (page === 'settings' ? 'PREFERENCES & CONNECTIONS' : 'MORNYE MUSIC');
     if (page === 'search') window.setTimeout(function () { $('search-input').focus(); }, 40);
   }
-  function idFrom(value) {
-    var s = String(value || '').replace(/^\s+|\s+$/g, ''), m;
-    if (/^[A-Za-z0-9_-]{10,}$/.test(s)) return s;
+  function driveLinkInfo(value) {
+    var s = String(value || '').replace(/^\s+|\s+$/g, ''), m, resource = '';
+    m = s.match(/[?&]resourcekey=([^&#]+)/i);
+    if (m) resource = decodeURIComponent(m[1].replace(/\+/g, '%20'));
+    if (/^[A-Za-z0-9_-]{10,}$/.test(s)) return { id: s, resourceKey: resource };
     m = s.match(/\/(?:file\/d|folders|d)\/([A-Za-z0-9_-]+)/);
-    if (m) return m[1];
-    m = s.match(/[?&]id=([A-Za-z0-9_-]+)/);
-    return m ? m[1] : null;
+    if (!m) m = s.match(/[?&]id=([A-Za-z0-9_-]+)/);
+    return m ? { id: m[1], resourceKey: resource } : null;
+  }
+  function idFrom(value) {
+    var info = driveLinkInfo(value);
+    return info ? info.id : null;
   }
   function addPublicOne() {
-    var id = idFrom($('file-url').value);
-    if (!id) { say('Paste a valid Google Drive file link.', true); return; }
-    var name = 'Drive track ' + id.substring(0, 8);
+    var info = driveLinkInfo($('file-url').value), id, name, headers = {};
+    if (!info) { say('Paste a valid Google Drive file link.', true); return; }
+    id = info.id;
+    if (info.resourceKey) headers['X-Goog-Drive-Resource-Keys'] = id + '/' + info.resourceKey;
+    name = 'Drive track ' + id.substring(0, 8);
     if (publicApiKey) {
-      request('GET', DRIVE + '/' + encodeURIComponent(id) + '?fields=id,name,mimeType&key=' + encodeURIComponent(publicApiKey), null, function (status, data) {
+      request('GET', DRIVE + '/' + encodeURIComponent(id) + '?fields=id,name,mimeType,resourceKey&key=' + encodeURIComponent(publicApiKey), null, function (status, data) {
         if (status >= 200 && status < 300) name = data.name || name;
-        addTracks([{ id: id, name: name, private: false }]);
+        addTracks([{ id: id, name: name, private: false, resourceKey: (data && data.resourceKey) || info.resourceKey || '' }]);
         $('file-url').value = '';
-      });
+      }, headers);
     } else {
-      addTracks([{ id: id, name: name, private: false }]);
+      addTracks([{ id: id, name: name, private: false, resourceKey: info.resourceKey || '' }]);
       $('file-url').value = '';
     }
   }
-  function listFolder(folderId, done) {
-    var pending = [folderId], visited = {}, tracks = [], count = 0;
+  function listFolder(folderInfo, done) {
+    var pending = [folderInfo], visited = {}, tracks = [], count = 0;
     var scannedFiles = 0, finished = false, activeRequest = null, scanTimer;
     function finish(error) {
       if (finished) return;
@@ -398,14 +476,16 @@
       if (finished) return;
       if (!pending.length || tracks.length >= 500 || count >= 40) { finish(null); return; }
       var folder = pending.shift(), pageToken = '', seenPageTokens = {};
-      if (visited[folder]) { nextFolder(); return; }
-      visited[folder] = true; count++;
+      if (visited[folder.id]) { nextFolder(); return; }
+      visited[folder.id] = true; count++;
       say('Scanning public Drive folder… folder ' + count + ' · ' + tracks.length + ' audio tracks found');
       nextPage(folder);
       function nextPage(currentFolder) {
         if (finished) return;
-        var q = "'" + currentFolder + "' in parents and trashed = false";
-        var url = DRIVE + '?q=' + encodeURIComponent(q) + '&fields=nextPageToken,files(id,name,mimeType)&pageSize=100&orderBy=name&supportsAllDrives=true&includeItemsFromAllDrives=true&key=' + encodeURIComponent(publicApiKey);
+        var q = "'" + currentFolder.id + "' in parents and trashed = false";
+        var url = DRIVE + '?q=' + encodeURIComponent(q) + '&fields=nextPageToken,files(id,name,mimeType,resourceKey)&pageSize=100&spaces=drive&supportsAllDrives=true&includeItemsFromAllDrives=true&key=' + encodeURIComponent(publicApiKey);
+        var headers = {};
+        if (currentFolder.resourceKey) headers['X-Goog-Drive-Resource-Keys'] = currentFolder.id + '/' + currentFolder.resourceKey;
         if (pageToken) url += '&pageToken=' + encodeURIComponent(pageToken);
         activeRequest = request('GET', url, null, function (status, data) {
           var i, f, apiMessage, files;
@@ -420,8 +500,10 @@
           scannedFiles += files.length;
           for (i = 0; i < files.length; i++) {
             f = files[i];
-            if (f.mimeType === 'application/vnd.google-apps.folder') pending.push(f.id);
-            else if ((f.mimeType && f.mimeType.indexOf('audio/') === 0) || EXT.test(f.name || '')) tracks.push({ id: f.id, name: f.name || 'Untitled', private: false });
+            if (f.mimeType === 'application/vnd.google-apps.folder') pending.push({ id: f.id, resourceKey: f.resourceKey || '' });
+            else if ((f.mimeType && f.mimeType.indexOf('audio/') === 0) || EXT.test(f.name || '')) {
+              tracks.push({ id: f.id, name: f.name || 'Untitled', private: false, resourceKey: f.resourceKey || '' });
+            }
           }
           pageToken = data.nextPageToken || '';
           if (pageToken && tracks.length < 500) {
@@ -430,18 +512,18 @@
             say('Scanning public Drive folder… ' + scannedFiles + ' files checked · ' + tracks.length + ' audio tracks found');
             nextPage(currentFolder);
           } else nextFolder();
-        });
+        }, headers);
       }
     }
     nextFolder();
   }
   function connectPublicFolder() {
-    var id = idFrom($('folder-url').value);
+    var folderInfo = driveLinkInfo($('folder-url').value);
     publicApiKey = $('api-key').value.replace(/^\s+|\s+$/g, '');
-    if (!id || !publicApiKey) { say('Enter a public folder link and Google Drive API key.', true); return; }
+    if (!folderInfo || !publicApiKey) { say('Enter a public folder link and Google Drive API key.', true); return; }
     try { localStorage.setItem('mornye.webos.public_api_key', publicApiKey); localStorage.setItem('mornye.webos.folder', $('folder-url').value); } catch (e) {}
     $('connect').disabled = true; say('Scanning public Drive folder…');
-    listFolder(id, function (error, tracks) {
+    listFolder(folderInfo, function (error, tracks) {
       $('connect').disabled = false;
       if (error) { say(error + '. Check folder sharing, API key and Drive API.', true); return; }
       if (!tracks.length) {
@@ -637,17 +719,21 @@
     current = index;
     var track = queue[index], i, key = trackKey(track);
     for (i = recent.length - 1; i >= 0; i--) if (trackKey(recent[i]) === key) recent.splice(i, 1);
-    recent.unshift({ id: track.id, name: track.name || 'Untitled', private: !!track.private });
+    recent.unshift(savedTrackReference(track));
     if (recent.length > 30) recent.length = 30;
     saveCollections(); render();
     retryingPrivate = false;
-    if (track.private) {
+    if (track.phoneRemote) {
+      startAudio(track, track.phoneUrl + '/api/audio/' + encodeURIComponent(track.id) + '?session=' + encodeURIComponent(track.phoneToken));
+    } else if (track.private) {
       withToken(function (error, token) {
         if (error) { say(error, true); return; }
         startAudio(track, 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(track.id) + '?alt=media&access_token=' + encodeURIComponent(token));
       });
     } else {
-      startAudio(track, 'https://drive.google.com/uc?export=download&id=' + encodeURIComponent(track.id));
+      var publicUrl = 'https://drive.google.com/uc?export=download&id=' + encodeURIComponent(track.id);
+      if (track.resourceKey) publicUrl += '&resourcekey=' + encodeURIComponent(track.resourceKey);
+      startAudio(track, publicUrl);
     }
   }
   function startAudio(track, url) {
@@ -713,6 +799,7 @@
   $('phone-helper-url').addEventListener('input', updatePhoneHelperQr);
   $('phone-helper-url').addEventListener('change', updatePhoneHelperQr);
   $('phone-import').addEventListener('click', importPhoneConfig);
+  $('phone-library-connect').addEventListener('click', connectPhoneLibrary);
   $('phone-pair-code').addEventListener('keydown', function (e) { if (e.keyCode === 13) importPhoneConfig(); });
   $('private-connect').addEventListener('click', connectPrivateDrive);
   $('private-pick').addEventListener('click', openPrivatePicker);
@@ -768,7 +855,9 @@
     $('full-duration').textContent = formatTime(audio.duration);
   });
   audio.addEventListener('error', function () {
-    if (current >= 0 && queue[current] && queue[current].private && !retryingPrivate) {
+    if (current >= 0 && queue[current] && queue[current].phoneRemote) {
+      say('Phone music stream failed. Check that Mornye Setup is still running and reconnect the phone library.', true);
+    } else if (current >= 0 && queue[current] && queue[current].private && !retryingPrivate) {
       retryingPrivate = true;
       withToken(function (error, token) {
         if (!error) startAudio(queue[current], 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(queue[current].id) + '?alt=media&access_token=' + encodeURIComponent(token));
