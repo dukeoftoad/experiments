@@ -21,6 +21,9 @@ jobs:
         with:
           # Use the actual PR head SHA; the synthetic merge ref is unavailable in this repo.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          filter: blob:none
+          sparse-checkout: webos/
+          sparse-checkout-cone-mode: true
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
