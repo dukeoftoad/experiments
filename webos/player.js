@@ -21,7 +21,7 @@
   var currentTimedLyrics = [], lastActiveLyric = -1, metadataLoadingKey = '';
   var activeTheme = 'afterhours', navStack = [], sideHideTimer = null, lyricsNodes = [], lyricsBuiltKey = '';
   var coverCache = {}, coverOrder = [], phonePanelOpen = false;
-  var publicSources = [], sourceScanning = {};
+  var publicSources = [], sourceScanning = {}, railMode = 'auto', pointerOnRail = false;
 
   function say(message, error) {
     $('status').textContent = message;
@@ -101,6 +101,7 @@
     loadCoverCache();
     loadPublicSources();
     applyTheme(localStorage.getItem('mornye.webos.theme') || 'afterhours', false);
+    setRailMode(localStorage.getItem('mornye.webos.rail_mode') || 'auto');
     updatePhoneHelperQr();
     updateAuthUi();
   }
@@ -405,6 +406,11 @@
     });
     window.setTimeout(function () { input.focus(); }, 30);
   }
+  function focusInside(container) {
+    var node = document.activeElement;
+    while (node) { if (node === container) return true; node = node.parentNode; }
+    return false;
+  }
   function wakeSidebar() {
     var sb = document.querySelector('.sidebar');
     if (sb && sb.className.indexOf('rail') !== -1) sb.className = 'sidebar';
@@ -412,25 +418,38 @@
   }
   function scheduleSidebarRail() {
     if (sideHideTimer) clearTimeout(sideHideTimer);
+    if (railMode !== 'auto') return;
     sideHideTimer = window.setTimeout(function () {
       var sb = document.querySelector('.sidebar');
       if (!sb) return;
+      /* Keep the full rail while the remote focus or the pointer is inside it. */
+      if (focusInside(sb) || pointerOnRail) { scheduleSidebarRail(); return; }
       sb.className = 'sidebar rail';
-    }, 7500);
+    }, 6000);
+  }
+  function setRailMode(mode) {
+    var sb = document.querySelector('.sidebar'), button = $('rail-mode');
+    railMode = mode === 'always' ? 'always' : 'auto';
+    try { localStorage.setItem('mornye.webos.rail_mode', railMode); } catch (e) {}
+    if (railMode === 'always' && sb && sb.className.indexOf('rail') !== -1) sb.className = 'sidebar';
+    if (railMode === 'auto') scheduleSidebarRail(); else if (sideHideTimer) { clearTimeout(sideHideTimer); sideHideTimer = null; }
+    if (button) button.textContent = railMode === 'auto' ? 'Side rail · Auto-collapse' : 'Side rail · Always expanded';
   }
   function initSidebarRail() {
     var sb = document.querySelector('.sidebar');
     if (!sb) return;
     scheduleSidebarRail();
-    sb.onmouseover = wakeSidebar;
-    document.addEventListener('keydown', function () { wakeSidebar(); }, true);
-    document.addEventListener('mousemove', function () { wakeSidebar(); }, true);
-    document.addEventListener('focusin', function (e) {
-      if (e && e.target) {
-        var node = e.target;
-        while (node) { if (node === sb) { wakeSidebar(); return; } node = node.parentNode; }
-      }
-    });
+    sb.onmouseover = function () { pointerOnRail = true; wakeSidebar(); };
+    sb.onmouseout = function () { pointerOnRail = false; scheduleSidebarRail(); };
+    document.addEventListener('keydown', function () {
+      if (focusInside(sb)) wakeSidebar();
+      else scheduleSidebarRail();
+    }, true);
+    document.addEventListener('click', function () { scheduleSidebarRail(); }, true);
+    document.addEventListener('focusin', function () {
+      if (focusInside(sb)) wakeSidebar();
+      else scheduleSidebarRail();
+    }, true);
   }
   function updatePhoneHelperQr() {
     var value = $('phone-helper-url').value.replace(/^\s+|\s+$/g, '').replace(/\/+$/, '');
@@ -2009,6 +2028,10 @@
     phonePanelOpen = !phonePanelOpen;
     $('phone-helper-panel').style.display = phonePanelOpen ? 'block' : 'none';
     $('phone-helper-toggle').textContent = phonePanelOpen ? 'Hide companion options' : 'Show companion options';
+  });
+  $('rail-mode').addEventListener('click', function () {
+    setRailMode(railMode === 'auto' ? 'always' : 'auto');
+    say(railMode === 'auto' ? 'Side rail will auto-collapse when idle.' : 'Side rail stays expanded.');
   });
   $('connect').addEventListener('click', connectPublicFolder);
   $('public-add').addEventListener('click', addPublicSourceFromSettings);

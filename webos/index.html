@@ -392,7 +392,7 @@ button:focus{border-color:#ffe2d2;transform:scale(1.025)}button:disabled{opacity
 .page.active{animation:pagein .28s ease both}
 @keyframes pagein{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
 .sidebar{transition:width .32s ease,padding .32s ease}
-.sidebar.rail{width:78px;min-width:78px;padding:26px 10px 20px}
+.sidebar.rail{width:72px;min-width:72px;padding:26px 8px 20px}
 .sidebar.rail .brand{padding:0;justify-content:center}
 .sidebar.rail .brand-copy,.sidebar.rail .brand-name,.sidebar.rail .brand-subtitle,.sidebar.rail .nav-label,.sidebar.rail .nav-text,.sidebar.rail .sidebar-bottom{display:none}
 .sidebar.rail .brand-mark{margin-right:0}
@@ -859,7 +859,8 @@ body.theme-verdant .public-source-rename{border-color:rgba(169,236,114,.45);back
             <button class="theme-option" id="theme-sleek" data-theme="sleek"><span class="theme-swatch"><span style="background:#4cc2ff"></span><span style="background:#6a90ff"></span><span style="background:#eef5fa"></span></span><strong>Sleek</strong><small>Ionic blue · crisp</small></button>
             <button class="theme-option" id="theme-verdant" data-theme="verdant"><span class="theme-swatch"><span style="background:#a9ec72"></span><span style="background:#436d43"></span><span style="background:#f4f8f5"></span></span><strong>Verdant</strong><small>Deep moss · classic</small></button>
           </div>
-          <p class="helper" id="theme-note">Themes restyle the whole TV interface instantly and are saved on this TV.</p>
+          <div class="button-row"><button class="button button-quiet" id="rail-mode">Side rail · Auto-collapse</button></div>
+          <p class="helper" id="theme-note">Themes restyle the whole TV interface instantly and are saved on this TV. Auto-collapse hides the rail labels after six idle seconds; the icons stay available for the Magic Remote.</p>
         </div>
         <div class="source-card">
           <div class="card-heading"><span class="drive-glyph">G</span><div><h2>Google Drive · Built in</h2><p>Connect your account and choose music directly on this TV</p></div></div>
