@@ -395,6 +395,7 @@
     $('link-host').value = linkBase;
     try { localStorage.setItem('mornye.link.base', linkBase); } catch (e) {}
     linkToken = '';
+    linkCommandSeq = 2147483647;
     try { localStorage.removeItem('mornye.link.tv_token'); } catch (e) {}
     if (linkPairTimer) { clearTimeout(linkPairTimer); linkPairTimer = null; }
     updateLinkUi('Checking the helper on your Wi-Fi…');
