@@ -116,6 +116,14 @@ button{cursor:pointer}
 .divider{height:1px;background:var(--line);margin:17px 0 15px;position:relative}
 .divider span{position:absolute;top:-9px;left:50%;transform:translateX(-50%);white-space:nowrap;background:var(--panel2);padding:0 11px;color:#85999b;font-size:10px;letter-spacing:1.4px;font-weight:bold}
 .settings-note{padding:14px 16px;border:1px solid var(--line);border-radius:13px;background:#111a20;color:#9fb0ad;font-size:12px;line-height:1.55;margin-top:15px}
+.link-pair-layout{display:flex;align-items:center;flex-wrap:wrap;margin-top:12px}
+.link-pair-qr{width:166px;height:166px;min-width:166px;padding:6px;border-radius:12px;background:#fff;display:flex;align-items:center;justify-content:center}
+.link-pair-qr img{display:block;width:100%;height:100%;object-fit:contain}
+.link-pair-copy{min-width:220px;flex:1;margin-left:18px}
+.link-pair-code{display:inline-block;padding:7px 12px;margin:4px 0 6px;border-radius:9px;background:#1d3025;border:1px solid #4b6d3e;color:#d9ffc0;font-size:25px;font-weight:bold;letter-spacing:3px}
+.link-pair-url{font-size:11px;color:#a9ec72;word-break:break-all;line-height:1.35}
+.auth-note.error{border-left-color:#ff9898;color:#ffd1d1}
+
 .player-screen{display:flex;align-items:center;min-height:520px;padding:28px 35px;border:1px solid var(--line);border-radius:22px;background:linear-gradient(145deg,rgba(24,38,43,.97),rgba(13,21,26,.97))}
 .player-screen-art{width:290px;height:290px;min-width:290px;margin-right:48px;border-radius:26px;position:relative;background:radial-gradient(circle at center,#c2ee94 0 4%,#243a2c 5% 22%,#101916 23% 35%,#6a9c4d 36% 38%,#1a2c21 39% 64%,#253b2e 65% 68%,#111916 69%);box-shadow:0 18px 45px rgba(0,0,0,.3)}
 .player-screen-art:before,.player-screen-art:after{content:"";position:absolute;border:1px solid rgba(214,255,180,.38);border-radius:50%;left:24px;top:24px;right:24px;bottom:24px}
@@ -276,7 +284,17 @@ input:focus{color:#fff}
         <h1 style="font-size:32px;margin:7px 0 4px">Settings</h1>
         <p class="page-intro">Connect Google Drive and manage how Mornye Music works on this TV.</p>
         <div class="source-card">
-          <div class="card-heading"><span class="drive-glyph">G</span><div><h2>Private Google Drive</h2><p>Choose music from your own account</p></div></div>
+          <div class="card-heading"><span class="drive-glyph">↔</span><div><h2>Mornye Link · Phone connection</h2><p>Sign in and choose private Drive music from your phone</p></div></div>
+          <div class="field"><label for="link-host">Mornye Link helper address</label><input id="link-host" type="text" autocomplete="off" spellcheck="false" placeholder="http://192.168.1.20:8787"></div>
+          <div class="button-row"><button class="button button-primary" id="link-connect">Connect TV</button><button class="button button-quiet" id="link-refresh">Sync phone library</button><button class="button button-quiet" id="link-disconnect" disabled>Disconnect</button></div>
+          <div id="link-status" class="auth-note">Not paired. Start Mornye Link Helper on an Android phone (Termux) or computer on the same Wi-Fi, then enter its LAN address.</div>
+          <div id="link-pairing" class="link-pair-layout" style="display:none">
+            <div class="link-pair-qr"><img id="link-pair-image" alt="Mornye Link pairing QR code"></div>
+            <div class="link-pair-copy"><strong class="signin-heading">Pair this TV from your phone</strong><p class="signin-instruction">1. Scan this QR with your phone camera. 2. Enter the six-digit code below on the phone. 3. Approve the connection.</p><div id="link-pair-code" class="link-pair-code">000000</div><div id="link-pair-url" class="link-pair-url"></div><div class="signin-note">The code expires after five minutes. Only approve TVs you recognise.</div></div>
+          </div>
+        </div>
+        <div class="source-card">
+          <div class="card-heading"><span class="drive-glyph">G</span><div><h2>Direct Google Drive (legacy mode)</h2><p>Optional sign-in stored on this TV</p></div></div>
           <div class="form-row">
             <div class="field"><label for="client-id">TV OAuth client ID</label><input id="client-id" type="text" autocomplete="off" spellcheck="false" placeholder="...apps.googleusercontent.com"></div>
             <div class="field"><label for="client-secret">Client secret</label><input id="client-secret" type="password" autocomplete="off" placeholder="TV client secret"></div>
@@ -294,7 +312,7 @@ input:focus{color:#fff}
           <p class="helper">Public files must be shared as Anyone with the link – Viewer. Folder scanning requires a Drive API key.</p>
           <button class="button button-primary" id="save-settings">Save Drive settings</button>
         </div>
-        <div class="settings-note">Private Drive access uses Google's TV device sign-in and only includes files you explicitly choose in the Picker. Your sign-in token and app preferences are stored locally on this TV. Use Sign out before removing the app or changing accounts.</div>
+        <div class="settings-note">Recommended: use Mornye Link to sign in and choose music on your phone. The helper stores the Google refresh token encrypted on the host; the TV receives only paired-session credentials and short-lived, file-scoped playback tickets. The direct sign-in above remains available as a legacy fallback. Mornye Link is intended for a trusted home Wi-Fi network and must not be exposed to the internet.</div>
       </section>
     </main>
 
