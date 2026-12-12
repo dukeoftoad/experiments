@@ -24,6 +24,7 @@
   var coverCache = {}, coverOrder = [], phonePanelOpen = false;
   var publicSources = [], sourceScanning = {}, railMode = 'auto', pointerOnRail = false;
   var sleepMinutes = 0, sleepAt = 0, sleepTimerId = null, sleepBaseVolume = 0.8;
+  var lyricsSize = 'm';
 
   function say(message, error) {
     $('status').textContent = message;
@@ -104,6 +105,7 @@
     loadPublicSources();
     applyTheme(localStorage.getItem('mornye.webos.theme') || 'afterhours', false);
     setRailMode(localStorage.getItem('mornye.webos.rail_mode') || 'auto');
+    setLyricsSize(localStorage.getItem('mornye.webos.lyrics_size') || 'm', false);
     updatePhoneHelperQr();
     updateAuthUi();
   }
@@ -118,6 +120,56 @@
       publicApiKey = $('api-key').value.replace(/^\s+|\s+$/g, '');
       localStorage.setItem('mornye.webos.public_api_key', publicApiKey);
     } catch (e) {}
+  }
+  function setLyricsSize(size, save) {
+    lyricsSize = size === 's' || size === 'l' ? size : 'm';
+    var stage = document.querySelector('.lyrics-stage'), button = $('lyrics-size');
+    if (stage) stage.className = 'lyrics-stage size-' + lyricsSize;
+    if (button) button.textContent = 'TEXT · ' + lyricsSize.toUpperCase();
+    if (save !== false) { try { localStorage.setItem('mornye.webos.lyrics_size', lyricsSize); } catch (e) {} }
+  }
+  function parseLrcBlock(raw) {
+    /* Robust LRC parsing: [mm:ss.xx] / [mm:ss,xx] / [m:ss] / >3 fraction digits,
+       multiple timestamps per line, metadata tags with [offset:], and enhanced
+       <mm:ss.xx> word tags. Files without valid timestamps return clean plain text. */
+    var lines = String(raw || '').split(/\r?\n/), timed = [], plain = [], i, line, m, text, times, offset = 0, k, frac, seconds, stamp;
+    for (i = 0; i < lines.length; i++) {
+      line = lines[i].replace(/^\s+|\s+$/g, '');
+      if (!line) { plain.push(''); continue; }
+      times = [];
+      text = line;
+      while (true) {
+        m = /^\[([^\]]*)\]\s?/.exec(text);
+        if (!m) break;
+        if (/^\d{1,3}:\d{1,2}(?:[.,]\d{1,5})?$/.test(m[1])) {
+          times.push(m[1]);
+          text = text.substring(m[0].length);
+        } else if (/^(ti|ar|al|by|offset|length|re|ve|au|encoding|tool|hash|qq|kana):/i.test(m[1])) {
+          if (/^offset:/i.test(m[1])) {
+            k = m[1].substring(7).replace(/^\s+|\s+$/g, '');
+            if (/^[+-]?\d+$/.test(k)) offset += parseInt(k, 10);
+          }
+          text = text.substring(m[0].length);
+        } else break;
+      }
+      text = text.replace(/<\d{1,3}:\d{1,2}(?:[.,]\d{1,5})?>/g, '').replace(/^\s+|\s+$/g, '');
+      if (times.length) {
+        for (k = 0; k < times.length; k++) {
+          stamp = /^(\d{1,3}):(\d{1,2})(?:[.,](\d{1,5}))?$/.exec(times[k]);
+          if (!stamp) continue;
+          frac = stamp[3] ? parseFloat('0.' + stamp[3]) : 0;
+          seconds = (parseInt(stamp[1], 10) * 60) + parseInt(stamp[2], 10) + frac + (offset / 1000);
+          timed.push({ time: seconds, text: text });
+        }
+      } else if (text) {
+        plain.push(text);
+      }
+    }
+    if (timed.length) {
+      timed.sort(function (a, b) { return a.time - b.time; });
+      return { timed: timed, plain: '' };
+    }
+    return { timed: [], plain: plain.join('\n').replace(/\n{3,}/g, '\n\n').replace(/^\n+|\n+$/g, '') };
   }
   function applyTheme(name, save) {
     activeTheme = (name === 'sleek' || name === 'verdant') ? name : 'afterhours';
@@ -1851,7 +1903,7 @@
           while (textStart < frameEnd && bytes[textStart] !== 0) textStart++;
           textStart++;
         }
-        if (!result.lyrics && textStart < frameEnd) result.lyrics = decodeTagText(bytes, textStart, frameEnd - textStart, encoding);
+        if (!result.lyrics && textStart < frameEnd) { result.lyrics = decodeTagText(bytes, textStart, frameEnd - textStart, encoding); result.foundIn = 'MP3 ID3'; }
       } else if (id === 'TXXX') {
         descStart = pos + 11;
         if (encoding === 1 || encoding === 2) {
@@ -1863,7 +1915,7 @@
           while (descEnd < frameEnd && bytes[descEnd] !== 0) descEnd++;
           desc = decodeTagText(bytes, descStart, descEnd - descStart, encoding); textStart = descEnd + 1;
         }
-        if (!result.lyrics && /lyrics/i.test(desc)) result.lyrics = decodeTagText(bytes, textStart, frameEnd - textStart, encoding);
+        if (!result.lyrics && /lyrics/i.test(desc)) { result.lyrics = decodeTagText(bytes, textStart, frameEnd - textStart, encoding); result.foundIn = 'MP3 ID3'; }
       }
       pos = frameEnd;
     }
@@ -1904,7 +1956,7 @@
           while (descEnd < frameEnd && bytes[descEnd] !== 0) descEnd++;
           textStart = Math.min(frameEnd, descEnd + 1);
         }
-        if (textStart < frameEnd) result.lyrics = decodeTagText(bytes, textStart, frameEnd - textStart, encoding);
+        if (textStart < frameEnd) { result.lyrics = decodeTagText(bytes, textStart, frameEnd - textStart, encoding); result.foundIn = 'MP3 ID3'; }
       }
       pos = frameEnd;
     }
@@ -1922,7 +1974,7 @@
       equal = entry.indexOf('=');
       if (equal < 0) continue;
       key = entry.substring(0, equal).toUpperCase();
-      if (!result.lyrics && (key === 'LYRICS' || key === 'UNSYNCEDLYRICS' || key.indexOf('LYRICS_') === 0)) result.lyrics = entry.substring(equal + 1);
+      if (!result.lyrics && (key === 'LYRICS' || key === 'UNSYNCEDLYRICS' || key.indexOf('LYRICS_') === 0)) { result.lyrics = entry.substring(equal + 1); result.foundIn = 'FLAC'; }
     }
   }
   function parseFLAC(bytes, result) {
@@ -1964,7 +2016,7 @@
           }
         } else if (type === '\u00a9lyr' && !result.lyrics) {
           child = pos + 8;
-          if (String.fromCharCode(bytes[child + 4], bytes[child + 5], bytes[child + 6], bytes[child + 7]) === 'data') result.lyrics = decodeUtf8(bytes, child + 16, atomEnd - child - 16);
+          if (String.fromCharCode(bytes[child + 4], bytes[child + 5], bytes[child + 6], bytes[child + 7]) === 'data') { result.lyrics = decodeUtf8(bytes, child + 16, atomEnd - child - 16); result.foundIn = 'M4A'; }
         }
         pos = atomEnd;
       }
@@ -1984,7 +2036,7 @@
         }
       } else if (bytes[i] === 169 && bytes[i + 1] === 108 && bytes[i + 2] === 121 && bytes[i + 3] === 114) {
         if (!result.lyrics && bytes[i + 8] === 100 && bytes[i + 9] === 97 && bytes[i + 10] === 116 && bytes[i + 11] === 97) {
-          result.lyrics = decodeUtf8(bytes, i + 20, bytes.length - (i + 20)).replace(/\u0000/g, '');
+          result.lyrics = decodeUtf8(bytes, i + 20, bytes.length - (i + 20)).replace(/\u0000/g, ''); result.foundIn = 'M4A';
         }
       }
     }
@@ -2008,8 +2060,17 @@
     }
     if (currentTimedLyrics.length) {
       for (i = 0; i < currentTimedLyrics.length; i++) {
-        node = document.createElement('div'); node.className = 'lyrics-line';
+        node = document.createElement('button');
+        node.type = 'button';
+        node.className = 'lyrics-line';
         node.textContent = currentTimedLyrics[i].text;
+        /* OK on a line seeks to its timestamp. */
+        node.addEventListener('click', (function (stamp) { return function () {
+          try { audio.currentTime = stamp; } catch (e) {}
+          lastActiveLyric = -1;
+          highlightActiveLyric();
+          say('Seeked to ' + formatTime(stamp) + '.');
+        }; }(currentTimedLyrics[i].time)));
         root.appendChild(node); lyricsNodes.push(node);
       }
       lastActiveLyric = -1;
@@ -2028,7 +2089,8 @@
     for (i = 0; i < lyricsNodes.length; i++) lyricsNodes[i].className = 'lyrics-line' + (i === activeIndex ? ' active' : '');
     root = $('lyrics-content');
     if (activeIndex >= 0 && lyricsNodes[activeIndex] && root) {
-      root.scrollTop = Math.max(0, lyricsNodes[activeIndex].offsetTop - root.offsetTop - 130);
+      /* Hold the active line centered in the view. */
+      root.scrollTop = Math.max(0, lyricsNodes[activeIndex].offsetTop - root.offsetTop - (root.clientHeight / 2) + (lyricsNodes[activeIndex].clientHeight / 2));
     }
     updateNpLyricsStrip();
   }
@@ -2037,18 +2099,22 @@
     currentLyricsSource = message; renderLyrics();
   }
   function applyParsedMetadata(track, parsed) {
-    currentCoverDataUrl = parsed.coverDataUrl || ''; currentLyrics = parsed.lyrics || '';
-    currentLyricsSource = currentCoverDataUrl || currentLyrics ? 'Embedded metadata · ' + (track.private ? 'Private Drive' : 'Shared Drive') : 'No embedded lyrics or cover art found in this file';
+    var lrc, suffix = track.private ? ' · Private Drive' : ((track.phoneRemote || track.phoneRelay) ? ' · Phone library' : ' · Shared Drive');
+    currentCoverDataUrl = parsed.coverDataUrl || '';
     currentTimedLyrics = [];
+    if (parsed.lyrics) {
+      lrc = parseLrcBlock(parsed.lyrics);
+      currentTimedLyrics = lrc.timed;
+      currentLyrics = lrc.timed.length ? parsed.lyrics : lrc.plain;
+    } else {
+      currentLyrics = '';
+    }
     if (currentLyrics) {
-      var lines = currentLyrics.split(/\r?\n/), i, match, time;
-      for (i = 0; i < lines.length; i++) {
-        match = lines[i].match(/^\[(\d{1,2}):(\d{2})(?:[.](\d{1,3}))?\]\s*(.*)$/);
-        if (match) {
-          time = (parseInt(match[1], 10) * 60) + parseInt(match[2], 10) + (match[3] ? parseFloat('0.' + match[3]) : 0);
-          currentTimedLyrics.push({ time: time, text: match[4] });
-        }
-      }
+      currentLyricsSource = (currentTimedLyrics.length ? 'Synced lyrics' : 'Plain lyrics') + ' · ' + (parsed.foundIn || 'embedded tags') + suffix;
+    } else if (currentCoverDataUrl) {
+      currentLyricsSource = 'Cover art · ' + (parsed.foundIn || 'embedded tags') + suffix;
+    } else {
+      currentLyricsSource = 'No embedded lyrics or cover art found in this file';
     }
     lastActiveLyric = -1;
     if (currentCoverDataUrl) rememberCover(trackKey(track), currentCoverDataUrl);
@@ -2204,6 +2270,10 @@
   $('up-next-open-queue').addEventListener('click', function () { setPage('queue'); });
   $('player-open-lyrics').addEventListener('click', function () { setPage('lyrics'); });
   $('lyrics-open-player').addEventListener('click', function () { setPage('player'); });
+  $('lyrics-size').addEventListener('click', function () {
+    setLyricsSize(lyricsSize === 'm' ? 'l' : (lyricsSize === 'l' ? 's' : 'm'));
+    say('Lyrics text size ' + lyricsSize.toUpperCase() + '.');
+  });
   $('np-lyrics').addEventListener('click', function () { setPage('lyrics'); });
   $('home-add-folder').addEventListener('click', function () { setPage('library'); });
   $('settings-open-library').addEventListener('click', function () { setPage('library'); });
