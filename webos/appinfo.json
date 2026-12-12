@@ -8,6 +8,6 @@
   "icon": "icon.png",
   "largeIcon": "largeIcon.png",
   "resolution": "1920x1080",
-  "bgColor": "#090b10",
-  "appDescription": "Legacy-compatible music player for public and user-selected private Google Drive audio."
+  "bgColor": "#0a0e12",
+  "appDescription": "Remote-friendly legacy-compatible music player for public and user-selected private Google Drive audio."
 }
