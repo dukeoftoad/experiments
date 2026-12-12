@@ -1,0 +1,51 @@
+name: Build LG webOS IPK
+
+on:
+  pull_request:
+    paths:
+      - "webos/**"
+      - ".github/workflows/webos-ipk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Validate and package webOS app
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install LG webOS CLI
+        run: npm install --global @webos-tools/cli
+
+      - name: Validate app metadata and JavaScript
+        run: |
+          node --check webos/player.js
+          node -e "const fs=require('fs'); const a=JSON.parse(fs.readFileSync('webos/appinfo.json','utf8')); if(!a.id || !a.version || !a.main || !a.icon || !a.largeIcon) process.exit(1); for (const f of [a.main,a.icon,a.largeIcon,'player.js']) if(!fs.existsSync('webos/'+f)) throw new Error('Missing '+f);"
+          node -e "const fs=require('fs'); const h=fs.readFileSync('webos/index.html','utf8'); const j=fs.readFileSync('webos/player.js','utf8'); const ids=[...j.matchAll(/\$\(['\"]([^'\"]+)['\"]\)/g)].map(m=>m[1]); const html=new Set([...h.matchAll(/\\bid=\"([^\"]+)\"/g)].map(m=>m[1])); const missing=[...new Set(ids)].filter(x=>!html.has(x)); if(missing.length){console.error('Missing DOM IDs:',missing.join(', '));process.exit(1)}"
+
+      - name: Package IPK
+        run: |
+          mkdir -p dist
+          ares-package --no-minify --outdir dist webos
+          IPK="$(find dist -maxdepth 1 -type f -name '*.ipk' -print -quit)"
+          test -n "$IPK"
+          test -s "$IPK"
+          ares-package --info "$IPK"
+          echo "IPK_PATH=$IPK" >> "$GITHUB_ENV"
+
+      - name: Upload installable IPK
+        uses: actions/upload-artifact@v4
+        with:
+          name: mornye-music-webos-ipk
+          path: ${{ env.IPK_PATH }}
+          if-no-files-found: error
+          retention-days: 30
