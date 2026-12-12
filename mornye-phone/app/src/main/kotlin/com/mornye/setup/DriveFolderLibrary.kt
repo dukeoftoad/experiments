@@ -161,17 +161,21 @@ internal object DriveFolderLibrary {
                     .put("resourceKey", meta.optString("resourceKey", ""))
             )
         }
-        prefs(context).edit().putString(ROOTS_KEY, roots.toString()).apply()
-        val count = scan(context, accessToken, roots)
-        return DriveFolderScanResult(folderNames(context), count)
+        val tracks = scan(accessToken, roots)
+        prefs(context).edit()
+            .putString(ROOTS_KEY, roots.toString())
+            .putString(TRACKS_KEY, tracks.toString())
+            .apply()
+        return DriveFolderScanResult(folderNames(context), tracks.length())
     }
 
     fun rescan(context: Context): DriveFolderScanResult {
         val roots = readRoots(context)
         if (roots.length() == 0) throw DriveFolderLibraryException(null, "Choose one or more Google Drive folders first.")
         val token = accessToken(context)
-        val count = scan(context, token, roots)
-        return DriveFolderScanResult(folderNames(context), count)
+        val tracks = scan(token, roots)
+        prefs(context).edit().putString(TRACKS_KEY, tracks.toString()).apply()
+        return DriveFolderScanResult(folderNames(context), tracks.length())
     }
 
     fun clear(context: Context) {
@@ -225,7 +229,7 @@ internal object DriveFolderLibrary {
         val rootName: String
     )
 
-    private fun scan(context: Context, token: String, roots: JSONArray): Int {
+    private fun scan(token: String, roots: JSONArray): JSONArray {
         val pending = ArrayDeque<FolderNode>()
         for (index in 0 until roots.length()) {
             val root = roots.optJSONObject(index) ?: continue
@@ -290,8 +294,7 @@ internal object DriveFolderLibrary {
                 }
             } while (pageToken != null && tracks.length() < MAX_TRACKS)
         }
-        prefs(context).edit().putString(TRACKS_KEY, tracks.toString()).apply()
-        return tracks.length()
+        return tracks
     }
 
     private fun isAudio(name: String, mimeType: String): Boolean {
