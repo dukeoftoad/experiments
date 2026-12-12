@@ -988,10 +988,31 @@
     if (wasCurrent && current >= 0) play(current);
     else say('Removed track from queue.');
   }
+  function renderQueueNowCard() {
+    var root = $('queue-now-card'), track = current >= 0 ? queue[current] : null, art, copy, name, meta, btn;
+    if (!root) return;
+    while (root.firstChild) root.removeChild(root.firstChild);
+    if (!track || queue.length > 5) { root.style.display = 'none'; return; }
+    root.style.display = '';
+    art = document.createElement('div');
+    art.className = 'queue-now-art sleeve-art sleeve-tone-' + coverTone(track) + (resolvedArt(track) ? ' has-embedded-cover' : '');
+    if (resolvedArt(track)) art.style.backgroundImage = "url('" + resolvedArt(track) + "')";
+    else art.textContent = coverInitials(track);
+    copy = document.createElement('div'); copy.className = 'queue-now-copy';
+    name = document.createElement('strong'); name.textContent = 'NOW PLAYING · ' + (track.name || 'Untitled');
+    meta = document.createElement('span');
+    meta.textContent = (track.phoneRemote ? 'Phone library' : (track.private ? 'Private Google Drive' : 'Shared Google Drive')) +
+      (sleepMinutes ? ' · Sleep in ' + sleepMinutes + ' min' : '');
+    copy.appendChild(name); copy.appendChild(meta);
+    btn = document.createElement('button'); btn.className = 'button button-quiet'; btn.textContent = 'Open Now Playing';
+    btn.addEventListener('click', function () { setPage('player'); });
+    root.appendChild(art); root.appendChild(copy); root.appendChild(btn);
+  }
   function renderQueue() {
     renderTrackList('queue', queue);
     $('clear-queue').disabled = !queue.length;
     $('queue-summary').textContent = queue.length + (queue.length === 1 ? ' track in your listening queue.' : ' tracks in your listening queue.');
+    renderQueueNowCard();
   }
   function phoneFolderName(track) {
     if (track && track.rootFolder) return String(track.rootFolder);
@@ -2107,9 +2128,21 @@
     lyricsNodes = [];
     while (root.firstChild) root.removeChild(root.firstChild);
     if (!currentLyrics) {
-      node = document.createElement('div'); node.className = 'lyrics-empty';
-      node.textContent = currentLyricsSource.indexOf('Reading') === 0 ? 'Reading embedded tags from the current audio file…' : 'No embedded lyrics found. Mornye checks MP3 ID3 lyrics, FLAC Vorbis comments and PICTURE blocks, and M4A lyric / cover atoms when the TV can read file metadata.';
-      root.appendChild(node); return;
+      var wrap = document.createElement('div'); wrap.className = 'lyrics-empty-rich';
+      var head = document.createElement('strong');
+      head.textContent = currentLyricsSource.indexOf('Reading') === 0 ? 'Reading embedded tags…' : 'No embedded lyrics in this file';
+      var body = document.createElement('p');
+      body.textContent = 'Mornye checks MP3 ID3 lyrics, FLAC Vorbis comments and M4A lyric atoms whenever the TV can read the file, and follows word-timed enhanced LRC when a tagger stored it.';
+      var hint = document.createElement('p'); hint.className = 'lyrics-empty-hint';
+      hint.textContent = 'The listening continues here — open Now Playing for the ambient full-screen view.';
+      var actions = document.createElement('div'); actions.className = 'button-row';
+      var open = document.createElement('button'); open.className = 'button button-quiet'; open.textContent = 'Open Now Playing';
+      open.addEventListener('click', function () { setPage('player'); });
+      var browse = document.createElement('button'); browse.className = 'button button-quiet'; browse.textContent = 'Browse library';
+      browse.addEventListener('click', function () { setPage('library'); });
+      actions.appendChild(open); actions.appendChild(browse);
+      wrap.appendChild(head); wrap.appendChild(body); wrap.appendChild(hint); wrap.appendChild(actions);
+      root.appendChild(wrap); return;
     }
     if (currentTimedLyrics.length) {
       for (i = 0; i < currentTimedLyrics.length; i++) {

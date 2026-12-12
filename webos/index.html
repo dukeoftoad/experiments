@@ -777,6 +777,26 @@ body.theme-verdant .home-clock{color:#eef5e8}
 body.theme-verdant .home-stat strong{color:#eef5e8}
 body.theme-verdant .home-stat span{color:#8fa392}
 body.theme-verdant .home-stat-row{border-top-color:#334c3d}
+/* Mornye 2.1 — rich sparse pages. */
+.queue-now-card{display:flex;align-items:center;margin-top:12px;padding:16px 18px;border:1px solid rgba(242,231,218,.12);border-radius:8px;background:linear-gradient(120deg,rgba(255,117,88,.07),rgba(255,255,255,.03))}
+.queue-now-art{width:56px;height:56px;min-width:56px;margin-right:16px;border-radius:6px;font-size:18px}
+.queue-now-copy{flex:1;min-width:0}
+.queue-now-copy strong{display:block;font-family:Georgia,serif;font-size:17px;font-weight:normal;color:#f2e6da;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.queue-now-copy span{display:block;margin-top:4px;font-size:10px;letter-spacing:.6px;color:#a29491;text-transform:uppercase}
+.lyrics-empty-rich{max-width:580px;margin:56px auto;text-align:center}
+.lyrics-empty-rich strong{font-family:Georgia,serif;font-size:26px;font-weight:normal;color:#e9dcd1}
+.lyrics-empty-rich p{margin:13px auto 0;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.7;color:#aa9d99;max-width:450px}
+.lyrics-empty-rich .button-row{justify-content:center;margin-top:18px}
+body.theme-sleek .queue-now-card{border-color:rgba(215,235,255,.12);background:linear-gradient(120deg,rgba(76,194,255,.07),rgba(255,255,255,.03))}
+body.theme-sleek .queue-now-copy strong{color:#e6f2fc}
+body.theme-sleek .queue-now-copy span{color:#8fa3b4}
+body.theme-sleek .lyrics-empty-rich strong{color:#e6f2fc}
+body.theme-sleek .lyrics-empty-rich p{color:#8fa3b4}
+body.theme-verdant .queue-now-card{border-color:#334c3d;background:linear-gradient(120deg,rgba(169,236,114,.06),rgba(255,255,255,.03))}
+body.theme-verdant .queue-now-copy strong{color:#eef5e8}
+body.theme-verdant .queue-now-copy span{color:#8fa392}
+body.theme-verdant .lyrics-empty-rich strong{color:#eef5e8}
+body.theme-verdant .lyrics-empty-rich p{color:#8fa392}
 
 </style>
 </head>
@@ -894,6 +914,7 @@ body.theme-verdant .home-stat-row{border-top-color:#334c3d}
         <p class="page-intro" id="queue-summary">Your listening session, in order.</p>
         <div class="section-row"><h2>Coming up</h2><div class="push"></div><button class="text-button" id="jump-current">JUMP TO PLAYING</button><button class="text-button" id="shuffle-queue">SHUFFLE</button><button class="text-button" id="repeat-queue">REPEAT OFF</button><button class="text-button" id="clear-queue">CLEAR QUEUE</button></div>
         <div id="queue" class="track-list"><div class="empty-state">Your tracks will appear here.</div></div>
+        <div id="queue-now-card" class="queue-now-card" style="display:none"></div>
       </section>
 
       <section class="page" id="page-player">
