@@ -664,7 +664,9 @@ async function proxyMedia(req, res, url, fileId) {
   res.writeHead(upstream.status, headers);
   if (!upstream.body) return res.end();
   Readable.fromWeb(upstream.body).pipe(res);
-  req.on('close', () => { if (!res.writableEnded) res.destroy(); });
+  res.on('close', () => {
+    if (!res.writableEnded && upstream.body) upstream.body.cancel().catch(() => {});
+  });
 }
 
 const cleanupTimer = setInterval(() => {
