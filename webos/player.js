@@ -132,7 +132,7 @@
     /* Robust LRC parsing: [mm:ss.xx] / [mm:ss,xx] / [m:ss] / >3 fraction digits,
        multiple timestamps per line, metadata tags with [offset:], and enhanced
        <mm:ss.xx> word tags. Files without valid timestamps return clean plain text. */
-    var lines = String(raw || '').split(/\r?\n/), timed = [], plain = [], i, line, m, text, times, offset = 0, k, frac, seconds, stamp;
+    var lines = String(raw || '').split(/\r?\n/), timed = [], plain = [], i, line, m, text, times, offset = 0, k, frac, seconds, stamp, wordStamps;
     for (i = 0; i < lines.length; i++) {
       line = lines[i].replace(/^\s+|\s+$/g, '');
       if (!line) { plain.push(''); continue; }
@@ -150,12 +150,22 @@
             if (/^[+-]?\d+$/.test(k)) offset += parseInt(k, 10);
           }
           text = text.substring(m[0].length);
+        } else if (/^v\d{1,2}$/i.test(m[1])) {
+          /* Voice / part markers like [v1] are not lyrics. */
+          text = text.substring(m[0].length);
         } else if (/^\d{1,3}:/.test(m[1]) || /^[\s\d.,:+-]+$/.test(m[1])) {
           /* Timestamp-shaped junk that failed the strict format is dropped too. */
           text = text.substring(m[0].length);
         } else break;
       }
+      text = text.replace(/^v\d{1,2}\s*:\s*/i, '');
+      /* Word-level timings carry per-word stamps; the first one times the whole line. */
+      wordStamps = text.match(/<\d{1,3}:\d{1,2}(?:[.,]\d{1,5})?>/g);
       text = text.replace(/<\d{1,3}:\d{1,2}(?:[.,]\d{1,5})?>/g, '').replace(/^\s+|\s+$/g, '');
+      if (!times.length && wordStamps && wordStamps.length) {
+        stamp = /^<(\d{1,3}:\d{1,2}(?:[.,]\d{1,5})?)>$/.exec(wordStamps[0]);
+        if (stamp) times.push(stamp[1]);
+      }
       if (times.length) {
         for (k = 0; k < times.length; k++) {
           stamp = /^(\d{1,3}):(\d{1,2})(?:[.,](\d{1,5}))?$/.exec(times[k]);
