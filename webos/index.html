@@ -75,7 +75,7 @@ button{cursor:pointer}
 .text-button{border:1px solid var(--line2);border-radius:9px;background:#172229;color:#c4d2cc;padding:8px 13px;font-size:13px;font-weight:bold}
 .queue{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding-right:5px}
 .empty{padding:26px 12px;text-align:center;color:#829598;font-size:15px;border:1px dashed #33444b;border-radius:12px;margin-top:6px}
-.track{width:100%;display:flex;align-items:center;text-align:left;margin:5px 0;padding:10px 13px;border:1px solid transparent;border-radius:11px;background:#19252b;min-height:54px}
+.track{width:100%;display:flex;align-items:center;text-align:left;margin:5px 0;padding:10px 13px;border:1px solid transparent;border-radius:11px;background:#19252b;min-height:58px}
 .track.active{border-color:#709f50;background:#233429}
 .track .num{width:36px;min-width:36px;color:#829598;font-size:14px}
 .track>span:nth-child(2){flex:1;min-width:0}
@@ -97,8 +97,11 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;bac
 .volume-icon{font-size:20px;color:#adc4b7;margin-right:10px}
 .volume-range{flex:1}
 .playback-note{text-align:center;color:#829598;font-size:12px;margin-top:3px}
-button:focus,input:focus{outline:3px solid var(--focus);outline-offset:3px;box-shadow:0 0 0 5px rgba(169,236,114,.14)}
-button:focus{transform:scale(1.025);position:relative;z-index:2}
+button:focus,input:focus{outline:4px solid var(--focus);outline-offset:3px;box-shadow:0 0 0 7px rgba(169,236,114,.18)}
+button:focus{transform:scale(1.025);position:relative;z-index:2;border-color:var(--focus)}
+.button-primary:focus,.play-button:focus{background:#d1ffad;color:#14200e}
+input[type=text]:focus,input[type=password]:focus{background:#17252a;border-color:var(--focus)}
+input[type=range]:focus{outline-offset:1px}
 button:disabled{opacity:.45;cursor:default}
 input:focus{color:#fff}
 @media(max-width:1450px){.app-shell{padding:17px 22px}.library-panel{width:45%;padding:17px}.player-panel{padding:17px}.now-playing-card{min-height:160px;padding:15px}.album-art{width:122px;height:122px;min-width:122px;margin-right:18px}.now-title{font-size:24px}.source-card{padding:14px}.field input{min-height:42px}.button{min-height:44px}.queue-card{padding:12px}.player-controls{padding:10px 12px}.volume-control{margin-left:15px;width:145px}}
@@ -235,7 +238,7 @@ input:focus{color:#fff}
             <input id="volume" class="range volume-range" type="range" min="0" max="1" value="0.8" step="0.01" aria-label="Volume">
           </div>
         </div>
-        <div class="playback-note">Use the Magic Remote arrows and OK button to navigate.</div>
+        <div class="playback-note">ARROWS navigate  &nbsp; • &nbsp; OK selects  &nbsp; • &nbsp; LEFT / RIGHT adjusts sliders</div>
       </section>
     </section>
   </main>
