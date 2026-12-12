@@ -101,6 +101,9 @@ function saveGoogleConfig() {
 function googleStatus() {
   api('GET', '/api/google/status', null, function (status, data) {
     if (status < 200 || status >= 300) return;
+    if (!$('client-id').value && data.clientId) $('client-id').value = data.clientId;
+    if (!$('picker-key').value && data.pickerApiKey) $('picker-key').value = data.pickerApiKey;
+    if (!$('project-number').value && data.projectNumber) $('project-number').value = data.projectNumber;
     if (data.status === 'connected') {
       showStatus('google-status', 'Google Drive connected. Choose music to select files.');
       $('google-picker').disabled = !(data.hasPickerConfig);
