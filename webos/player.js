@@ -186,7 +186,7 @@
     if (!/^http:\/\/[A-Za-z0-9.-]+(?::[0-9]{1,5})?$/.test(baseUrl)) {
       $('phone-test').disabled = false;
       $('phone-config-status').className = 'auth-note error';
-      $('phone-config-status').textContent = 'The companion URL is invalid. Enter the phone or PC helper's LAN address.';
+      $('phone-config-status').textContent = 'The companion URL is invalid. Enter the phone or PC helper URL.';
       return;
     }
     request('GET', baseUrl + '/api/state', null, function (status, data) {
@@ -211,7 +211,7 @@
     var baseUrl = $('phone-helper-url').value.replace(/^\s+|\s+$/g, '').replace(/\/+$/, '');
     var pairingCode = $('phone-pair-code').value.replace(/\s+/g, '');
     if (!/^http:\/\/[A-Za-z0-9.-]+(?::[0-9]{1,5})?$/.test(baseUrl)) {
-      done('The companion URL is invalid. Enter the phone or PC helper's LAN address.');
+      done('The companion URL is invalid. Enter the phone or PC helper URL.');
       return;
     }
     if (!/^[0-9]{8}$/.test(pairingCode)) {
