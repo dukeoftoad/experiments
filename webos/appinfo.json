@@ -1,6 +1,6 @@
 {
   "id": "com.mornye.musicplayer",
-  "version": "1.3.3",
+  "version": "1.4.0",
   "vendor": "Mornye Contributors",
   "type": "web",
   "main": "index.html",
@@ -8,6 +8,6 @@
   "icon": "icon.png",
   "largeIcon": "largeIcon.png",
   "resolution": "1920x1080",
-  "bgColor": "#0a0e12",
+  "bgColor": "#111116",
   "appDescription": "Drive music player for legacy LG webOS TVs."
 }
