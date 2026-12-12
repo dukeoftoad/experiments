@@ -110,7 +110,7 @@ function googleStatus() {
       $('google-picker').disabled = !(data.hasPickerConfig);
       $('google-code').className = 'hidden';
     } else if (data.status === 'pending') {
-      showStatus('google-status', 'Waiting for approval on Google's page…');
+      showStatus('google-status', "Waiting for approval on Google's page…");
       $('google-picker').disabled = true;
       $('google-code').className = '';
       $('user-code').textContent = data.userCode || '';
