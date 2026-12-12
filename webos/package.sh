@@ -20,20 +20,27 @@ case "$OUT_DIR" in
 esac
 
 ares-config --profile tv
-rm -f "$OUT_DIR"/com.mornye.musicplayer_*.ipk
 
-# Package from a clean staging directory so docs and build scripts are never
-# installed on the TV. Only these five files belong in the runtime app.
+# Always publish one stable filename, independent of appinfo.json version.
+FINAL_IPK="$OUT_DIR/mornye-music-webos.ipk"
+rm -f "$FINAL_IPK"
+
 STAGING=$(mktemp -d)
-trap 'rm -rf "$STAGING"' EXIT
+BUILD_DIR=$(mktemp -d "$OUT_DIR/.mornye-ipk.XXXXXX")
+trap 'rm -rf "$STAGING" "$BUILD_DIR"' EXIT
+
+# Package only runtime assets. Never include docs, workflows or build scripts.
 cp "$ROOT/appinfo.json" "$ROOT/index.html" "$ROOT/player.js" "$ROOT/icon.png" "$ROOT/largeIcon.png" "$STAGING/"
 
-ares-package --no-minify --outdir "$OUT_DIR" "$STAGING"
+ares-package --no-minify --outdir "$BUILD_DIR" "$STAGING"
 
-IPK=$(find "$OUT_DIR" -maxdepth 1 -type f -name 'com.mornye.musicplayer_*.ipk' -print | head -n 1)
-if [ -z "$IPK" ] || [ ! -s "$IPK" ]; then
-  echo "LG CLI did not produce the expected IPK file in $OUT_DIR" >&2
+SOURCE_IPK=$(find "$BUILD_DIR" -maxdepth 1 -type f -name 'com.mornye.musicplayer_*.ipk' -print | head -n 1)
+if [ -z "$SOURCE_IPK" ] || [ ! -s "$SOURCE_IPK" ]; then
+  echo "LG CLI did not produce a valid Mornye Music IPK in $BUILD_DIR" >&2
   exit 1
 fi
-ares-package --info "$IPK"
-printf 'Built IPK: %s\n' "$IPK"
+
+cp "$SOURCE_IPK" "$FINAL_IPK"
+test -s "$FINAL_IPK"
+ares-package --info "$FINAL_IPK"
+printf 'Built IPK: %s\n' "$FINAL_IPK"
