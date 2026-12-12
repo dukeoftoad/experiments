@@ -149,13 +149,13 @@ class MainActivity : ComponentActivity() {
                     selectedTrackNames = selectedTrackNames.value,
                     publicSourcesText = publicSourcesText.value,
                     onSavePublicSources = { value ->
-                        val clean = value.lineSequence().take(100).joinToString("\\n").take(16000)
+                        val clean = value.lineSequence().take(100).joinToString("\n").take(16000)
                         preferences.edit().putString("public_sources_text", clean).apply()
                         publicSourcesText.value = clean
                         drivePermissionStatus.value = "Saved public Drive source list. Start the helper and import it on the TV once."
                     },
                     onGrantDrivePermission = { requestDrivePermission() },
-                    onPickAudio = { pickAudioLauncher.launch(arrayOf("audio/*")) },
+                    onPickAudio = { pickAudioLauncher.launch(arrayOf("audio/*", "application/octet-stream")) },
                     onClearSelection = {
                         saveSelectedTracks(JSONArray())
                         selectedTrackNames.value = emptyList()
@@ -354,7 +354,7 @@ private fun MornyeSetupScreen(
                         minLines = 4,
                         maxLines = 8,
                         label = { Text("Google Drive file/folder URLs") },
-                        placeholder = { Text("https://drive.google.com/drive/folders/...\\nhttps://drive.google.com/file/d/...") }
+                        placeholder = { Text("https://drive.google.com/drive/folders/...\nhttps://drive.google.com/file/d/...") }
                     )
                     Button(
                         onClick = { onSavePublicSources(publicLinks) },
@@ -444,8 +444,8 @@ private fun MornyeSetupScreen(
                         Button(
                             onClick = {
                                 persist()
-                                if (!saved && selectedTrackNames.isEmpty()) {
-                                    message = "Save the TV configuration or choose audio files before starting the helper."
+                                if (!saved && selectedTrackNames.isEmpty() && publicLinks.isBlank()) {
+                                    message = "Save the TV configuration, choose audio files, or save public Drive links before starting the helper."
                                 } else {
                                     SetupService.start(context)
                                     message = "Starting the local setup helper…"
@@ -479,7 +479,7 @@ private fun MornyeSetupScreen(
                             Text(helper.pairingCode, modifier = Modifier.weight(1f), fontSize = 32.sp, fontWeight = FontWeight.Bold, letterSpacing = 8.sp)
                             OutlinedButton(onClick = { copyText(context, helper.pairingCode, "Pairing code copied") }) { Text("Copy code") }
                         }
-                        Text("Keep the helper running while the TV imports settings or streams selected music. Stop it when finished.", color = Color(0xFFB4A8A1), fontSize = 12.sp)
+                        Text("Keep the helper running while the TV imports settings, imports public links, or streams selected phone music. Stop it after public links are imported; phone-selected music still needs the helper during playback.", color = Color(0xFFB4A8A1), fontSize = 12.sp)
                     }
                     Text(helper.message, color = Color(0xFFB4A8A1), fontSize = 12.sp)
                 }

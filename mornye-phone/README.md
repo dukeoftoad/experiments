@@ -18,7 +18,7 @@ Use the same Cloud project as Mornye Music, but create two distinct OAuth client
 1. Enable **Google Drive API** and configure the Google Auth Platform consent screen. Add the account as a test user while the consent screen is in testing mode.
 2. Create an OAuth client of type **Android** with package name `com.mornye.setup` and the SHA-1 certificate fingerprint printed in the **Print Android APK signing certificate fingerprint** step of the GitHub Actions APK build.
 3. Separately create the TV OAuth client of type **TVs and Limited Input devices**. This client ID is the value entered in Mornye Setup as **TV OAuth client ID**. Do not use the Android client ID for the TV app.
-4. Create a Google API key with Drive API enabled. The same key is used by the phone helper for public shared-folder lookups and by the optional TV Picker running on the TV. Restrict it to the Drive API and (if used) Google Picker API, but do not add Android-only or HTTP-referrer-only application restrictions to this shared key.
+4. Create a Google API key with Drive API enabled. The same key is transferred to the TV for direct public shared-folder/file lookups and can also be used by the optional TV Picker. Restrict it to the Drive API and (if used) Google Picker API, but do not add Android-only or HTTP-referrer-only application restrictions to this shared key.
 
 The Android client package/signature must match the installed APK. A debug APK can have a different signing fingerprint when it is built by a different CI runner; use the fingerprint printed for the APK you install.
 
@@ -30,7 +30,7 @@ The Android client package/signature must match the installed APK. A debug APK c
 4. Select **Start helper**. Mornye Setup shows its local helper URL, QR code and 8-digit pairing code.
 5. Keep the phone and TV on the same home network. The TV defaults to `http://192.168.1.20:8788`; reserve that IP for the phone in your router so it does not change. On the TV choose **Test phone connection**, enter the pairing code, and select **Import TV setup** if needed.
 6. Select **Load selected phone music** on the TV. The phone sends file names/IDs and streams the selected file bytes to the TV over the paired LAN connection.
-7. Leave Mornye Setup and its helper running while the TV plays phone-selected music. Select **Stop helper** when finished.
+7. Leave Mornye Setup and its helper running while the TV plays phone-selected music. For public shared sources, select **Import public library links** once and then the helper may be stopped; public browsing and playback continue directly from the TV. Select **Stop helper** when finished with phone-selected music.
 
 The picker is Android's native document picker, not the hosted Google Picker JavaScript interface. The OAuth access token returned by Google Play services is not stored in preferences or sent to the TV. Persisted URI grants let the helper read only the documents the user explicitly selected.
 
