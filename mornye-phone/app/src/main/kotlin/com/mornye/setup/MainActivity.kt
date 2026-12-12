@@ -77,7 +77,8 @@ private const val SELECTED_TRACKS_KEY = "selected_tracks"
 private data class DriveFolderNavigation(
     val parentId: String?,
     val title: String,
-    val sharedWithMeRoot: Boolean
+    val sharedWithMeRoot: Boolean,
+    val resourceKey: String?
 )
 
 class MainActivity : ComponentActivity() {
@@ -93,8 +94,9 @@ class MainActivity : ComponentActivity() {
     private val driveFolderBrowserItems = mutableStateOf<List<DriveFolderBrowserItem>>(emptyList())
     private val driveFolderBrowserError = mutableStateOf<String?>(null)
     private val driveFolderBrowserNextPageToken = mutableStateOf<String?>(null)
-    private val selectedDriveFolders = mutableStateOf<Map<String, String>>(emptyMap())
+    private val selectedDriveFolders = mutableStateOf<Map<String, DriveFolderBrowserItem>>(emptyMap())
     private val currentDriveFolderId = mutableStateOf<String?>(null)
+    private val currentDriveFolderResourceKey = mutableStateOf<String?>(null)
     private val currentDriveFolderName = mutableStateOf("My Drive")
     private val currentDriveFolderIsSharedRoot = mutableStateOf(false)
     private var driveFolderAccessToken: String? = null
@@ -276,7 +278,7 @@ class MainActivity : ComponentActivity() {
             DriveFolderLibrary.cacheAccessToken(accessToken)
             driveFolderAccessToken = accessToken
             selectedDriveFolders.value = DriveFolderLibrary.selectedFolders(this)
-                .associate { it.id to it.name }
+                .associateBy { it.id }
             driveFolderNavigationStack.clear()
             loadDriveFolderBrowser(null, "My Drive", sharedWithMeRoot = false)
         } catch (error: Exception) {
@@ -289,7 +291,8 @@ class MainActivity : ComponentActivity() {
         parentId: String?,
         title: String,
         sharedWithMeRoot: Boolean,
-        append: Boolean = false
+        append: Boolean = false,
+        resourceKey: String? = null
     ) {
         driveFolderBrowserBusy.value = true
         driveFolderBrowserError.value = null
@@ -299,12 +302,14 @@ class MainActivity : ComponentActivity() {
                     applicationContext,
                     parentId = parentId,
                     sharedWithMeRoot = sharedWithMeRoot,
-                    pageToken = if (append) driveFolderBrowserNextPageToken.value else null
+                    pageToken = if (append) driveFolderBrowserNextPageToken.value else null,
+                    parentResourceKey = resourceKey
                 )
                 runOnUiThread {
                     currentDriveFolderId.value = parentId
                     currentDriveFolderName.value = title
                     currentDriveFolderIsSharedRoot.value = sharedWithMeRoot
+                    currentDriveFolderResourceKey.value = resourceKey
                     driveFolderBrowserItems.value = if (append) {
                         driveFolderBrowserItems.value + page.folders
                     } else {
@@ -340,10 +345,11 @@ class MainActivity : ComponentActivity() {
             DriveFolderNavigation(
                 parentId = currentDriveFolderId.value,
                 title = currentDriveFolderName.value,
-                sharedWithMeRoot = currentDriveFolderIsSharedRoot.value
+                sharedWithMeRoot = currentDriveFolderIsSharedRoot.value,
+                resourceKey = currentDriveFolderResourceKey.value
             )
         )
-        loadDriveFolderBrowser(folder.id, folder.name, sharedWithMeRoot = false)
+        loadDriveFolderBrowser(folder.id, folder.name, sharedWithMeRoot = false, resourceKey = folder.resourceKey)
     }
 
     private fun navigateUpDriveFolder() {
@@ -352,7 +358,8 @@ class MainActivity : ComponentActivity() {
         loadDriveFolderBrowser(
             parentId = previous.parentId,
             title = previous.title,
-            sharedWithMeRoot = previous.sharedWithMeRoot
+            sharedWithMeRoot = previous.sharedWithMeRoot,
+            resourceKey = previous.resourceKey
         )
     }
 
@@ -361,7 +368,7 @@ class MainActivity : ComponentActivity() {
         if (next.containsKey(folder.id)) {
             next.remove(folder.id)
         } else {
-            next[folder.id] = folder.name
+            next[folder.id] = folder
         }
         selectedDriveFolders.value = next
     }
@@ -372,14 +379,15 @@ class MainActivity : ComponentActivity() {
             parentId = currentDriveFolderId.value,
             title = currentDriveFolderName.value,
             sharedWithMeRoot = currentDriveFolderIsSharedRoot.value,
-            append = true
+            append = true,
+            resourceKey = currentDriveFolderResourceKey.value
         )
     }
 
     private fun confirmDriveFolderSelection() {
         val token = driveFolderAccessToken
-        val selectedIds = selectedDriveFolders.value.keys.toList()
-        if (token.isNullOrBlank() || selectedIds.isEmpty()) {
+        val selected = selectedDriveFolders.value.values.toList()
+        if (token.isNullOrBlank() || selected.isEmpty()) {
             driveFolderBrowserError.value = "Select one or more folders to add to your TV library."
             return
         }
@@ -391,7 +399,7 @@ class MainActivity : ComponentActivity() {
                 val result = DriveFolderLibrary.configure(
                     applicationContext,
                     token,
-                    selectedIds
+                    selected
                 )
                 runOnUiThread {
                     selectedDriveFolderNames.value = result.folderNames
