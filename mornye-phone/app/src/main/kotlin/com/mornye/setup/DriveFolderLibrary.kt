@@ -17,6 +17,13 @@ import java.util.concurrent.TimeUnit
 
 internal data class DriveFolderScanResult(val folderNames: List<String>, val trackCount: Int)
 
+internal data class DriveFolderBrowserItem(val id: String, val name: String)
+
+internal data class DriveFolderBrowserPage(
+    val folders: List<DriveFolderBrowserItem>,
+    val nextPageToken: String?
+)
+
 internal class DriveFolderLibraryException(
     val httpStatus: Int?,
     override val message: String
@@ -27,7 +34,7 @@ internal object DriveFolderLibrary {
     private const val PREFERENCES = "mornye_setup"
     private const val ROOTS_KEY = "drive_folder_roots_v1"
     private const val TRACKS_KEY = "drive_folder_tracks_v1"
-    private const val DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file"
+    private const val DRIVE_READONLY_SCOPE = "https://www.googleapis.com/auth/drive.readonly"
     private const val FOLDER_MIME = "application/vnd.google-apps.folder"
     private const val MAX_DEPTH = 48
     private const val MAX_ENTRIES = 200_000
@@ -54,15 +61,71 @@ internal object DriveFolderLibrary {
 
     fun trackCount(context: Context): Int = readTracks(context).length()
 
+    /** Keeps the Google token in RAM only; it is never sent to the TV or saved to preferences. */
+    fun cacheAccessToken(accessToken: String) {
+        if (accessToken.isBlank()) {
+            throw DriveFolderLibraryException(null, "Google returned an empty Drive access token.")
+        }
+        rememberAccessToken(accessToken)
+    }
+
+    /**
+     * Lists folders for the on-phone browser. The My Drive root uses the
+     * root alias; Shared with me is a separate root query.
+     */
+    fun listFolders(
+        context: Context,
+        parentId: String? = null,
+        sharedWithMeRoot: Boolean = false,
+        pageToken: String? = null
+    ): DriveFolderBrowserPage {
+        val token = accessToken(context)
+        val query = when {
+            sharedWithMeRoot && parentId == null ->
+                "sharedWithMe = true and mimeType = '$FOLDER_MIME' and trashed = false"
+            parentId == null ->
+                "'root' in parents and mimeType = '$FOLDER_MIME' and trashed = false"
+            else ->
+                "'${parentId.replace("'", "\\'")}' in parents and mimeType = '$FOLDER_MIME' and trashed = false"
+        }
+        val params = Uri.Builder()
+            .appendQueryParameter("q", query)
+            .appendQueryParameter("fields", "nextPageToken,files(id,name,mimeType,resourceKey)")
+            .appendQueryParameter("pageSize", "500")
+            .appendQueryParameter("orderBy", "name")
+            .appendQueryParameter("supportsAllDrives", "true")
+            .appendQueryParameter("includeItemsFromAllDrives", "true")
+        if (!pageToken.isNullOrBlank()) params.appendQueryParameter("pageToken", pageToken)
+        val result = driveJson(
+            token,
+            "https://www.googleapis.com/drive/v3/files?${params.build().encodedQuery}"
+        )
+        val folders = result.optJSONArray("files") ?: JSONArray()
+        val items = buildList {
+            for (index in 0 until folders.length()) {
+                val item = folders.optJSONObject(index) ?: continue
+                val id = item.optString("id")
+                val name = item.optString("name")
+                if (id.isNotBlank() && name.isNotBlank()) {
+                    add(DriveFolderBrowserItem(id = id, name = name))
+                }
+            }
+        }
+        return DriveFolderBrowserPage(
+            folders = items,
+            nextPageToken = result.optString("nextPageToken").takeIf { it.isNotBlank() }
+        )
+    }
+
     fun readTracks(context: Context): JSONArray {
         val raw = prefs(context).getString(TRACKS_KEY, "[]") ?: "[]"
         return runCatching { JSONArray(raw) }.getOrDefault(JSONArray())
     }
 
-    fun configure(context: Context, accessToken: String, pickedFolderIds: List<String>): DriveFolderScanResult {
-        val ids = pickedFolderIds.map(String::trim).filter(String::isNotEmpty).distinct()
+    fun configure(context: Context, accessToken: String, selectedFolderIds: List<String>): DriveFolderScanResult {
+        val ids = selectedFolderIds.map(String::trim).filter(String::isNotEmpty).distinct()
         if (accessToken.isBlank() || ids.isEmpty()) {
-            throw DriveFolderLibraryException(null, "Select at least one Drive folder and approve the Google access request.")
+            throw DriveFolderLibraryException(null, "Choose at least one Drive folder before building the TV library.")
         }
         rememberAccessToken(accessToken)
         val roots = JSONArray()
@@ -75,7 +138,7 @@ internal object DriveFolderLibrary {
                 "https://www.googleapis.com/drive/v3/files/${Uri.encode(folderId)}?fields=id,name,mimeType,resourceKey"
             )
             if (meta.optString("mimeType") != FOLDER_MIME) {
-                throw DriveFolderLibraryException(null, "${meta.optString("name", "Selected item")} is not a folder. Choose music folders in Google Picker.")
+                throw DriveFolderLibraryException(null, "${meta.optString("name", "Selected item")} is not a folder. Choose a music folder from the on-phone Drive browser.")
             }
             roots.put(
                 JSONObject()
@@ -244,7 +307,7 @@ internal object DriveFolderLibrary {
         val current = cachedAccessToken
         if (!current.isNullOrBlank() && now < cachedTokenExpiresAt - 5 * 60 * 1000L) return current
         val request = AuthorizationRequest.builder()
-            .setRequestedScopes(listOf(Scope(DRIVE_FILE_SCOPE)))
+            .setRequestedScopes(listOf(Scope(DRIVE_READONLY_SCOPE)))
             .setOptOutIncludingGrantedScopes(true)
             .build()
         val result = try {
@@ -254,14 +317,14 @@ internal object DriveFolderLibrary {
                 TimeUnit.SECONDS
             )
         } catch (_: Exception) {
-            throw DriveFolderLibraryException(null, "Google Drive authorization expired. Open Mornye Setup and choose the folders again.")
+            throw DriveFolderLibraryException(null, "Google Drive authorization expired. Open Mornye Setup and sign in again.")
         }
         if (result.hasResolution()) {
-            throw DriveFolderLibraryException(null, "Google needs you to approve Drive access again. Open Mornye Setup and choose the folders again.")
+            throw DriveFolderLibraryException(null, "Google needs you to approve read-only Drive access again. Open Mornye Setup and sign in again.")
         }
         val token = result.accessToken
         if (token.isNullOrBlank()) {
-            throw DriveFolderLibraryException(null, "Google returned no Drive access token. Reopen Mornye Setup and authorize the selected folders.")
+            throw DriveFolderLibraryException(null, "Google returned no Drive access token. Reopen Mornye Setup and sign in again.")
         }
         rememberAccessToken(token)
         return token
@@ -292,7 +355,7 @@ internal object DriveFolderLibrary {
             if (status !in 200..299) {
                 val detail = runCatching { JSONObject(body).optJSONObject("error")?.optString("message") }.getOrNull()
                 val message = when (status) {
-                    401, 403 -> "Google cannot read this selected folder. Reselect the music folder in Mornye Setup. ${detail.orEmpty()}"
+                    401, 403 -> "Google cannot read this folder. Check the Google Drive read-only consent and folder permissions. ${detail.orEmpty()}"
                     404 -> "A selected Drive folder no longer exists. Remove it and choose the folder again."
                     429 -> "Google Drive is rate-limiting the library scan. Retry in a moment."
                     else -> detail?.takeIf { it.isNotBlank() } ?: "Drive request failed (HTTP $status)."
