@@ -13,7 +13,7 @@
   var favorites = [], recent = [], page = 'home', shuffleOn = false, repeatMode = 0;
   var expiresAt = 0, clientId = '', clientSecret = '', pickerApiKey = '', publicApiKey = '', projectNumber = '';
   var pickerReady = false, pickerLoading = false, pollTimer = null, authDeviceCode = '';
-  var linkBase = '', linkToken = '', linkPairId = '', linkPairTimer = null, linkCommandTimer = null, linkCommandSeq = 0;
+  var linkBase = '', linkToken = '', linkPairId = '', linkPairTimer = null, linkCommandTimer = null, linkCommandSeq = 2147483647;
   var audio = $('audio'), retryingPrivate = false;
 
   function say(message, error) {
@@ -441,7 +441,7 @@
       linkPairTimer = setTimeout(pollLinkPair, 1800);
     });
   }
-  function loadLinkLibrary() {
+  function loadLinkLibrary(playAfterId) {
     if (!linkToken) return;
     linkRequest('GET', '/api/tv/library', null, function (status, data) {
       if (status < 200 || status >= 300) {
@@ -454,6 +454,11 @@
         tracks.push({ id: item.id, name: item.name, private: true, remote: true });
       }
       addTracks(tracks);
+      if (playAfterId) {
+        var at = -1, qi;
+        for (qi = 0; qi < queue.length; qi++) if (queue[qi].id === playAfterId && queue[qi].remote) { at = qi; break; }
+        if (at >= 0) play(at);
+      }
       updateLinkUi('Phone library synced: ' + tracks.length + ' private Drive tracks available on this TV.');
     });
   }
@@ -466,6 +471,7 @@
     linkRequest('GET', '/api/tv/commands?since=' + linkCommandSeq, null, function (status, data) {
       if (status >= 200 && status < 300) {
         var i, item, command;
+        if (linkCommandSeq === 2147483647) linkCommandSeq = Number(data.latest || 0);
         for (i = 0; data.commands && i < data.commands.length; i++) {
           item = data.commands[i];
           linkCommandSeq = Math.max(linkCommandSeq, Number(item.id || 0));
@@ -495,7 +501,7 @@
             var at = -1, q;
             for (q = 0; q < queue.length; q++) if (queue[q].id === command.fileId && queue[q].remote) { at = q; break; }
             if (at >= 0) play(at);
-            else loadLinkLibrary();
+            else loadLinkLibrary(command.fileId);
           }
         }
       } else if (status === 401) {
@@ -512,7 +518,10 @@
     if (linkCommandTimer) { clearTimeout(linkCommandTimer); linkCommandTimer = null; }
     if (linkPairTimer) { clearTimeout(linkPairTimer); linkPairTimer = null; }
     if (linkToken) linkRequest('POST', '/api/tv/disconnect', {}, function () {});
-    linkToken = ''; linkPairId = ''; linkCommandSeq = 0;
+    if (current >= 0 && queue[current] && queue[current].remote) {
+      audio.pause(); audio.removeAttribute('src'); audio.load(); current = -1;
+    }
+    linkToken = ''; linkPairId = ''; linkCommandSeq = 2147483647;
     var kept = [], i;
     for (i = 0; i < queue.length; i++) if (!queue[i].remote) kept.push(queue[i]);
     queue = kept; saveQueue(); render();
