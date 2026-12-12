@@ -24,7 +24,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p webos
-          for file in appinfo.json index.html player.js icon.png largeIcon.png package.sh README.md; do
+          for file in appinfo.json index.html player.js icon.png largeIcon.png splash.png package.sh README.md; do
             curl --fail --location --silent --show-error -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github.raw" "https://api.github.com/repos/${GITHUB_REPOSITORY}/contents/webos/${file}?ref=${SOURCE_SHA}" --output "webos/${file}"
           done
 

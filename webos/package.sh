@@ -30,7 +30,7 @@ BUILD_DIR=$(mktemp -d "$OUT_DIR/.mornye-ipk.XXXXXX")
 trap 'rm -rf "$STAGING" "$BUILD_DIR"' EXIT
 
 # Package only runtime assets. Never include docs, workflows or build scripts.
-cp "$ROOT/appinfo.json" "$ROOT/index.html" "$ROOT/player.js" "$ROOT/icon.png" "$ROOT/largeIcon.png" "$STAGING/"
+cp "$ROOT/appinfo.json" "$ROOT/index.html" "$ROOT/player.js" "$ROOT/icon.png" "$ROOT/largeIcon.png" "$ROOT/splash.png" "$STAGING/"
 
 ares-package --no-minify --outdir "$BUILD_DIR" "$STAGING"
 
