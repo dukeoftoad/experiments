@@ -74,6 +74,7 @@ class MainActivity : ComponentActivity() {
     private val individualFilesStatus = mutableStateOf("No individual audio files added.")
     private val selectedTrackNames = mutableStateOf<List<String>>(emptyList())
     private val publicSourcesText = mutableStateOf("")
+    private val publicSourcesStatus = mutableStateOf("No public Drive links saved.")
     private val driveFolderStatus = mutableStateOf("No TV music folders selected.")
     private val selectedDriveFolderNames = mutableStateOf<List<String>>(emptyList())
     private var pendingDriveFolderPicker = false
@@ -139,6 +140,11 @@ class MainActivity : ComponentActivity() {
             "${selectedDriveFolderNames.value.size} approved folder(s) · ${DriveFolderLibrary.trackCount(this)} audio tracks on this phone."
         }
         publicSourcesText.value = preferences.getString("public_sources_text", "") ?: ""
+        publicSourcesStatus.value = if (publicSourcesText.value.isBlank()) {
+            "No public Drive links saved."
+        } else {
+            "Public Drive links are saved on this phone."
+        }
         setContent {
             val colors = darkColorScheme(
                 primary = Color(0xFFFF7558),
@@ -159,11 +165,12 @@ class MainActivity : ComponentActivity() {
                     driveFolderStatus = driveFolderStatus.value,
                     selectedDriveFolderNames = selectedDriveFolderNames.value,
                     publicSourcesText = publicSourcesText.value,
+                    publicSourcesStatus = publicSourcesStatus.value,
                     onSavePublicSources = { value ->
                         val clean = value.lineSequence().take(100).joinToString("\n").take(16000)
                         preferences.edit().putString("public_sources_text", clean).apply()
                         publicSourcesText.value = clean
-                        individualFilesStatus.value = "Saved public Drive source list. Start the helper and import it on the TV once."
+                        publicSourcesStatus.value = "Saved. Start the helper and import these public links on the TV once."
                     },
                     onPickAudio = { pickAudioLauncher.launch(arrayOf("audio/*", "application/octet-stream")) },
                     onPickDriveFolders = { requestDriveFolderPicker() },
@@ -330,6 +337,7 @@ private fun MornyeSetupScreen(
     driveFolderStatus: String,
     selectedDriveFolderNames: List<String>,
     publicSourcesText: String,
+    publicSourcesStatus: String,
     onSavePublicSources: (String) -> Unit,
     onPickAudio: () -> Unit,
     onClearSelection: () -> Unit,
@@ -465,6 +473,7 @@ private fun MornyeSetupScreen(
                         onClick = { onSavePublicSources(publicLinks) },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Save public library links") }
+                    Text(publicSourcesStatus, color = Color(0xFFFFD7CA), fontSize = 12.sp)
                     Text("LG webOS 4.0's documented audio formats are FLAC, MP3, PCM WAV, OGG/Vorbis and WMA. AAC/AMR audio may also be carried in supported MP4/3GP containers. Mornye recognises additional extensions (M4A/M4B, Opus, AIFF, ALAC, APE, WavPack and MIDI), but those codecs are not listed as native webOS 4.0 audio support, so playback is not guaranteed.", color = Color(0xFFB4A8A1), fontSize = 11.sp)
                 }
             }
