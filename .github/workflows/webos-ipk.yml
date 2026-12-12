@@ -14,6 +14,7 @@ jobs:
   package:
     name: Validate and package webOS app
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -27,13 +28,31 @@ jobs:
         run: npm install --global @webos-tools/cli
 
       - name: Validate app metadata and JavaScript
+        shell: bash
         run: |
+          set -euo pipefail
           node --check webos/player.js
-          node -e "const fs=require('fs'); const a=JSON.parse(fs.readFileSync('webos/appinfo.json','utf8')); if(!a.id || !a.version || !a.main || !a.icon || !a.largeIcon) process.exit(1); for (const f of [a.main,a.icon,a.largeIcon,'player.js']) if(!fs.existsSync('webos/'+f)) throw new Error('Missing '+f);"
-          node -e "const fs=require('fs'); const h=fs.readFileSync('webos/index.html','utf8'); const j=fs.readFileSync('webos/player.js','utf8'); const ids=[...j.matchAll(/\$\(['\"]([^'\"]+)['\"]\)/g)].map(m=>m[1]); const html=new Set([...h.matchAll(/\\bid=\"([^\"]+)\"/g)].map(m=>m[1])); const missing=[...new Set(ids)].filter(x=>!html.has(x)); if(missing.length){console.error('Missing DOM IDs:',missing.join(', '));process.exit(1)}"
+          node <<'NODE'
+          const fs = require('node:fs');
+          const app = JSON.parse(fs.readFileSync('webos/appinfo.json', 'utf8'));
+          if (!app.id || !app.version || !app.main || !app.icon || !app.largeIcon) {
+            throw new Error('Required appinfo.json fields are missing');
+          }
+          for (const file of [app.main, app.icon, app.largeIcon, 'player.js']) {
+            if (!fs.existsSync('webos/' + file)) throw new Error('Missing webOS app file: ' + file);
+          }
+          const html = fs.readFileSync('webos/index.html', 'utf8');
+          const js = fs.readFileSync('webos/player.js', 'utf8');
+          const ids = Array.from(js.matchAll(/\$\(['"]([^'"]+)['"]\)/g), match => match[1]);
+          const missing = Array.from(new Set(ids)).filter(id => html.indexOf('id="' + id + '"') === -1);
+          if (missing.length) throw new Error('Missing HTML IDs: ' + missing.join(', '));
+          console.log('Validated app metadata, file references, and ' + new Set(ids).size + ' DOM IDs.');
+          NODE
 
       - name: Package IPK
+        shell: bash
         run: |
+          set -euo pipefail
           mkdir -p dist
           ares-package --no-minify --outdir dist webos
           IPK="$(find dist -maxdepth 1 -type f -name '*.ipk' -print -quit)"
