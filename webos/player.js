@@ -142,8 +142,8 @@
     return hash % 5;
   }
   function coverInitials(track) {
-    var name = String(track && track.name || 'MO').replace(/\\.[a-z0-9]{2,5}$/i, '').replace(/[._-]+/g, ' ').replace(/^\\s+|\\s+$/g, '');
-    var words = name.split(/\\s+/), result;
+    var name = String(track && track.name || 'MO').replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[._-]+/g, ' ').replace(/^\s+|\s+$/g, '');
+    var words = name.split(/\s+/), result;
     if (words.length > 1) result = words[0].charAt(0) + words[1].charAt(0);
     else result = name.substring(0, 2);
     return (result || 'MO').toUpperCase();
