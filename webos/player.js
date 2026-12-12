@@ -10,7 +10,7 @@
   var AUDIO_MIME = 'audio/mpeg,audio/mp4,audio/aac,audio/flac,audio/wav,audio/ogg,audio/webm,audio/x-ms-wma,audio/aiff';
   var EXT = /\.(mp3|m4a|aac|flac|wav|ogg|oga|opus|wma|aif|aiff)$/i;
   var queue = [], current = -1, seeking = false, accessToken = '', refreshToken = '';
-  var expiresAt = 0, clientId = '', clientSecret = '', apiKey = '', projectNumber = '';
+  var expiresAt = 0, clientId = '', clientSecret = '', pickerApiKey = '', publicApiKey = '', projectNumber = '';
   var pickerReady = false, pickerLoading = false, pollTimer = null, authDeviceCode = '';
   var audio = $('audio'), retryingPrivate = false;
 
@@ -44,7 +44,8 @@
     try {
       clientId = localStorage.getItem('mornye.drive.client_id') || '';
       clientSecret = localStorage.getItem('mornye.drive.client_secret') || '';
-      apiKey = localStorage.getItem('mornye.drive.api_key') || '';
+      pickerApiKey = localStorage.getItem('mornye.drive.api_key') || '';
+      publicApiKey = localStorage.getItem('mornye.webos.public_api_key') || '';
       projectNumber = localStorage.getItem('mornye.drive.project_number') || '';
       accessToken = localStorage.getItem('mornye.drive.access_token') || '';
       refreshToken = localStorage.getItem('mornye.drive.refresh_token') || '';
@@ -54,21 +55,21 @@
     } catch (e) { queue = []; }
     $('client-id').value = clientId;
     $('client-secret').value = clientSecret;
-    $('picker-key').value = apiKey;
+    $('picker-key').value = pickerApiKey;
     $('project-number').value = projectNumber;
-    $('api-key').value = localStorage.getItem('mornye.webos.public_api_key') || '';
+    $('api-key').value = publicApiKey;
     $('folder-url').value = localStorage.getItem('mornye.webos.folder') || '';
     updateAuthUi();
   }
   function saveSettings() {
     clientId = $('client-id').value.replace(/^\s+|\s+$/g, '');
     clientSecret = $('client-secret').value.replace(/^\s+|\s+$/g, '');
-    apiKey = $('picker-key').value.replace(/^\s+|\s+$/g, '');
+    pickerApiKey = $('picker-key').value.replace(/^\s+|\s+$/g, '');
     projectNumber = $('project-number').value.replace(/^\s+|\s+$/g, '');
     try {
       localStorage.setItem('mornye.drive.client_id', clientId);
       localStorage.setItem('mornye.drive.client_secret', clientSecret);
-      localStorage.setItem('mornye.drive.api_key', apiKey);
+      localStorage.setItem('mornye.drive.api_key', pickerApiKey);
       localStorage.setItem('mornye.drive.project_number', projectNumber);
     } catch (e) {}
   }
@@ -167,7 +168,7 @@
     }
     function nextPage(folder) {
       var q = "'" + folder + "' in parents and trashed = false";
-      var url = DRIVE + '?q=' + encodeURIComponent(q) + '&fields=nextPageToken,files(id,name,mimeType)&pageSize=100&orderBy=name&supportsAllDrives=true&includeItemsFromAllDrives=true&key=' + encodeURIComponent(apiKey);
+      var url = DRIVE + '?q=' + encodeURIComponent(q) + '&fields=nextPageToken,files(id,name,mimeType)&pageSize=100&orderBy=name&supportsAllDrives=true&includeItemsFromAllDrives=true&key=' + encodeURIComponent(publicApiKey);
       if (pageToken) url += '&pageToken=' + encodeURIComponent(pageToken);
       request('GET', url, null, function (status, data) {
         var i, f;
@@ -185,9 +186,9 @@
   }
   function connectPublicFolder() {
     var id = idFrom($('folder-url').value);
-    apiKey = $('api-key').value.replace(/^\s+|\s+$/g, '');
-    if (!id || !apiKey) { say('Enter a public folder link and Google Drive API key.', true); return; }
-    try { localStorage.setItem('mornye.webos.public_api_key', apiKey); localStorage.setItem('mornye.webos.folder', $('folder-url').value); } catch (e) {}
+    publicApiKey = $('api-key').value.replace(/^\s+|\s+$/g, '');
+    if (!id || !publicApiKey) { say('Enter a public folder link and Google Drive API key.', true); return; }
+    try { localStorage.setItem('mornye.webos.public_api_key', publicApiKey); localStorage.setItem('mornye.webos.folder', $('folder-url').value); } catch (e) {}
     $('connect').disabled = true; say('Scanning public Drive folder…');
     listFolder(id, function (error, tracks) {
       $('connect').disabled = false;
@@ -276,7 +277,7 @@
   }
   function openPrivatePicker() {
     saveSettings();
-    if (!apiKey || !projectNumber) { say('Enter a Google API key and Cloud project number for Picker.', true); return; }
+    if (!pickerApiKey || !projectNumber) { say('Enter a Google API key and Cloud project number for Picker.', true); return; }
     withToken(function (error, token) {
       if (error) { say(error, true); return; }
       loadPicker(function (loadError) {
@@ -290,7 +291,7 @@
           picker.addView(view);
           picker.enableFeature(google.picker.Feature.MULTISELECT_ENABLED);
           picker.setOAuthToken(token);
-          picker.setDeveloperKey(apiKey);
+          picker.setDeveloperKey(pickerApiKey);
           picker.setAppId(projectNumber);
           picker.setTitle('Choose music from Google Drive');
           picker.setCallback(function (data) {
