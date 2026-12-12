@@ -1,11 +1,14 @@
 package com.mornye.setup
 
 import android.content.Context
+import android.net.Uri
 import fi.iki.elonen.NanoHTTPD
 import fi.iki.elonen.NanoHTTPD.Method
 import fi.iki.elonen.NanoHTTPD.Response
 import fi.iki.elonen.NanoHTTPD.Response.Status
 import org.json.JSONObject
+import java.io.FilterInputStream
+import java.io.InputStream
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.nio.charset.StandardCharsets
@@ -29,6 +32,8 @@ class ConfigServer(context: Context) : NanoHTTPD(null, SetupService.PORT) {
     @Volatile private var tokenExpiresAt = 0L
     @Volatile private var failedAttempts = 0
     @Volatile private var lockedUntil = 0L
+    @Volatile private var libraryToken = ""
+    @Volatile private var libraryTokenExpiresAt = 0L
 
     fun helperUrls(): List<String> =
         NetworkAddresses.ipv4().map { "http://" + it + ":" + SetupService.PORT }
@@ -49,6 +54,9 @@ class ConfigServer(context: Context) : NanoHTTPD(null, SetupService.PORT) {
             )
             session.method == Method.POST && session.uri == "/api/config/pair" -> pair(session)
             session.method == Method.GET && session.uri == "/api/config" -> getConfig(session)
+            session.method == Method.POST && session.uri == "/api/library/pair" -> pairLibrary(session)
+            session.method == Method.GET && session.uri == "/api/library" -> getLibrary(session)
+            session.method == Method.GET && session.uri.startsWith("/api/audio/") -> streamAudio(session)
             else -> json(Status.NOT_FOUND, error("Not found."))
         }
     }
@@ -117,6 +125,210 @@ class ConfigServer(context: Context) : NanoHTTPD(null, SetupService.PORT) {
                 .put("apiKey", apiKey)
                 .put("projectNumber", projectNumber)
         )
+    }
+
+    /**
+     * A separate longer-lived session is used only for the selected audio library.
+     * It is not the one-use configuration-import token.
+     */
+    private fun pairLibrary(session: IHTTPSession): Response {
+        val body = readBody(session)
+            ?: return json(Status.BAD_REQUEST, error("Send a JSON pairing request."))
+        val submitted = runCatching { JSONObject(body).optString("code", "") }.getOrDefault("")
+
+        synchronized(pairingLock) {
+            val now = System.currentTimeMillis()
+            if (now < lockedUntil) {
+                return json(Status.lookup(429) ?: Status.SERVICE_UNAVAILABLE,
+                    error("Pairing is temporarily locked. Try again in one minute."))
+            }
+            if (!constantTimeEquals(submitted, pairingCode)) {
+                failedAttempts += 1
+                if (failedAttempts >= MAX_FAILED_ATTEMPTS) {
+                    failedAttempts = 0
+                    lockedUntil = now + LOCKOUT_MILLIS
+                }
+                return json(Status.UNAUTHORIZED, error("Incorrect pairing code."))
+            }
+            failedAttempts = 0
+            libraryToken = randomToken()
+            libraryTokenExpiresAt = now + LIBRARY_TOKEN_LIFETIME_MILLIS
+            return json(
+                Status.OK,
+                JSONObject()
+                    .put("token", libraryToken)
+                    .put("expiresIn", LIBRARY_TOKEN_LIFETIME_MILLIS / 1000)
+            )
+        }
+    }
+
+    private fun isLibraryAuthorized(session: IHTTPSession): Boolean {
+        val presented = (session.headers["authorization"] ?: "")
+            .replaceFirst(Regex("(?i)^Bearer\\s+"), "").trim()
+        synchronized(pairingLock) {
+            return libraryToken.isNotEmpty() &&
+                System.currentTimeMillis() <= libraryTokenExpiresAt &&
+                constantTimeEquals(presented, libraryToken)
+        }
+    }
+
+    private fun getLibrary(session: IHTTPSession): Response {
+        if (!isLibraryAuthorized(session)) {
+            return json(Status.UNAUTHORIZED, error("Pair this TV with the current phone code first."))
+        }
+        val stored = preferences.getString("selected_tracks", "[]") ?: "[]"
+        val selected = runCatching { JSONArray(stored) }.getOrElse { JSONArray() }
+        val tracks = JSONArray()
+        for (index in 0 until selected.length()) {
+            val item = selected.optJSONObject(index) ?: continue
+            val id = item.optString("id", "")
+            val name = item.optString("name", "")
+            if (id.isBlank() || name.isBlank()) continue
+            tracks.put(
+                JSONObject()
+                    .put("id", id)
+                    .put("name", name)
+                    .put("mimeType", item.optString("mimeType", "audio/*"))
+            )
+        }
+        return json(
+            Status.OK,
+            JSONObject()
+                .put("tracks", tracks)
+                .put("count", tracks.length())
+                .put("expiresIn", maxOf(0L, (libraryTokenExpiresAt - System.currentTimeMillis()) / 1000))
+        )
+    }
+
+    private fun streamAudio(session: IHTTPSession): Response {
+        val presented = session.parameters["session"]?.firstOrNull() ?: ""
+        synchronized(pairingLock) {
+            if (libraryToken.isEmpty() ||
+                System.currentTimeMillis() > libraryTokenExpiresAt ||
+                !constantTimeEquals(presented, libraryToken)
+            ) {
+                return json(Status.UNAUTHORIZED, error("Phone library session expired. Pair the TV again."))
+            }
+        }
+
+        val id = session.uri.removePrefix("/api/audio/").substringBefore("/")
+        if (id.isBlank() || id.contains("..")) return json(Status.BAD_REQUEST, error("Invalid audio item."))
+        val stored = preferences.getString("selected_tracks", "[]") ?: "[]"
+        val selected = runCatching { JSONArray(stored) }.getOrElse { JSONArray() }
+        var selectedItem: JSONObject? = null
+        for (index in 0 until selected.length()) {
+            val item = selected.optJSONObject(index) ?: continue
+            if (item.optString("id") == id) { selectedItem = item; break }
+        }
+        val item = selectedItem ?: return json(Status.NOT_FOUND, error("This audio item is no longer selected on the phone."))
+        val uri = runCatching { Uri.parse(item.optString("uri")) }.getOrNull()
+            ?: return json(Status.BAD_REQUEST, error("Invalid audio source on the phone."))
+
+        val asset = try {
+            context.contentResolver.openAssetFileDescriptor(uri, "r")
+        } catch (error: Exception) {
+            return json(Status.FORBIDDEN, error("The phone can no longer read this file. Re-select it in Mornye Setup."))
+        } ?: return json(Status.NOT_FOUND, error("The selected file is unavailable on the phone."))
+
+        try {
+            val totalLength = asset.length
+            val rangeHeader = session.headers["range"]
+            var start = 0L
+            var end = if (totalLength >= 0) totalLength - 1 else -1L
+            var partial = false
+
+            if (!rangeHeader.isNullOrBlank() && totalLength >= 0) {
+                val match = Regex("^bytes=(\\d*)-(\\d*)$").matchEntire(rangeHeader.trim())
+                if (match == null || (match.groupValues[1].isEmpty() && match.groupValues[2].isEmpty())) {
+                    asset.close()
+                    return rangeNotSatisfiable(totalLength)
+                }
+                val first = match.groupValues[1]
+                val last = match.groupValues[2]
+                if (first.isEmpty()) {
+                    val suffix = last.toLongOrNull() ?: 0L
+                    if (suffix <= 0) {
+                        asset.close()
+                        return rangeNotSatisfiable(totalLength)
+                    }
+                    start = maxOf(0L, totalLength - suffix)
+                } else {
+                    start = first.toLongOrNull() ?: totalLength
+                    end = if (last.isEmpty()) totalLength - 1 else (last.toLongOrNull() ?: -1L)
+                }
+                if (start >= totalLength || end < start) {
+                    asset.close()
+                    return rangeNotSatisfiable(totalLength)
+                }
+                end = minOf(end, totalLength - 1)
+                partial = true
+            }
+
+            val input = asset.createInputStream()
+            if (start > 0) {
+                var remaining = start
+                while (remaining > 0) {
+                    val skipped = input.skip(remaining)
+                    if (skipped <= 0) {
+                        if (input.read() < 0) break
+                        remaining -= 1
+                    } else remaining -= skipped
+                }
+            }
+
+            val mimeType = item.optString("mimeType", "audio/mpeg").let {
+                if (it.isBlank() || it == "application/octet-stream" || it == "audio/*") "audio/mpeg" else it
+            }
+            val response = if (totalLength >= 0) {
+                val length = if (partial) end - start + 1 else totalLength
+                val stream = limitedStream(input, length)
+                newFixedLengthResponse(
+                    if (partial) Status.PARTIAL_CONTENT else Status.OK,
+                    mimeType,
+                    stream,
+                    length
+                )
+            } else {
+                newChunkedResponse(Status.OK, mimeType, input)
+            }
+            response.addHeader("Accept-Ranges", if (totalLength >= 0) "bytes" else "none")
+            if (partial) response.addHeader("Content-Range", "bytes $start-$end/$totalLength")
+            response.addHeader("Cache-Control", "no-store")
+            response.addHeader("X-Content-Type-Options", "nosniff")
+            return response
+        } catch (error: Exception) {
+            runCatching { asset.close() }
+            return json(Status.INTERNAL_ERROR, error(error.message ?: "Could not stream the selected audio file."))
+        }
+    }
+
+    private fun limitedStream(input: InputStream, length: Long): InputStream =
+        object : FilterInputStream(input) {
+            private var remaining = length
+            override fun read(): Int {
+                if (remaining <= 0) return -1
+                val value = super.read()
+                if (value >= 0) remaining -= 1
+                return value
+            }
+            override fun read(buffer: ByteArray, offset: Int, count: Int): Int {
+                if (remaining <= 0) return -1
+                val allowed = minOf(count.toLong(), remaining).toInt()
+                val read = super.read(buffer, offset, allowed)
+                if (read > 0) remaining -= read
+                return read
+            }
+        }
+
+    private fun rangeNotSatisfiable(length: Long): Response {
+        val response = newFixedLengthResponse(
+            Status.lookup(416) ?: Status.BAD_REQUEST,
+            "application/json; charset=utf-8",
+            "{\\"error\\":\\"Requested audio range is not available.\\"}"
+        )
+        response.addHeader("Content-Range", "bytes */$length")
+        response.addHeader("Cache-Control", "no-store")
+        return response
     }
 
     private fun readBody(session: IHTTPSession): String? = runCatching {
@@ -196,6 +408,7 @@ class ConfigServer(context: Context) : NanoHTTPD(null, SetupService.PORT) {
         private const val MAX_FAILED_ATTEMPTS = 5
         private const val LOCKOUT_MILLIS = 60_000L
         private const val TOKEN_LIFETIME_MILLIS = 120_000L
+        private const val LIBRARY_TOKEN_LIFETIME_MILLIS = 12 * 60 * 60 * 1000L
         private const val MAX_BODY_CHARS = 4096
     }
 }
