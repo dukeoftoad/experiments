@@ -342,6 +342,42 @@ button:focus{border-color:#ffe2d2;transform:scale(1.025)}button:disabled{opacity
 .nav-button.active{border-left:3px solid #ff7558;padding-left:10px}
 @media(max-width:1050px){.nav-button{min-height:48px;padding-left:8px;padding-right:6px;font-size:13px}.nav-button.active{padding-left:5px}.nav-icon{width:23px;height:23px;min-width:23px;margin-right:9px}}
 
+/* Mornye 1.8 — Lyrics, upcoming queue and playback status. */
+.nav-icon-lyrics:before{left:5px;top:2px;width:16px;height:20px;border:2px solid currentColor;border-radius:2px}
+.nav-icon-lyrics:after{left:9px;top:8px;width:9px;height:2px;background:currentColor;box-shadow:0 5px 0 currentColor,0 10px 0 currentColor}
+.player-layout{display:flex;align-items:stretch;min-height:545px}
+.player-layout .player-screen{flex:1;min-width:0;min-height:545px}
+.up-next-panel{width:278px;min-width:278px;margin-left:16px;padding:19px 16px;border:1px solid rgba(242,231,218,.14);border-radius:7px;background:linear-gradient(145deg,#28232b,#1d1a21);display:flex;flex-direction:column}
+.up-next-heading{padding-bottom:14px;border-bottom:1px solid rgba(242,231,218,.12)}
+.up-next-heading strong{display:block;margin-top:5px;font-family:Georgia,serif;font-weight:normal;font-size:20px;color:#f3e6d9}
+.up-next-count{display:block;margin-top:4px;font-size:10px;letter-spacing:1px;color:#a99b99;text-transform:uppercase}
+.up-next-list{flex:1;min-height:120px;max-height:380px;overflow-y:auto;padding-top:8px}
+.up-next-item{display:flex;align-items:center;width:100%;min-height:55px;margin:3px 0;padding:6px 5px;border:1px solid transparent;border-radius:4px;background:transparent;color:#f2e7dc;text-align:left}
+.up-next-item:focus,.up-next-item:hover{background:rgba(255,117,88,.11);border-color:rgba(255,117,88,.24)}
+.up-next-index{display:block;width:25px;min-width:25px;color:#ff967e;font-size:10px}
+.up-next-copy{display:block;min-width:0;flex:1}
+.up-next-name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:bold}
+.up-next-source{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:3px;font-size:9px;color:#a99b99}
+.up-next-full{width:100%;margin-top:12px}
+.lyrics-heading{display:flex;align-items:center;justify-content:space-between;margin:0 2px 19px}
+.lyrics-heading h1{margin:6px 0 3px;font-family:Georgia,serif;font-size:36px;font-weight:normal;color:#f4e8dc}
+.lyrics-heading p{margin:0;color:#b2a4a0;font-size:13px}
+.lyrics-card{min-height:430px;padding:22px 28px;border:1px solid rgba(242,231,218,.14);border-radius:7px;background:radial-gradient(ellipse at 50% 0,rgba(255,117,88,.08),transparent 52%),linear-gradient(145deg,#28232b,#1d1a21)}
+.lyrics-source{display:flex;align-items:center;padding-bottom:15px;border-bottom:1px solid rgba(242,231,218,.12);font-size:10px;letter-spacing:1.4px;color:#b9a7a1;text-transform:uppercase}
+.lyrics-content{max-height:560px;overflow-y:auto;padding:25px 4px 10px;text-align:center;font-family:Georgia,serif;font-size:22px;line-height:1.75;color:#e9dcd1;white-space:pre-wrap}
+.lyrics-line{display:block;min-height:1.75em;padding:0 8px;color:#9f9290}
+.lyrics-line.active{color:#ff9a82;font-weight:bold;text-shadow:0 0 22px rgba(255,117,88,.20)}
+.lyrics-empty{max-width:520px;margin:45px auto;color:#aa9d99;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.7}
+.has-embedded-cover:before,.has-embedded-cover:after{display:none!important}
+.has-embedded-cover{background-size:cover!important;background-position:center center!important;background-repeat:no-repeat!important}
+.status.loaded{color:#d7f0c6;border-color:rgba(157,204,130,.38)}
+.status.loaded:before{background:#a8d88b}
+.status.playing{color:#ffe0d5;border-color:rgba(255,117,88,.48)}
+.status.playing:before{background:#ff7558}
+@media(max-width:1250px){.up-next-panel{width:235px;min-width:235px;padding:15px 11px}.player-layout,.player-layout .player-screen{min-height:470px}.player-screen{padding:25px}.player-screen-art{width:240px;height:240px;min-width:240px;margin-right:28px}}
+@media(max-width:1050px){.up-next-panel{width:200px;min-width:200px;padding:12px 8px;margin-left:10px}.player-layout,.player-layout .player-screen{min-height:370px}.player-layout .player-screen{padding:15px}.player-layout .player-screen-art{width:160px;height:160px;min-width:160px;margin-right:16px}.up-next-heading strong{font-size:17px}.up-next-item{min-height:48px}.up-next-name{font-size:10px}.lyrics-content{font-size:19px;padding-top:16px}}
+@media(max-width:850px){.player-layout{display:block}.player-layout .player-screen{min-height:0}.up-next-panel{width:auto;min-width:0;margin:12px 0 0}.up-next-list{max-height:180px}}
+
 </style>
 </head>
 <body>
@@ -359,6 +395,7 @@ button:focus{border-color:#ffe2d2;transform:scale(1.025)}button:disabled{opacity
       <button class="nav-button" id="nav-favorites" data-page="favorites"><span class="nav-icon nav-icon-favorites" aria-hidden="true"></span>Favorites</button>
       <button class="nav-button" id="nav-queue" data-page="queue"><span class="nav-icon nav-icon-queue" aria-hidden="true"></span>Play Queue</button>
       <button class="nav-button" id="nav-player" data-page="player"><span class="nav-icon nav-icon-player" aria-hidden="true"></span>Now Playing</button>
+      <button class="nav-button" id="nav-lyrics" data-page="lyrics"><span class="nav-icon nav-icon-lyrics" aria-hidden="true"></span>Lyrics</button>
     </nav>
     <div class="nav-label nav-settings-label">PREFERENCES</div>
     <button class="nav-button nav-settings" id="nav-settings" data-page="settings"><span class="nav-icon nav-icon-settings" aria-hidden="true"></span>Settings</button>
@@ -450,7 +487,8 @@ button:focus{border-color:#ffe2d2;transform:scale(1.025)}button:disabled{opacity
       </section>
 
       <section class="page" id="page-player">
-        <div class="player-heading-line"><span>THE LISTENING ROOM / SIDE A</span><button class="text-button" id="player-open-queue">UP NEXT ↗</button></div>
+        <div class="player-heading-line"><span>THE LISTENING ROOM / SIDE A</span><button class="text-button" id="player-open-lyrics">LYRICS</button><button class="text-button" id="player-open-queue">UP NEXT ↗</button></div>
+        <div class="player-layout">
         <div class="player-screen">
           <div class="player-screen-art sleeve-art sleeve-tone-0" id="now-art" aria-hidden="true"><span id="now-art-mark">MO</span><small>MORNYE / SIDE A</small></div>
           <div class="player-screen-copy">
@@ -466,12 +504,29 @@ button:focus{border-color:#ffe2d2;transform:scale(1.025)}button:disabled{opacity
             <div class="playback-note">ARROWS NAVIGATE &nbsp; • &nbsp; OK SELECTS &nbsp; • &nbsp; MEDIA KEYS SUPPORTED</div>
           </div>
         </div>
+        <aside class="up-next-panel">
+          <div class="up-next-heading"><span class="eyebrow">COMING UP</span><strong>Next in queue</strong><span id="up-next-count" class="up-next-count">0 tracks</span></div>
+          <div id="up-next-list" class="up-next-list"><div class="empty-state">Add tracks to your queue.</div></div>
+          <button class="text-button up-next-full" id="up-next-open-queue">OPEN FULL QUEUE</button>
+        </aside>
+        </div>
+      </section>
+
+      <section class="page" id="page-lyrics">
+        <div class="lyrics-heading">
+          <div><span class="eyebrow">THE WORDS BEHIND THE MUSIC</span><h1>Lyrics</h1><p id="lyrics-track-title">Choose a track to view its embedded lyrics.</p></div>
+          <button class="text-button" id="lyrics-open-player">NOW PLAYING</button>
+        </div>
+        <div class="lyrics-card">
+          <div class="lyrics-source"><span class="live-dot"></span><span id="lyrics-source">Waiting for a track</span></div>
+          <div id="lyrics-content" class="lyrics-content"><div class="lyrics-empty">Embedded lyrics will appear here when available in the audio file.</div></div>
+        </div>
       </section>
 
       <section class="page" id="page-settings">
         <span class="eyebrow">MAKE IT YOURS</span>
         <h1 style="font-size:32px;margin:7px 0 4px">Settings</h1>
-        <p class="page-intro">Connect Google Drive on the TV, or transfer public library links from the Android phone or PC companion over your home network.</p>
+        <p class="page-intro">Connect Google Drive directly on this TV. The phone / PC companion is optional for importing public library links or phone-selected music.</p>
         <div class="source-card phone-config-card">
           <div class="card-heading"><span class="drive-glyph">↔</span><div><h2>Phone / PC companion</h2><p>Manage public links on a phone or computer and transfer them over your home network</p></div></div>
           <p class="helper">Enter the Android phone or PC helper's LAN URL and 8-digit pairing code here. Use Mornye Setup on Android to transfer TV settings or phone-selected music; use the PC companion to transfer public file/folder links. After importing public links, the helper can be stopped and public Drive browsing/playback runs from the TV.</p>
@@ -500,7 +555,7 @@ button:focus{border-color:#ffe2d2;transform:scale(1.025)}button:disabled{opacity
             <div class="field"><label for="api-key">Google API key (Drive + Picker)</label><input id="api-key" type="password" autocomplete="off" spellcheck="false" placeholder="Google API key"></div>
             <div class="field project"><label for="project-number">Google Cloud project number</label><input id="project-number" type="text" autocomplete="off" spellcheck="false" placeholder="123456"></div>
           </div>
-          <p class="helper">Use the OAuth client type TVs and Limited Input devices. Google's device-flow token exchange requires this client's secret as well as its client ID. Mornye sends it through your paired phone helper to Google; it is stored locally on this TV and in the phone's setup configuration. The PC helper is for public source catalog transfer only.</p>
+          <p class="helper">Use the OAuth client type TVs and Limited Input devices. Google's device-flow token exchange requires this client's secret as well as its client ID. Mornye sends the device-code and token requests directly from this TV to Google. The phone / PC companion is optional and is not needed for Google sign-in.</p>
           <div class="button-row"><button class="button button-primary" id="private-connect">Connect Google Drive</button><button class="button button-secondary" id="private-pick" disabled>Choose music</button><button class="button button-quiet" id="private-disconnect" disabled>Sign out</button><button class="button button-quiet" id="save-settings">Save settings</button></div>
           <div id="private-auth" class="auth-note">Add your Google Cloud app details once, then connect. No companion app, helper server or computer service is required.</div>
         </div>
@@ -508,7 +563,7 @@ button:focus{border-color:#ffe2d2;transform:scale(1.025)}button:disabled{opacity
           <div class="card-heading"><span class="drive-glyph">↗</span><div><h2>Shared public library</h2><p>For folders shared as Anyone with the link</p></div></div>
           <p class="helper">Public files must be shared as Anyone with the link – Viewer. Add multiple public file/folder URLs in Mornye Setup on your phone or in the PC companion, then use Import public library links above. The IPK imports the list once and reads public metadata and folders directly from Google Drive; stop the helper after import. Direct requests need the Google Drive API key and firmware CORS support.</p>
         </div>
-        <div class="settings-note">Private Drive access is limited to files you explicitly choose in Google Picker. The TV stores its Google refresh token locally so your library stays connected between launches.</div>
+        <div class="settings-note">Private Drive access is limited to files you explicitly choose in Google Picker. Google sign-in runs directly from this TV. Your refresh token is stored locally on the TV; no phone helper is required.</div>
       </section>
     </main>
 
