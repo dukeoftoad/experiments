@@ -18,9 +18,13 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.head_ref || github.ref_name }}
+      - name: Download PC helper source
+        shell: bash
+        env:
+          SOURCE_REF: ${{ github.head_ref || github.ref_name }}
+        run: |
+          mkdir -p desktop-helper
+          curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${SOURCE_REF}/desktop-helper/mornye_helper.py" -o desktop-helper/mornye_helper.py
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
