@@ -1,0 +1,113 @@
+name: Build LG webOS IPK
+
+on:
+  pull_request:
+    paths:
+      - "webos/**"
+      - ".github/workflows/webos-ipk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Validate and package webOS app
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download only webOS app sources
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p webos
+          for file in appinfo.json index.html player.js icon.png largeIcon.png splash.png package.sh README.md; do
+            curl --fail --location --silent --show-error -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github.raw" "https://api.github.com/repos/${GITHUB_REPOSITORY}/contents/webos/${file}?ref=${SOURCE_SHA}" --output "webos/${file}"
+          done
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install maintained LG webOS CLI
+        run: npm install --global --allow-scripts=@webos-tools/cli,cpu-features,ssh2 @webos-tools/cli@3.2.6
+
+      - name: Select webOS TV profile
+        run: ares-config --profile tv
+
+      - name: Validate metadata, assets, DOM hooks and legacy JS
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check webos/player.js
+          node <<'NODE'
+          const fs = require('node:fs');
+          const app = JSON.parse(fs.readFileSync('webos/appinfo.json', 'utf8'));
+          for (const key of ['id', 'title', 'type', 'main', 'icon', 'version']) {
+            if (!app[key]) throw new Error('Missing appinfo.json field: ' + key);
+          }
+          const versionParts = app.version.split('.');
+          if (versionParts.length !== 3 || versionParts.some(part => !part || part.split('').some(ch => ch < '0' || ch > '9'))) throw new Error('Version must have three numeric parts');
+          if ((app.appDescription || '').length > 60) throw new Error('appDescription exceeds LG 60-character limit');
+          for (const file of [app.main, app.icon, app.largeIcon, 'player.js']) {
+            if (!fs.existsSync('webos/' + file)) throw new Error('Missing webOS app file: ' + file);
+          }
+          function pngSize(file) {
+            const b = fs.readFileSync(file);
+            if (b.toString('hex', 0, 8) !== '89504e470d0a1a0a') throw new Error(file + ' is not PNG');
+            return [b.readUInt32BE(16), b.readUInt32BE(20)];
+          }
+          const small = pngSize('webos/' + app.icon);
+          if (small[0] !== 80 || small[1] !== 80) throw new Error('icon.png must be 80x80');
+          const large = pngSize('webos/' + app.largeIcon);
+          if (large[0] !== 130 || large[1] !== 130) throw new Error('largeIcon.png must be 130x130');
+          const html = fs.readFileSync('webos/index.html', 'utf8');
+          const js = fs.readFileSync('webos/player.js', 'utf8');
+          const ids = [];
+          const marker = "$('";
+          let offset = 0;
+          while ((offset = js.indexOf(marker, offset)) !== -1) {
+            const start = offset + marker.length;
+            const end = js.indexOf("')", start);
+            if (end === -1) break;
+            ids.push(js.slice(start, end));
+            offset = end + 2;
+          }
+          const missing = Array.from(new Set(ids)).filter(id => html.indexOf('id="' + id + '"') === -1);
+          if (missing.length) throw new Error('Missing HTML IDs: ' + missing.join(', '));
+          if (js.indexOf('const ') !== -1 || js.indexOf('let ') !== -1 || js.indexOf('=>') !== -1 || js.indexOf('`') !== -1) throw new Error('Modern JS syntax found in legacy runtime');
+          const styleStart = html.indexOf('<style>');
+          const styleEnd = html.indexOf('</style>');
+          if (styleStart === -1 || styleEnd === -1) throw new Error('App stylesheet not found');
+          const css = html.slice(styleStart, styleEnd);
+          const compactCss = css.split(' ').join('').split(String.fromCharCode(10)).join('').split(String.fromCharCode(13)).join('').toLowerCase();
+          if (compactCss.indexOf('display:grid') !== -1 || compactCss.indexOf('gap:') !== -1) throw new Error('Unsupported grid/gap layout found');
+          if (js.indexOf('function moveRemoteFocus') === -1 || js.indexOf("active.type === 'range' && horizontal") === -1) throw new Error('Remote focus/slider handling is missing');
+          if (html.indexOf('id="nav-settings"') === -1 || html.indexOf('data-page="settings"') === -1) throw new Error('Dedicated Settings navigation button is missing');
+          if (html.indexOf('backdrop-filter') !== -1 || compactCss.indexOf('display:grid') !== -1) throw new Error('Unsupported legacy TV CSS found');
+          console.log('Validated appinfo, version ' + app.version + ', icons, ' + new Set(ids).size + ' DOM hooks and legacy remote navigation.');
+          NODE
+
+      - name: Package and inspect IPK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh webos/package.sh "$RUNNER_TEMP/webos-ipk"
+          IPK="$RUNNER_TEMP/webos-ipk/mornye-music-webos.ipk"
+          test -n "$IPK"
+          test -s "$IPK"
+          ares-package --info "$IPK"
+          mkdir -p dist
+          cp "$IPK" dist/mornye-music-webos.ipk
+
+      - name: Upload installable IPK
+        uses: actions/upload-artifact@v4
+        with:
+          name: mornye-music-webos-ipk
+          path: dist/mornye-music-webos.ipk
+          if-no-files-found: error
+          retention-days: 30
