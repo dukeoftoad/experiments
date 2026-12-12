@@ -87,6 +87,8 @@ jobs:
           const compactCss = css.split(' ').join('').split(String.fromCharCode(10)).join('').split(String.fromCharCode(13)).join('').toLowerCase();
           if (compactCss.indexOf('display:grid') !== -1 || compactCss.indexOf('gap:') !== -1) throw new Error('Unsupported grid/gap layout found');
           if (js.indexOf('function moveRemoteFocus') === -1 || js.indexOf("active.type === 'range' && horizontal") === -1) throw new Error('Remote focus/slider handling is missing');
+          if (html.indexOf('id="nav-settings"') === -1 || html.indexOf('data-page="settings"') === -1) throw new Error('Dedicated Settings navigation button is missing');
+          if (html.indexOf('backdrop-filter') !== -1 || compactCss.indexOf('display:grid') !== -1) throw new Error('Unsupported legacy TV CSS found');
           console.log('Validated appinfo, version ' + app.version + ', icons, ' + new Set(ids).size + ' DOM hooks and legacy remote navigation.');
           NODE
 
@@ -95,17 +97,17 @@ jobs:
         run: |
           set -euo pipefail
           sh webos/package.sh "$RUNNER_TEMP/webos-ipk"
-          IPK="$(find "$RUNNER_TEMP/webos-ipk" -maxdepth 1 -type f -name 'com.mornye.musicplayer_*.ipk' -print -quit)"
+          IPK="$RUNNER_TEMP/webos-ipk/mornye-music-webos.ipk"
           test -n "$IPK"
           test -s "$IPK"
           ares-package --info "$IPK"
           mkdir -p dist
-          cp "$IPK" dist/
+          cp "$IPK" dist/mornye-music-webos.ipk
 
       - name: Upload installable IPK
         uses: actions/upload-artifact@v4
         with:
           name: mornye-music-webos-ipk
-          path: dist/*.ipk
+          path: dist/mornye-music-webos.ipk
           if-no-files-found: error
           retention-days: 30
