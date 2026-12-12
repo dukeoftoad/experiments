@@ -120,18 +120,20 @@ class ConfigServer(context: Context) : NanoHTTPD(null, SetupService.PORT) {
         }
 
         val clientId = preferences.getString("client_id", "") ?: ""
+        val clientSecret = preferences.getString("tv_client_secret", "") ?: ""
         val apiKey = preferences.getString("api_key", "") ?: ""
         val projectNumber = preferences.getString("project_number", "") ?: ""
-        if (clientId.isBlank() || apiKey.isBlank() || projectNumber.isBlank() ||
-            !projectNumber.all { it.isDigit() }
+        if (clientId.isBlank() || clientSecret.isBlank() || apiKey.isBlank() ||
+            projectNumber.isBlank() || !projectNumber.all { it.isDigit() }
         ) {
-            return json(Status.CONFLICT, error("Google setup is incomplete on the phone."))
+            return json(Status.CONFLICT, error("TV Google setup is incomplete on the phone. Enter the TV client ID, client secret, API key and project number."))
         }
 
         return json(
             Status.OK,
             JSONObject()
                 .put("clientId", clientId)
+                .put("clientSecret", clientSecret)
                 .put("apiKey", apiKey)
                 .put("projectNumber", projectNumber)
         )
