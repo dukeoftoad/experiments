@@ -115,12 +115,6 @@ class DriveService extends ChangeNotifier {
 
   bool get clientIdConfigured => _apiClientId.trim().isNotEmpty;
 
-  /// Effective OAuth credentials shared with the separate LG TV Picker
-  /// session. The TV Picker requests drive.file only and stores its own token.
-  String get authorizationClientId => _apiClientId;
-
-  String get authorizationClientSecret => _apiClientSecret;
-
   /// The API client for the client ID and secret in use.
   DriveApi get _driveApi {
     final wantedId = _apiClientId;
