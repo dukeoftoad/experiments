@@ -315,25 +315,62 @@
       say('Loaded ' + tracks.length + ' public audio tracks.');
     });
   }
+  function showDeviceSignIn(verify, userCode) {
+    var root = $('private-auth'), layout, qrFrame, qr, copy, heading, instruction, code, url, note;
+    root.className = 'auth-note signin-active';
+    while (root.firstChild) root.removeChild(root.firstChild);
+    layout = document.createElement('div'); layout.className = 'signin-layout';
+    qrFrame = document.createElement('div'); qrFrame.className = 'signin-qr-frame';
+    qr = document.createElement('img');
+    qr.alt = 'QR code to open Google device sign-in on your phone';
+    qr.src = 'https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=4&data=' + encodeURIComponent(verify);
+    qr.onerror = function () {
+      qrFrame.className = 'signin-qr-frame signin-qr-error';
+      qrFrame.textContent = 'QR unavailable. Open the Google URL shown beside this panel.';
+    };
+    qrFrame.appendChild(qr);
+    copy = document.createElement('div'); copy.className = 'signin-copy';
+    heading = document.createElement('strong'); heading.className = 'signin-heading';
+    heading.textContent = 'Finish sign-in on your phone';
+    instruction = document.createElement('p'); instruction.className = 'signin-instruction';
+    instruction.textContent = '1. Scan this QR code with your phone camera. 2. Open the Google page and enter the code below. 3. Approve access to Mornye Music.';
+    code = document.createElement('div'); code.className = 'signin-code'; code.textContent = userCode || 'Code unavailable';
+    url = document.createElement('div'); url.className = 'signin-url'; url.textContent = verify;
+    note = document.createElement('div'); note.className = 'signin-note';
+    note.textContent = 'Keep this TV on. It will connect automatically after Google approves the request.';
+    copy.appendChild(heading); copy.appendChild(instruction); copy.appendChild(code); copy.appendChild(url); copy.appendChild(note);
+    layout.appendChild(qrFrame); layout.appendChild(copy); root.appendChild(layout);
+  }
+  function showDeviceSignInMessage(message) {
+    var root = $('private-auth');
+    root.className = 'auth-note';
+    root.textContent = message;
+  }
   function connectPrivateDrive() {
     saveSettings();
     if (!clientId || !clientSecret) { say('Enter a Google TV OAuth Client ID and its client secret.', true); return; }
+    if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
     say('Requesting a Google device sign-in code…');
     request('POST', DEVICE_CODE, formEncode({ client_id: clientId, scope: DRIVE_FILE_SCOPE }), null, function (status, data) {
       if (status < 200 || status >= 300 || !data.device_code) {
+        showDeviceSignInMessage('Could not start Google sign-in. Check the TV OAuth client ID, client secret and internet connection, then try again.');
         say('Google device authorization failed: ' + (data.error_description || data.error || status), true);
         return;
       }
       authDeviceCode = data.device_code;
       var verify = data.verification_url || 'https://www.google.com/device';
-      $('private-auth').textContent = 'On your phone or computer, open ' + verify + ' and enter this code: ' + data.user_code + '. Leave the TV on this screen.';
-      say('Waiting for Google authorization…');
+      showDeviceSignIn(verify, data.user_code || '');
+      say('Waiting for approval on your phone…');
       pollToken(data.interval || 5, data.expires_in || 1800);
     });
   }
   function pollToken(interval, remaining) {
     if (pollTimer) clearTimeout(pollTimer);
-    if (remaining <= 0) { say('Google sign-in code expired. Connect again.', true); return; }
+    if (remaining <= 0) {
+      showDeviceSignInMessage('This Google sign-in code expired. Choose Connect account to request a fresh QR code and code.');
+      say('Google sign-in code expired. Connect again.', true);
+      return;
+    }
     pollTimer = setTimeout(function () {
       request('POST', TOKEN_URL, formEncode({
         client_id: clientId,
@@ -346,11 +383,13 @@
           refreshToken = data.refresh_token || '';
           expiresAt = new Date().getTime() + (parseInt(data.expires_in || '3600', 10) * 1000);
           saveTokens();
+          showDeviceSignInMessage('Google account connected. You can now choose audio files from your private Drive.');
           say('Private Google Drive connected. Choose tracks to add them.');
           return;
         }
         if (data.error === 'authorization_pending') { pollToken(interval, remaining - interval); return; }
         if (data.error === 'slow_down') { pollToken(interval + 5, remaining - interval - 5); return; }
+        showDeviceSignInMessage('Google sign-in was not completed. Choose Connect account to try again.');
         say('Google sign-in failed: ' + (data.error_description || data.error || status), true);
       });
     }, interval * 1000);
