@@ -229,17 +229,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun requestDriveFolderPicker() {
-        pendingDriveFolderPicker = true
-        driveFolderStatus.value = "Opening Google's secure Drive folder picker…"
+    private fun requestDriveFolderAccess() {
+        pendingDriveFolderAuthorization = true
+        driveFolderStatus.value = "Opening Google's read-only Drive access…"
         val request = AuthorizationRequest.builder()
-            .setRequestedScopes(listOf(Scope(DRIVE_FILE_SCOPE)))
+            .setRequestedScopes(listOf(Scope(DRIVE_READONLY_SCOPE)))
             .setOptOutIncludingGrantedScopes(true)
             .setPrompt(AuthorizationRequest.Prompt.CONSENT)
-            .addResourceParameter(AuthorizationRequest.ResourceParameter.PICKER_OAUTH_TRIGGER, "true")
-            .addResourceParameter(AuthorizationRequest.ResourceParameter.PICKER_ALLOW_FOLDER_SELECTION, "true")
-            .addResourceParameter(AuthorizationRequest.ResourceParameter.PICKER_ALLOW_MULTIPLE, "true")
-            .addResourceParameter(AuthorizationRequest.ResourceParameter.PICKER_MIMETYPES, "application/vnd.google-apps.folder")
             .build()
         Identity.getAuthorizationClient(this)
             .authorize(request)
@@ -247,54 +243,170 @@ class MainActivity : ComponentActivity() {
                 if (result.hasResolution()) {
                     val pendingIntent = result.pendingIntent
                     if (pendingIntent == null) {
-                        pendingDriveFolderPicker = false
-                        driveFolderStatus.value = "Google did not provide the folder-selection screen. Try again."
+                        pendingDriveFolderAuthorization = false
+                        driveFolderStatus.value = "Google did not provide the Drive access screen. Try again."
                     } else {
-                        authorizationLauncher.launch(IntentSenderRequest.Builder(pendingIntent.intentSender).build())
+                        authorizationLauncher.launch(
+                            IntentSenderRequest.Builder(pendingIntent.intentSender).build()
+                        )
                     }
                 } else {
                     handleAuthorizationResult(result)
                 }
             }
             .addOnFailureListener { error ->
-                pendingDriveFolderPicker = false
+                pendingDriveFolderAuthorization = false
                 driveFolderStatus.value = authorizationError(error)
             }
     }
 
     private fun handleAuthorizationResult(authorization: AuthorizationResult) {
-        if (pendingDriveFolderPicker) {
-            pendingDriveFolderPicker = false
-            val pickedIds = authorization.tokenResponseParams
-                ?.getString("picked_file_ids")
-                .orEmpty()
-                .split(",")
-                .map(String::trim)
-                .filter(String::isNotEmpty)
-                .distinct()
-            onDriveFoldersPicked(authorization.accessToken, pickedIds)
-        } else {
-            driveFolderStatus.value = "Google authorization completed without a folder selection. Choose the folders again."
+        if (!pendingDriveFolderAuthorization) {
+            driveFolderStatus.value = "Google Drive authorization was not started. Tap Sign in & browse again."
+            return
+        }
+        pendingDriveFolderAuthorization = false
+        val accessToken = authorization.accessToken
+        if (accessToken.isNullOrBlank()) {
+            driveFolderStatus.value = "Google returned no Drive access token. Check the OAuth consent screen and try again."
+            return
+        }
+        try {
+            DriveFolderLibrary.cacheAccessToken(accessToken)
+            driveFolderAccessToken = accessToken
+            selectedDriveFolders.value = DriveFolderLibrary.selectedFolders(this)
+                .associate { it.id to it.name }
+            driveFolderNavigationStack.clear()
+            loadDriveFolderBrowser(null, "My Drive", sharedWithMeRoot = false)
+        } catch (error: Exception) {
+            driveFolderStatus.value = (error as? DriveFolderLibraryException)?.message
+                ?: authorizationError(error)
         }
     }
 
-    private fun onDriveFoldersPicked(accessToken: String?, pickedIds: List<String>) {
-        if (accessToken.isNullOrBlank() || pickedIds.isEmpty()) {
-            driveFolderStatus.value = "Google returned no selected folders. Retry and choose at least one folder."
-            return
-        }
-        driveFolderStatus.value = "Verifying selected folders and scanning for music…"
+    private fun loadDriveFolderBrowser(
+        parentId: String?,
+        title: String,
+        sharedWithMeRoot: Boolean,
+        append: Boolean = false
+    ) {
+        driveFolderBrowserBusy.value = true
+        driveFolderBrowserError.value = null
         Thread {
             try {
-                val result = DriveFolderLibrary.configure(applicationContext, accessToken, pickedIds)
+                val page = DriveFolderLibrary.listFolders(
+                    applicationContext,
+                    parentId = parentId,
+                    sharedWithMeRoot = sharedWithMeRoot,
+                    pageToken = if (append) driveFolderBrowserNextPageToken.value else null
+                )
                 runOnUiThread {
-                    selectedDriveFolderNames.value = result.folderNames
-                    driveFolderStatus.value = "${result.trackCount} audio tracks found in ${result.folderNames.size} approved Drive folder(s). Start the helper, then connect the TV."
+                    currentDriveFolderId.value = parentId
+                    currentDriveFolderName.value = title
+                    currentDriveFolderIsSharedRoot.value = sharedWithMeRoot
+                    driveFolderBrowserItems.value = if (append) {
+                        driveFolderBrowserItems.value + page.folders
+                    } else {
+                        page.folders
+                    }
+                    driveFolderBrowserNextPageToken.value = page.nextPageToken
+                    driveFolderBrowserBusy.value = false
+                    driveFolderBrowserOpen.value = true
                 }
             } catch (error: Exception) {
                 runOnUiThread {
-                    driveFolderStatus.value = (error as? DriveFolderLibraryException)?.message
-                        ?: "Could not scan the selected Drive folders. Check the internet connection and try again."
+                    driveFolderBrowserBusy.value = false
+                    driveFolderBrowserError.value =
+                        (error as? DriveFolderLibraryException)?.message
+                            ?: "Could not browse Google Drive. Check the read-only permission and retry."
+                    driveFolderBrowserOpen.value = true
+                }
+            }
+        }.start()
+    }
+
+    private fun showDriveRoot(sharedWithMe: Boolean) {
+        driveFolderNavigationStack.clear()
+        loadDriveFolderBrowser(
+            parentId = null,
+            title = if (sharedWithMe) "Shared with me" else "My Drive",
+            sharedWithMeRoot = sharedWithMe
+        )
+    }
+
+    private fun openDriveFolder(folder: DriveFolderBrowserItem) {
+        driveFolderNavigationStack.add(
+            DriveFolderNavigation(
+                parentId = currentDriveFolderId.value,
+                title = currentDriveFolderName.value,
+                sharedWithMeRoot = currentDriveFolderIsSharedRoot.value
+            )
+        )
+        loadDriveFolderBrowser(folder.id, folder.name, sharedWithMeRoot = false)
+    }
+
+    private fun navigateUpDriveFolder() {
+        if (driveFolderNavigationStack.isEmpty()) return
+        val previous = driveFolderNavigationStack.removeAt(driveFolderNavigationStack.lastIndex)
+        loadDriveFolderBrowser(
+            parentId = previous.parentId,
+            title = previous.title,
+            sharedWithMeRoot = previous.sharedWithMeRoot
+        )
+    }
+
+    private fun toggleDriveFolder(folder: DriveFolderBrowserItem) {
+        val next = selectedDriveFolders.value.toMutableMap()
+        if (next.containsKey(folder.id)) {
+            next.remove(folder.id)
+        } else {
+            next[folder.id] = folder.name
+        }
+        selectedDriveFolders.value = next
+    }
+
+    private fun loadMoreDriveFolders() {
+        if (driveFolderBrowserBusy.value || driveFolderBrowserNextPageToken.value == null) return
+        loadDriveFolderBrowser(
+            parentId = currentDriveFolderId.value,
+            title = currentDriveFolderName.value,
+            sharedWithMeRoot = currentDriveFolderIsSharedRoot.value,
+            append = true
+        )
+    }
+
+    private fun confirmDriveFolderSelection() {
+        val token = driveFolderAccessToken
+        val selectedIds = selectedDriveFolders.value.keys.toList()
+        if (token.isNullOrBlank() || selectedIds.isEmpty()) {
+            driveFolderBrowserError.value = "Select one or more folders to add to your TV library."
+            return
+        }
+        driveFolderBrowserBusy.value = true
+        driveFolderBrowserError.value = null
+        driveFolderStatus.value = "Scanning the selected folders for music…"
+        Thread {
+            try {
+                val result = DriveFolderLibrary.configure(
+                    applicationContext,
+                    token,
+                    selectedIds
+                )
+                runOnUiThread {
+                    selectedDriveFolderNames.value = result.folderNames
+                    driveFolderStatus.value =
+                        "${result.trackCount} audio tracks found in ${result.folderNames.size} selected Drive folder(s). Start the helper, then connect the TV."
+                    driveFolderBrowserBusy.value = false
+                    driveFolderBrowserOpen.value = false
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    driveFolderBrowserBusy.value = false
+                    driveFolderBrowserError.value =
+                        (error as? DriveFolderLibraryException)?.message
+                            ?: "Could not scan the selected folders. Check Google Drive access and try again."
+                    driveFolderStatus.value = driveFolderBrowserError.value
+                        ?: "Drive folder scan failed."
                 }
             }
         }.start()
