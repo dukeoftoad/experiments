@@ -10,6 +10,7 @@
   var DRIVE_FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
   var AUDIO_MIME = 'audio/mpeg,audio/mp4,audio/aac,audio/flac,audio/wav,audio/x-wav,audio/ogg,audio/opus,audio/webm,audio/x-ms-wma,audio/aiff,audio/x-aiff,audio/alac,audio/amr,audio/3gpp,audio/midi';
   var EXT = /\.(mp3|m4a|m4b|m4p|aac|flac|wav|wave|ogg|oga|opus|weba|webm|wma|aif|aiff|alac|ape|wv|amr|3gp|mp4|mid|midi)$/i;
+  var FOLDER_ART = /^(cover|folder|front|album|artwork)\.(jpe?g|png)$/i;
   var queue = [], current = -1, seeking = false, accessToken = '', refreshToken = '';
   var favorites = [], recent = [], page = 'home', shuffleOn = false, repeatMode = 0;
   var libraryFolderFilter = '', libraryFilterName = '';
@@ -658,11 +659,36 @@
     say(added ? 'Added ' + added + ' track' + (added === 1 ? '.' : 's.') : 'No new tracks selected.');
   }
   function saveQueue() {
-    try { localStorage.setItem('mornye.webos.queue', JSON.stringify(queue)); } catch (e) {}
+    var copy = [], i, item, key, clean;
+    for (i = 0; i < queue.length; i++) {
+      item = queue[i];
+      /* thumbnailLink URLs are short-lived; keep them in memory only, never persisted. */
+      if (item && item.thumbnailLink) {
+        clean = {};
+        for (key in item) if (item.hasOwnProperty(key) && key !== 'thumbnailLink') clean[key] = item[key];
+        copy.push(clean);
+      } else copy.push(item);
+    }
+    try { localStorage.setItem('mornye.webos.queue', JSON.stringify(copy)); } catch (e) {}
   }
   function trackKey(track) {
     if (track && track.phoneRemote) return 'phone:' + (track.id || '');
     return (track && track.private ? 'private:' : 'public:') + (track ? track.id : '');
+  }
+  function trackArtUrl(track) {
+    /* Locked fallback chain for a track's artwork: Drive thumbnailLink, then folder cover art. */
+    if (!track) return '';
+    if (track.thumbnailLink) return track.thumbnailLink;
+    if (track.folderArtId) {
+      return 'https://drive.google.com/uc?export=download&id=' + encodeURIComponent(track.folderArtId) +
+        (track.folderArtKey ? '&resourcekey=' + encodeURIComponent(track.folderArtKey) : '');
+    }
+    return '';
+  }
+  function resolvedArt(track) {
+    if (!track) return '';
+    if (current >= 0 && queue[current] && trackKey(track) === trackKey(queue[current]) && currentCoverDataUrl) return currentCoverDataUrl;
+    return coverCache[trackKey(track)] || trackArtUrl(track);
   }
   function savedTrackReference(track) {
     return {
@@ -679,7 +705,9 @@
       webContentLink: track.webContentLink || '',
       folderPath: track.folderPath || '',
       rootFolder: track.rootFolder || '',
-      rootFolderId: track.rootFolderId || ''
+      rootFolderId: track.rootFolderId || '',
+      folderArtId: track.folderArtId || '',
+      folderArtKey: track.folderArtKey || ''
     };
   }
   function findQueuedIndex(track) {
@@ -738,7 +766,7 @@
       main.setAttribute('aria-label', 'Play ' + (track.name || 'Untitled'));
       index = document.createElement('span'); index.className = 'track-index';
       index.textContent = queuedIndex === current && queuedIndex >= 0 ? '♫' : (i + 1 < 10 ? '0' : '') + (i + 1);
-      cachedCover = queuedIndex === current && currentCoverDataUrl ? currentCoverDataUrl : (coverCache[trackKey(track)] || '');
+      cachedCover = queuedIndex === current ? resolvedArt(track) : (coverCache[trackKey(track)] || '');
       cover = document.createElement('span');
       cover.className = 'track-cover sleeve-art sleeve-tone-' + coverTone(track) + (cachedCover ? ' has-embedded-cover' : '');
       cover.style.backgroundImage = cachedCover ? "url('" + cachedCover + "')" : '';
@@ -1029,27 +1057,26 @@
     var initials = featured ? coverInitials(featured) : 'MO';
     var featureTitle = featured ? (featured.name || 'Untitled recording') : 'A room for your music.';
     var featureSubtitle = featured ? (track ? 'Ready when you are. Continue your listening session.' : 'Last in rotation · ' + ((featured.phoneRemote || featured.phoneRelay) ? 'Phone library' : (featured.private ? 'Private Drive' : 'Shared Drive'))) : 'Your Google Drive collection, gathered into one quiet place. Add a track to begin.';
+    var art = resolvedArt(track || featured);
     $('mini-title').textContent = title; $('mini-subtitle').textContent = subtitle;
     $('now-title').textContent = track ? title : 'Choose your music';
     $('now-subtitle').textContent = track ? subtitle : 'Add a track or connect a library to start listening.';
     $('home-feature-title').textContent = featureTitle;
     $('home-feature-subtitle').textContent = featureSubtitle;
-    $('home-feature-sleeve').className = 'feature-sleeve sleeve-art sleeve-tone-' + tone;
-    $('home-feature-mark').textContent = initials;
-    $('now-art').className = 'player-screen-art sleeve-art sleeve-tone-' + tone + (currentCoverDataUrl ? ' has-embedded-cover' : '');
-    $('now-art').style.backgroundImage = currentCoverDataUrl ? "url('" + currentCoverDataUrl + "')" : '';
-    $('now-art-mark').textContent = currentCoverDataUrl ? '' : initials;
-    $('home-feature-sleeve').className = 'feature-sleeve sleeve-art sleeve-tone-' + tone + (currentCoverDataUrl ? ' has-embedded-cover' : '');
-    $('home-feature-sleeve').style.backgroundImage = currentCoverDataUrl ? "url('" + currentCoverDataUrl + "')" : '';
-    $('home-feature-mark').textContent = currentCoverDataUrl ? '' : initials;
-    $('mini-open').querySelector('.mini-art').className = 'mini-art sleeve-art sleeve-tone-' + tone + (currentCoverDataUrl ? ' has-embedded-cover' : '');
-    $('mini-open').querySelector('.mini-art').style.backgroundImage = currentCoverDataUrl ? "url('" + currentCoverDataUrl + "')" : '';
-    $('mini-open').querySelector('.mini-art').textContent = currentCoverDataUrl ? '' : initials;
+    $('now-art').className = 'player-screen-art sleeve-art sleeve-tone-' + tone + (art ? ' has-embedded-cover' : '');
+    $('now-art').style.backgroundImage = art ? "url('" + art + "')" : '';
+    $('now-art-mark').textContent = art ? '' : initials;
+    $('home-feature-sleeve').className = 'feature-sleeve sleeve-art sleeve-tone-' + tone + (art ? ' has-embedded-cover' : '');
+    $('home-feature-sleeve').style.backgroundImage = art ? "url('" + art + "')" : '';
+    $('home-feature-mark').textContent = art ? '' : initials;
+    $('mini-open').querySelector('.mini-art').className = 'mini-art sleeve-art sleeve-tone-' + tone + (art ? ' has-embedded-cover' : '');
+    $('mini-open').querySelector('.mini-art').style.backgroundImage = art ? "url('" + art + "')" : '';
+    $('mini-open').querySelector('.mini-art').textContent = art ? '' : initials;
     $('lyrics-track-title').textContent = track ? title : 'Choose a track to view its embedded lyrics.';
     $('lyrics-source').textContent = currentLyricsSource;
-    $('lyrics-art').className = 'lyrics-art sleeve-art sleeve-tone-' + tone + (currentCoverDataUrl ? ' has-embedded-cover' : '');
-    $('lyrics-art').style.backgroundImage = currentCoverDataUrl ? "url('" + currentCoverDataUrl + "')" : '';
-    $('lyrics-art-mark').textContent = currentCoverDataUrl ? '' : initials;
+    $('lyrics-art').className = 'lyrics-art sleeve-art sleeve-tone-' + tone + (art ? ' has-embedded-cover' : '');
+    $('lyrics-art').style.backgroundImage = art ? "url('" + art + "')" : '';
+    $('lyrics-art-mark').textContent = art ? '' : initials;
     updateNpLyricsStrip();
     renderLyrics();
     $('now-source').textContent = track ? ((track.phoneRemote || track.phoneRelay) ? 'PHONE GOOGLE DRIVE' : (track.private ? 'PRIVATE GOOGLE DRIVE' : 'SHARED GOOGLE DRIVE')) : 'YOUR DRIVE LIBRARY';
@@ -1083,7 +1110,7 @@
       row.setAttribute('data-qindex', i);
       button = document.createElement('button'); button.className = 'up-next-item';
       index = document.createElement('span'); index.className = 'up-next-index'; index.textContent = (count < 10 ? '0' : '') + count;
-      cachedCover = coverCache[trackKey(item)] || '';
+      cachedCover = coverCache[trackKey(item)] || trackArtUrl(item);
       art = document.createElement('span');
       art.className = 'up-next-art sleeve-art sleeve-tone-' + coverTone(item) + (cachedCover ? ' has-embedded-cover' : '');
       art.style.backgroundImage = cachedCover ? "url('" + cachedCover + "')" : '';
@@ -1160,13 +1187,13 @@
       return;
     }
     var url = 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(id) +
-      '?fields=' + encodeURIComponent('id,name,mimeType,resourceKey,webContentLink') + '&key=' + encodeURIComponent(publicApiKey);
+      '?fields=' + encodeURIComponent('id,name,mimeType,resourceKey,webContentLink,thumbnailLink') + '&key=' + encodeURIComponent(publicApiKey);
     request('GET', url, null, function (status, data) {
       if (status >= 200 && status < 300 && data && data.id) {
         done(null, {
           id: id, name: data.name || fallbackName, private: false,
           resourceKey: data.resourceKey || info.resourceKey || '', mimeType: data.mimeType || '',
-          webContentLink: data.webContentLink || ''
+          webContentLink: data.webContentLink || '', thumbnailLink: data.thumbnailLink || ''
         });
         return;
       }
@@ -1191,11 +1218,18 @@
   }
   function listFolder(folderInfo, done) {
     var pending = [folderInfo], visited = {}, tracks = [], count = 0;
-    var scannedFiles = 0, finished = false, activeRequest = null, scanTimer;
+    var scannedFiles = 0, finished = false, activeRequest = null, scanTimer, folderArt = {};
     function finish(error) {
+      var t, art;
       if (finished) return;
       finished = true;
       if (scanTimer) clearTimeout(scanTimer);
+      if (!error) {
+        for (t = 0; t < tracks.length; t++) {
+          art = folderArt[tracks[t].folderId] || folderArt[folderInfo.id];
+          if (art) { tracks[t].folderArtId = art.id; tracks[t].folderArtKey = art.resourceKey || ''; }
+        }
+      }
       done(error, tracks);
     }
     scanTimer = window.setTimeout(function () {
@@ -1214,7 +1248,7 @@
         if (finished) return;
         var query = "'" + currentFolder.id + "' in parents and trashed = false";
         var url = 'https://www.googleapis.com/drive/v3/files?q=' + encodeURIComponent(query) +
-          '&fields=' + encodeURIComponent('nextPageToken,files(id,name,mimeType,resourceKey,webContentLink)') +
+          '&fields=' + encodeURIComponent('nextPageToken,files(id,name,mimeType,resourceKey,webContentLink,thumbnailLink)') +
           '&pageSize=100&spaces=drive&supportsAllDrives=true&includeItemsFromAllDrives=true&key=' + encodeURIComponent(publicApiKey);
         var headers = {};
         if (currentFolder.resourceKey) headers['X-Goog-Drive-Resource-Keys'] = currentFolder.id + '/' + currentFolder.resourceKey;
@@ -1238,9 +1272,13 @@
               tracks.push({
                 id: item.id, name: item.name || 'Untitled', private: false,
                 resourceKey: item.resourceKey || '', mimeType: item.mimeType || '',
-                webContentLink: item.webContentLink || '',
+                webContentLink: item.webContentLink || '', thumbnailLink: item.thumbnailLink || '',
+                folderId: currentFolder.id,
                 rootFolderId: folderInfo.id || '', rootFolder: folderInfo.label || ''
               });
+            } else if (item.mimeType && item.mimeType.indexOf('image/') === 0 &&
+              FOLDER_ART.test(item.name || '') && !folderArt[currentFolder.id]) {
+              folderArt[currentFolder.id] = { id: item.id, resourceKey: item.resourceKey || '' };
             }
           }
           pageToken = data.nextPageToken || '';
@@ -1661,18 +1699,20 @@
     if (track.phoneRemote) {
       pairPhoneHelper(function (pairError, baseUrl, token) {
         if (pairError) { say(pairError, true); return; }
+        var streamUrl;
         track.phoneUrl = baseUrl;
         track.phoneToken = token;
         saveQueue();
         if (track.phoneRelay) {
-          var relayUrl = baseUrl + '/api/drive/public/audio/' + encodeURIComponent(track.id) +
+          streamUrl = baseUrl + '/api/drive/public/audio/' + encodeURIComponent(track.id) +
             '?session=' + encodeURIComponent(token) + '&key=' + encodeURIComponent(track.apiKey);
-          if (track.resourceKey) relayUrl += '&resourcekey=' + encodeURIComponent(track.resourceKey);
-          startAudio(track, relayUrl);
+          if (track.resourceKey) streamUrl += '&resourcekey=' + encodeURIComponent(track.resourceKey);
         } else {
-          startAudio(track, baseUrl + '/api/audio/' + encodeURIComponent(track.id) +
-            '?session=' + encodeURIComponent(token));
+          streamUrl = baseUrl + '/api/audio/' + encodeURIComponent(track.id) +
+            '?session=' + encodeURIComponent(token);
         }
+        startAudio(track, streamUrl);
+        readPhoneEmbedded(track, streamUrl);
       });
     } else if (track.private) {
       withToken(function (error, token) {
@@ -1684,6 +1724,10 @@
     } else {
       playPublicTrack(track);
     }
+    /* Warm the up-next cover quietly so artwork is ready on legacy TVs without extra UI churn. */
+    window.setTimeout(function () {
+      if (current >= 0 && queue[current] && trackKey(queue[current]) === key) prefetchUpNextCover();
+    }, 1800);
   }
 
   function playPublicTrack(track) {
@@ -2010,10 +2054,10 @@
     if (currentCoverDataUrl) rememberCover(trackKey(track), currentCoverDataUrl);
     updatePlayerUi(); renderLyrics();
   }
-  function readEmbeddedBytes(track, token, tailOnly) {
+  function readEmbeddedBytes(track, token, tailOnly, quiet) {
     var xhr = new XMLHttpRequest(), url = DRIVE + '/' + encodeURIComponent(track.id) + '?alt=media';
     if (!track.private) {
-      if (!publicApiKey) { metadataUnavailable(track, 'Embedded tags unavailable · add a Google Drive API key in Settings.'); return; }
+      if (!publicApiKey) { if (!quiet) metadataUnavailable(track, 'Embedded tags unavailable · add a Google Drive API key in Settings.'); return; }
       url += '&key=' + encodeURIComponent(publicApiKey);
     }
     try {
@@ -2022,7 +2066,7 @@
       if (track.private && token) xhr.setRequestHeader('Authorization', 'Bearer ' + token);
       if (track.resourceKey) xhr.setRequestHeader('X-Goog-Drive-Resource-Keys', track.id + '/' + track.resourceKey);
       xhr.onload = function () {
-        if (current < 0 || !queue[current] || trackKey(queue[current]) !== trackKey(track)) return;
+        if (!quiet && (current < 0 || !queue[current] || trackKey(queue[current]) !== trackKey(track))) return;
         if (xhr.status >= 200 && xhr.status < 300 && xhr.response) {
           var parsed = { coverDataUrl: '', lyrics: '' }, bytes = null;
           try {
@@ -2035,23 +2079,67 @@
           } catch (e) { parsed = { coverDataUrl: '', lyrics: '' }; }
           if (!tailOnly && !parsed.coverDataUrl && !parsed.lyrics && looksLikeMp4(bytes)) {
             /* M4A files often keep their metadata moov atom at the very end of the file. */
-            readEmbeddedBytes(track, token, true);
+            readEmbeddedBytes(track, token, true, quiet);
             return;
           }
+          if (quiet) { if (parsed.coverDataUrl) rememberCover(trackKey(track), parsed.coverDataUrl); return; }
           applyParsedMetadata(track, parsed);
           return;
         }
-        metadataUnavailable(track, 'Embedded metadata could not be read (Drive HTTP ' + xhr.status + '). Playback is unaffected.');
+        if (!quiet) metadataUnavailable(track, 'Embedded metadata could not be read (Drive HTTP ' + xhr.status + '). Playback is unaffected.');
       };
-      xhr.onerror = function () { metadataUnavailable(track, 'TV browser could not read embedded tags directly. Playback is unaffected.'); };
-      xhr.ontimeout = function () { metadataUnavailable(track, 'Embedded metadata read timed out. Playback is unaffected.'); };
+      xhr.onerror = function () { if (!quiet) metadataUnavailable(track, 'TV browser could not read embedded tags directly. Playback is unaffected.'); };
+      xhr.ontimeout = function () { if (!quiet) metadataUnavailable(track, 'Embedded metadata read timed out. Playback is unaffected.'); };
       xhr.send(null);
-    } catch (e) { metadataUnavailable(track, 'Embedded metadata read is not supported by this TV browser.'); }
+    } catch (e) { if (!quiet) metadataUnavailable(track, 'Embedded metadata read is not supported by this TV browser.'); }
   }
   function loadEmbeddedMetadata(track) {
     if (!track || !track.id) return;
     currentLyricsSource = 'Reading embedded audio tags…'; renderLyrics();
     readEmbeddedBytes(track, '');
+  }
+  function readPhoneEmbedded(track, url) {
+    /* The helper stream sends CORS allow-all with Range support, so phone-library tracks can be parsed too. */
+    var xhr = new XMLHttpRequest();
+    try {
+      xhr.open('GET', url, true); xhr.responseType = 'arraybuffer'; xhr.timeout = 20000;
+      xhr.setRequestHeader('Range', 'bytes=0-2097151');
+      xhr.onload = function () {
+        var parsed = { coverDataUrl: '', lyrics: '' }, bytes = null;
+        if (current < 0 || !queue[current] || trackKey(queue[current]) !== trackKey(track)) return;
+        if (xhr.status >= 200 && xhr.status < 300 && xhr.response) {
+          try {
+            bytes = new Uint8Array(xhr.response);
+            parseID3(bytes, parsed); parseFLAC(bytes, parsed);
+            if (!parsed.coverDataUrl && !parsed.lyrics) parseMP4Metadata(bytes, parsed);
+          } catch (e) { parsed = { coverDataUrl: '', lyrics: '' }; }
+          applyParsedMetadata(track, parsed);
+        } else {
+          metadataUnavailable(track, 'Phone helper metadata read failed (HTTP ' + xhr.status + '). Playback is unaffected.');
+        }
+      };
+      xhr.onerror = function () { metadataUnavailable(track, 'Phone helper metadata could not be read. Playback is unaffected.'); };
+      xhr.ontimeout = function () { metadataUnavailable(track, 'Phone helper metadata read timed out. Playback is unaffected.'); };
+      xhr.send(null);
+    } catch (e) { /* Phone helper metadata is best-effort and never blocks playback. */ }
+  }
+  function prefetchUpNextCover() {
+    var next = queue[current + 1], key;
+    if (!next || next.phoneRemote || next.phoneRelay) return;
+    key = trackKey(next);
+    if (coverCache[key] || sourceScanning[key]) return;
+    if (next.thumbnailLink || next.folderArtId) return;
+    sourceScanning[key] = true;
+    if (next.private) {
+      withToken(function (error, token) {
+        if (error) { delete sourceScanning[key]; return; }
+        readEmbeddedBytes(next, token, false, true);
+        delete sourceScanning[key];
+      });
+    } else {
+      readEmbeddedBytes(next, '', false, true);
+      delete sourceScanning[key];
+    }
   }
 
   function startAudio(track, url) {
