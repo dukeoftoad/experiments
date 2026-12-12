@@ -1,5 +1,7 @@
 # Mornye Setup for Android
 
+Mornye Setup version **1.1.1** adds the TV OAuth client secret field required by Google's TV device-token exchange.
+
 Mornye Setup is the Android companion for **Mornye Music on LG webOS TV**. It lets you grant Google Drive permission on the phone, choose audio with Android's native document picker, transfer the TV's Cloud configuration, and stream only the files you selected to the TV over your home LAN.
 
 ## Requirements
