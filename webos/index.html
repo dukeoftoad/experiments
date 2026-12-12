@@ -725,6 +725,44 @@ body.theme-verdant .up-next-action{color:#8fa392}
 body.theme-verdant .up-next-action:hover{color:#d3ead0}
 body.theme-verdant .up-next-action:focus{border-color:rgba(169,236,114,.4);background:rgba(169,236,114,.12);color:#bdf794}
 body.theme-verdant .sleep-chip{border-color:rgba(169,236,114,.4);color:#cdebb0}
+/* Mornye 2.1 — ambient Now Playing scene (Spotify-style per-song backdrop). */
+#page-player{position:relative}
+#page-player > :not(.ambient-backdrop){position:relative;z-index:1}
+.ambient-backdrop{position:absolute;left:0;right:0;top:0;bottom:0;overflow:hidden;z-index:0}
+.ambient-backdrop > *{position:absolute}
+.ambient-art{left:-4%;right:-4%;top:-4%;bottom:-4%;background-size:cover;background-position:center;opacity:0;-webkit-filter:blur(52px) saturate(1.3);filter:blur(52px) saturate(1.3);transform:scale(1.18);transition:opacity .9s ease}
+.ambient-backdrop.has-art .ambient-art{opacity:.8}
+.ambient-glow{left:-8%;right:-8%;top:-24%;bottom:-24%;transition:opacity .9s ease;opacity:.95}
+.ambient-backdrop.has-art .ambient-glow{opacity:.3}
+.ambient-shade{left:0;right:0;top:0;bottom:0;background:linear-gradient(180deg,rgba(9,5,9,.5),rgba(9,5,9,.08) 44%,rgba(9,5,9,.68))}
+.ambient-glow.ambient-tone-0{background:radial-gradient(ellipse at 78% 32%,rgba(255,120,95,.36) 0%,transparent 46%),radial-gradient(ellipse at 16% 74%,rgba(217,79,79,.24) 0%,transparent 54%),linear-gradient(180deg,#2a0d16 0%,#17060d 48%,#0a0408 100%)}
+.ambient-glow.ambient-tone-1{background:radial-gradient(ellipse at 74% 30%,rgba(180,140,255,.34) 0%,transparent 46%),radial-gradient(ellipse at 20% 76%,rgba(109,63,212,.26) 0%,transparent 54%),linear-gradient(180deg,#1c1140 0%,#120a2a 48%,#070512 100%)}
+.ambient-glow.ambient-tone-2{background:radial-gradient(ellipse at 76% 30%,rgba(95,216,200,.3) 0%,transparent 46%),radial-gradient(ellipse at 18% 76%,rgba(15,143,138,.26) 0%,transparent 54%),linear-gradient(180deg,#07272c 0%,#051a20 48%,#020c10 100%)}
+.ambient-glow.ambient-tone-3{background:radial-gradient(ellipse at 76% 32%,rgba(255,196,110,.32) 0%,transparent 46%),radial-gradient(ellipse at 18% 74%,rgba(232,160,32,.24) 0%,transparent 54%),linear-gradient(180deg,#2e1a08 0%,#1d1106 48%,#0c0703 100%)}
+.ambient-glow.ambient-tone-4{background:radial-gradient(ellipse at 74% 32%,rgba(255,138,210,.32) 0%,transparent 46%),radial-gradient(ellipse at 20% 74%,rgba(212,63,154,.26) 0%,transparent 54%),linear-gradient(180deg,#2c0c24 0%,#1c0818 48%,#0b040b 100%)}
+body.theme-sleek .ambient-glow.ambient-tone-0{background:radial-gradient(ellipse at 78% 32%,rgba(111,198,242,.3) 0%,transparent 46%),radial-gradient(ellipse at 16% 74%,rgba(76,120,255,.22) 0%,transparent 54%),linear-gradient(180deg,#0d1a2e 0%,#091220 48%,#04070d 100%)}
+body.theme-sleek .ambient-glow.ambient-tone-1{background:radial-gradient(ellipse at 74% 30%,rgba(122,150,255,.28) 0%,transparent 46%),radial-gradient(ellipse at 20% 76%,rgba(58,84,180,.24) 0%,transparent 54%),linear-gradient(180deg,#101632 0%,#0a0e22 48%,#04060f 100%)}
+body.theme-sleek .ambient-glow.ambient-tone-2{background:radial-gradient(ellipse at 76% 30%,rgba(95,216,200,.24) 0%,transparent 46%),radial-gradient(ellipse at 18% 76%,rgba(15,120,138,.22) 0%,transparent 54%),linear-gradient(180deg,#08222c 0%,#051620 48%,#020b10 100%)}
+body.theme-sleek .ambient-glow.ambient-tone-3{background:radial-gradient(ellipse at 76% 32%,rgba(255,206,140,.26) 0%,transparent 46%),radial-gradient(ellipse at 18% 74%,rgba(200,140,40,.2) 0%,transparent 54%),linear-gradient(180deg,#221a0c 0%,#15100a 48%,#080605 100%)}
+body.theme-sleek .ambient-glow.ambient-tone-4{background:radial-gradient(ellipse at 74% 32%,rgba(200,138,255,.26) 0%,transparent 46%),radial-gradient(ellipse at 20% 74%,rgba(140,63,212,.22) 0%,transparent 54%),linear-gradient(180deg,#1a0f2c 0%,#110a1d 48%,#06040b 100%)}
+body.theme-verdant .ambient-glow.ambient-tone-0{background:radial-gradient(ellipse at 78% 32%,rgba(169,236,114,.24) 0%,transparent 46%),radial-gradient(ellipse at 16% 74%,rgba(90,160,70,.2) 0%,transparent 54%),linear-gradient(180deg,#0e1d12 0%,#09150c 48%,#040805 100%)}
+body.theme-verdant .ambient-glow.ambient-tone-1{background:radial-gradient(ellipse at 74% 30%,rgba(180,220,140,.24) 0%,transparent 46%),radial-gradient(ellipse at 20% 76%,rgba(80,140,80,.2) 0%,transparent 54%),linear-gradient(180deg,#101d14 0%,#0a140c 48%,#040705 100%)}
+body.theme-verdant .ambient-glow.ambient-tone-2{background:radial-gradient(ellipse at 76% 30%,rgba(120,220,170,.24) 0%,transparent 46%),radial-gradient(ellipse at 18% 76%,rgba(30,140,100,.2) 0%,transparent 54%),linear-gradient(180deg,#0a1f18 0%,#071410 48%,#030a08 100%)}
+body.theme-verdant .ambient-glow.ambient-tone-3{background:radial-gradient(ellipse at 76% 32%,rgba(240,210,130,.26) 0%,transparent 46%),radial-gradient(ellipse at 18% 74%,rgba(170,130,50,.2) 0%,transparent 54%),linear-gradient(180deg,#1e1c0c 0%,#141206 48%,#080704 100%)}
+body.theme-verdant .ambient-glow.ambient-tone-4{background:radial-gradient(ellipse at 74% 32%,rgba(230,180,255,.22) 0%,transparent 46%),radial-gradient(ellipse at 20% 74%,rgba(160,90,180,.18) 0%,transparent 54%),linear-gradient(180deg,#170f1e 0%,#0f0a15 48%,#06040a 100%)}
+/* Mornye 2.1 — full mini player controls. */
+.mini-tool{min-width:44px;min-height:40px;margin:0 3px;padding:0 9px;border:1px solid rgba(242,231,218,.16);border-radius:6px;background:transparent;color:#cbb9b0;font-family:Arial,Helvetica,sans-serif;font-size:10px;letter-spacing:1.6px;font-weight:bold}
+.mini-tool:hover{color:#f2e3d5;border-color:rgba(242,231,218,.32)}
+.mini-tool:focus{border-color:rgba(255,117,88,.55);background:rgba(255,117,88,.12);color:#ff967e;outline:none}
+.mini-tool.active{color:#ff967e;border-color:rgba(255,117,88,.45);background:rgba(255,117,88,.08)}
+body.theme-sleek .mini-tool{color:#8fa3b4;border-color:rgba(215,235,255,.16)}
+body.theme-sleek .mini-tool:hover{color:#d6e9f5;border-color:rgba(215,235,255,.34)}
+body.theme-sleek .mini-tool:focus{border-color:rgba(76,194,255,.55);background:rgba(76,194,255,.12);color:#6fd2ff}
+body.theme-sleek .mini-tool.active{color:#6fd2ff;border-color:rgba(76,194,255,.45);background:rgba(76,194,255,.08)}
+body.theme-verdant .mini-tool{color:#8fa392;border-color:rgba(169,236,114,.16)}
+body.theme-verdant .mini-tool:hover{color:#d3ead0;border-color:rgba(169,236,114,.34)}
+body.theme-verdant .mini-tool:focus{border-color:rgba(169,236,114,.55);background:rgba(169,236,114,.12);color:#bdf794}
+body.theme-verdant .mini-tool.active{color:#bdf794;border-color:rgba(169,236,114,.45);background:rgba(169,236,114,.08)}
 
 </style>
 </head>
@@ -838,6 +876,7 @@ body.theme-verdant .sleep-chip{border-color:rgba(169,236,114,.4);color:#cdebb0}
       </section>
 
       <section class="page" id="page-player">
+        <div class="ambient-backdrop" id="now-ambient" aria-hidden="true"><div class="ambient-art" id="now-ambient-art"></div><div class="ambient-glow" id="now-ambient-glow"></div><div class="ambient-shade"></div></div>
         <div class="player-heading-line"><span>THE LISTENING ROOM / SIDE A</span><span class="sleep-chip" id="sleep-chip" style="display:none">SLEEP</span><button class="text-button" id="player-open-lyrics">LYRICS</button><button class="text-button" id="player-open-queue">UP NEXT ↗</button></div>
         <div class="player-layout">
         <div class="player-screen">
@@ -969,7 +1008,7 @@ body.theme-verdant .sleep-chip{border-color:rgba(169,236,114,.4);color:#cdebb0}
         <input id="seek" class="range" type="range" min="0" max="1000" value="0" step="1" aria-label="Seek">
         <span id="duration" class="time-label">0:00</span>
       </div>
-      <div class="mini-tools"><button id="mini-like" class="icon-button" aria-label="Add to favorites">♡</button><button id="mini-volume" class="icon-button" aria-label="Volume down">♪</button></div>
+      <div class="mini-tools"><button id="mini-like" class="icon-button" aria-label="Add to favorites">♡</button><button id="mini-lyrics" class="mini-tool" aria-label="Open lyrics">LYR</button><button id="mini-shuffle" class="mini-tool" aria-label="Toggle shuffle">SHF</button><button id="mini-repeat" class="mini-tool" aria-label="Cycle repeat mode">RPT</button><button id="mini-sleep" class="mini-tool" aria-label="Sleep timer">SLP</button><button id="mini-volume" class="icon-button" aria-label="Lower or restore volume">♪</button></div>
     </footer>
     <audio id="audio" preload="metadata"></audio>
   </div>

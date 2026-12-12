@@ -1165,7 +1165,32 @@
     $('full-repeat').textContent = repeatMode === 1 ? 'Repeat all' : (repeatMode === 2 ? 'Repeat one' : 'Repeat off');
     $('full-sleep').textContent = sleepMinutes ? ('Sleep · ' + sleepMinutes + ' min') : 'Sleep off';
     $('sleep-chip').style.display = sleepMinutes ? '' : 'none';
+    $('mini-shuffle').textContent = shuffleOn ? 'SHF ON' : 'SHF';
+    $('mini-repeat').textContent = repeatMode === 1 ? 'RPT ALL' : (repeatMode === 2 ? 'RPT ONE' : 'RPT');
+    $('mini-sleep').textContent = sleepMinutes ? ('SLP ' + sleepMinutes) : 'SLP';
+    updateAmbientBackdrop(track);
     syncBodyClass();
+  }
+  function updateAmbientBackdrop(track) {
+    /* Spotify-style scene: blurred cover art when the file has it, otherwise a
+       cinematic per-song gradient scene seeded from the track's sleeve tone. */
+    var backdrop = $('now-ambient'), artLayer = $('now-ambient-art'), glowLayer = $('now-ambient-glow');
+    var art, tone;
+    if (!backdrop || !glowLayer) return;
+    art = track ? resolvedArt(track) : '';
+    tone = coverTone(track || { name: 'mornye' });
+    glowLayer.className = 'ambient-glow ambient-tone-' + tone;
+    if (art) {
+      if (artLayer.getAttribute('data-src') !== art) {
+        artLayer.style.backgroundImage = "url('" + art + "')";
+        artLayer.setAttribute('data-src', art);
+      }
+      backdrop.className = 'ambient-backdrop has-art';
+    } else {
+      artLayer.style.backgroundImage = '';
+      artLayer.removeAttribute('data-src');
+      backdrop.className = 'ambient-backdrop';
+    }
   }
   function renderUpNext() {
     var root = $('up-next-list'), start = current >= 0 ? current + 1 : 0, count = 0, i, row, button, index, copy, name, source, item, art, cachedCover, action;
@@ -2343,6 +2368,15 @@
     say(audio.volume === 0.25 ? 'Volume lowered.' : 'Volume restored.');
   });
   $('mini-like').addEventListener('click', function () { if (current >= 0) toggleFavorite(queue[current]); });
+  $('mini-lyrics').addEventListener('click', function () { setPage('lyrics'); });
+  $('mini-shuffle').addEventListener('click', toggleShuffle);
+  $('mini-repeat').addEventListener('click', cycleRepeat);
+  $('mini-sleep').addEventListener('click', function () {
+    if (!sleepMinutes) startSleepTimer(15);
+    else if (sleepMinutes === 15) startSleepTimer(30);
+    else if (sleepMinutes === 30) startSleepTimer(60);
+    else cancelSleepTimer();
+  });
   $('full-like').addEventListener('click', function () { if (current >= 0) toggleFavorite(queue[current]); });
   $('shuffle-queue').addEventListener('click', toggleShuffle);
   $('full-shuffle').addEventListener('click', toggleShuffle);
