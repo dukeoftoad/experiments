@@ -900,16 +900,19 @@
     saveQueue(); render();
     say('Moved ' + (moving.name || 'the track') + (direction < 0 ? ' up' : ' down') + ' in the queue.');
     /* Keep Magic Remote focus on the moved row so arrow presses keep walking it up or down. */
-    row = document.querySelector('#queue .track-item[data-qindex="' + to + '"]');
-    if (row) {
-      moves = row.querySelectorAll('.move');
-      if (moves.length) moves[direction < 0 ? 0 : 1].focus();
-      return;
-    }
-    upNode = document.querySelector('#up-next-list .up-next-row[data-qindex="' + to + '"]');
-    if (upNode) {
-      moves = upNode.querySelectorAll('.move');
-      if (moves.length) moves[direction < 0 ? 0 : 1].focus();
+    if (page === 'queue') {
+      row = document.querySelector('#queue .track-item[data-qindex="' + to + '"]');
+      if (row) {
+        moves = row.querySelectorAll('.move');
+        if (moves.length) moves[direction < 0 ? 0 : 1].focus();
+      }
+    } else if (to > current) {
+      /* On Now Playing the moved track is only visible while it stays in the Up Next panel. */
+      upNode = document.querySelector('#up-next-list .up-next-row[data-qindex="' + to + '"]');
+      if (upNode) {
+        moves = upNode.querySelectorAll('.move');
+        if (moves.length) moves[direction < 0 ? 0 : 1].focus();
+      }
     }
   }
   function jumpToCurrentTrack() {
