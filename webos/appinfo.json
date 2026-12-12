@@ -1,6 +1,6 @@
 {
   "id": "com.mornye.musicplayer",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "vendor": "Mornye Contributors",
   "type": "web",
   "main": "index.html",
@@ -9,5 +9,5 @@
   "largeIcon": "largeIcon.png",
   "resolution": "1920x1080",
   "bgColor": "#0a0e12",
-  "appDescription": "Remote-friendly legacy-compatible music player for public and user-selected private Google Drive audio."
+  "appDescription": "Drive music player for legacy LG webOS TVs."
 }
