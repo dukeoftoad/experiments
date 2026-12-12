@@ -103,9 +103,9 @@
     } catch (e) {}
   }
   function updatePhoneHelperQr() {
-    var value = $('phone-helper-url').value.replace(/^\\s+|\\s+$/g, '').replace(/\\/+$/, '');
+    var value = $('phone-helper-url').value.replace(/^\s+|\s+$/g, '').replace(/\/+$/, '');
     var layout = $('phone-helper-qr-layout'), image = $('phone-helper-qr');
-    if (!/^http:\\/\\/[A-Za-z0-9.-]+(?::[0-9]{1,5})?$/.test(value)) {
+    if (!/^http:\/\/[A-Za-z0-9.-]+(?::[0-9]{1,5})?$/.test(value)) {
       layout.style.display = 'none';
       image.removeAttribute('src');
       $('phone-helper-qr-url').textContent = '';
