@@ -537,7 +537,7 @@
     });
   }
 
-  function connectPrivateDrive()
+  function connectPrivateDrive() {
     saveSettings();
     if (!clientId || !clientSecret) { say('Enter a Google TV OAuth Client ID and its client secret.', true); return; }
     if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
