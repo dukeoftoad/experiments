@@ -20,8 +20,8 @@ import java.util.Base64
 import java.util.Locale
 
 /**
- * Temporary, pairing-protected LAN endpoint used only to transfer the TV's
- * Google Cloud setup values. No Google OAuth session or music is proxied.
+ * Pairing-protected LAN endpoint for TV setup import, Google request relay,
+ * public Drive folder access and user-selected phone audio streaming.
  */
 class ConfigServer(context: Context) : NanoHTTPD(null, SetupService.PORT) {
     private val appContext = context.applicationContext
@@ -404,9 +404,9 @@ class ConfigServer(context: Context) : NanoHTTPD(null, SetupService.PORT) {
             .appendQueryParameter("alt", "media")
             .appendQueryParameter("key", apiKey)
             .build()
-        var connection: HttpURLConnection? = null
+        var remoteConnection: HttpURLConnection? = null
         return try {
-            connection = (URL(endpoint.toString()).openConnection() as HttpURLConnection).apply {
+            val upstreamConnection = (URL(endpoint.toString()).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = GOOGLE_CONNECT_TIMEOUT_MS
                 readTimeout = GOOGLE_READ_TIMEOUT_MS
@@ -416,37 +416,51 @@ class ConfigServer(context: Context) : NanoHTTPD(null, SetupService.PORT) {
                     setRequestProperty("X-Goog-Drive-Resource-Keys", "$fileId/$resourceKey")
                 }
             }
-            val statusCode = connection.responseCode
+            remoteConnection = upstreamConnection
+            val statusCode = upstreamConnection.responseCode
             if (statusCode !in 200..299) {
-                val errorText = connection.errorStream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() } ?: "Google Drive returned HTTP $statusCode."
-                connection.disconnect()
+                val errorText = upstreamConnection.errorStream
+                    ?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }
+                    ?: "Google Drive returned HTTP $statusCode."
+                upstreamConnection.disconnect()
                 val payload = runCatching { JSONObject(errorText) }.getOrElse {
                     error("Google Drive audio request failed ($statusCode).")
                 }
                 return json(Status.lookup(statusCode) ?: Status.BAD_GATEWAY, payload)
             }
-            val upstream = connection.inputStream
+
+            val upstream = upstreamConnection.inputStream
             val wrapped = object : FilterInputStream(upstream) {
                 override fun close() {
-                    try { super.close() } finally { connection?.disconnect() }
+                    try {
+                        super.close()
+                    } finally {
+                        upstreamConnection.disconnect()
+                    }
                 }
             }
-            val contentType = connection.contentType?.substringBefore(";")?.takeIf { it.isNotBlank() } ?: "audio/mpeg"
-            val contentLength = connection.getHeaderFieldLong("Content-Length", -1L)
+            val contentType = upstreamConnection.contentType
+                ?.substringBefore(";")?.takeIf { it.isNotBlank() } ?: "audio/mpeg"
+            val contentLength = upstreamConnection.getHeaderFieldLong("Content-Length", -1L)
             val status = if (statusCode == 206) Status.PARTIAL_CONTENT else Status.OK
             val response = if (contentLength >= 0) {
                 newFixedLengthResponse(status, contentType, wrapped, contentLength)
             } else {
                 newChunkedResponse(status, contentType, wrapped)
             }
-            connection.getHeaderField("Content-Range")?.let { response.addHeader("Content-Range", it) }
-            response.addHeader("Accept-Ranges", connection.getHeaderField("Accept-Ranges") ?: "bytes")
+            upstreamConnection.getHeaderField("Content-Range")?.let {
+                response.addHeader("Content-Range", it)
+            }
+            response.addHeader("Accept-Ranges", upstreamConnection.getHeaderField("Accept-Ranges") ?: "bytes")
             response.addHeader("Cache-Control", "no-store")
             response.addHeader("X-Content-Type-Options", "nosniff")
             response
         } catch (exception: Exception) {
-            connection?.disconnect()
-            json(Status.BAD_GATEWAY, error("Phone could not stream this public Drive file: ${exception.message ?: exception.javaClass.simpleName}"))
+            remoteConnection?.disconnect()
+            json(
+                Status.BAD_GATEWAY,
+                error("Phone could not stream this public Drive file: ${exception.message ?: exception.javaClass.simpleName}")
+            )
         }
     }
 
