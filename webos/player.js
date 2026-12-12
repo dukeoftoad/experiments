@@ -502,6 +502,8 @@
         linkToken = '';
         try { localStorage.removeItem('mornye.link.tv_token'); } catch (e) {}
         updateLinkUi('TV pairing was revoked or expired. Connect again.', true);
+        linkCommandTimer = null;
+        return;
       }
       linkCommandTimer = setTimeout(pollLinkCommands, 1200);
     });
