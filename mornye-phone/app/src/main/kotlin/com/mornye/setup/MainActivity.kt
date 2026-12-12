@@ -456,7 +456,7 @@ private fun MornyeSetupScreen(
                 }
             }
             Spacer(Modifier.height(8.dp))
-            Text("Mornye Setup 1.1.0 · Android 8.0+", color = Color(0xFF857B81), fontSize = 11.sp)
+            Text("Mornye Setup 1.1.1 · Android 8.0+", color = Color(0xFF857B81), fontSize = 11.sp)
         }
     }
 }
