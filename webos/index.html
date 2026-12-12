@@ -405,7 +405,7 @@ button:focus{border-color:#ffe2d2;transform:scale(1.025)}button:disabled{opacity
         <div class="section-row"><h2>Add music</h2></div>
         <div class="split-panel">
           <div class="panel"><h2>Shared audio file</h2><p>Add a public Google Drive audio link directly to your library.</p><div class="field"><input id="file-url" type="text" autocomplete="off" spellcheck="false" placeholder="Paste a Google Drive audio link"></div><div class="panel-actions"><button class="button button-primary" id="add-track">Add track</button></div></div>
-          <div class="panel"><h2>Shared folder</h2><p>Load audio from an Anyone with the link folder. Set up the Google API key in Settings first.</p><div class="field"><input id="folder-url" type="text" autocomplete="off" spellcheck="false" placeholder="Paste a public Drive folder link"></div><div class="panel-actions"><button class="button button-secondary" id="connect">Load folder</button></div></div>
+          <div class="panel"><h2>Shared folder</h2><p>Load audio from an Anyone with the link folder directly from this TV. Set up the Google API key in Settings first.</p><div class="field"><input id="folder-url" type="text" autocomplete="off" spellcheck="false" placeholder="Paste a public Drive folder link"></div><div class="panel-actions"><button class="button button-secondary" id="connect">Load folder</button></div></div>
         </div>
       </section>
 
@@ -463,7 +463,7 @@ button:focus{border-color:#ffe2d2;transform:scale(1.025)}button:disabled{opacity
               <div id="phone-helper-qr-url" class="link-pair-url"></div>
             </div>
           </div>
-          <div class="button-row"><button class="button button-quiet" id="phone-test">Test phone connection</button><button class="button button-primary" id="phone-import">Import TV setup</button><button class="button button-secondary" id="phone-library-connect">Load selected phone music</button></div>
+          <div class="button-row"><button class="button button-quiet" id="phone-test">Test phone connection</button><button class="button button-primary" id="phone-import">Import TV setup</button><button class="button button-secondary" id="phone-library-connect">Load selected phone music</button><button class="button button-quiet" id="phone-public-import">Import public library links</button></div>
           <div id="phone-config-status" class="auth-note">Test the helper first. Pair with the 8-digit code for setup import, phone music, TV Google sign-in and public-folder scanning. The Android app's Google permission token stays on the phone; the TV has its own separate device-flow session.</div>
         </div>
         <div class="source-card">
@@ -476,13 +476,13 @@ button:focus{border-color:#ffe2d2;transform:scale(1.025)}button:disabled{opacity
             <div class="field"><label for="api-key">Google API key (Drive + Picker)</label><input id="api-key" type="password" autocomplete="off" spellcheck="false" placeholder="Google API key"></div>
             <div class="field project"><label for="project-number">Google Cloud project number</label><input id="project-number" type="text" autocomplete="off" spellcheck="false" placeholder="123456"></div>
           </div>
-          <p class="helper">Use the OAuth client type TVs and Limited Input devices. Google's device-flow token exchange requires this client's secret as well as its client ID. Mornye sends it through your paired Android helper to Google; it is stored locally on this TV and in the phone's setup configuration. Keep the helper on the same trusted home network.</p>
+          <p class="helper">Use the OAuth client type TVs and Limited Input devices. Google's device-flow token exchange requires this client's secret as well as its client ID. Mornye sends it through your paired phone helper to Google; it is stored locally on this TV and in the phone's setup configuration. The PC helper is for public source catalog transfer only.</p>
           <div class="button-row"><button class="button button-primary" id="private-connect">Connect Google Drive</button><button class="button button-secondary" id="private-pick" disabled>Choose music</button><button class="button button-quiet" id="private-disconnect" disabled>Sign out</button><button class="button button-quiet" id="save-settings">Save settings</button></div>
           <div id="private-auth" class="auth-note">Add your Google Cloud app details once, then connect. No companion app, helper server or computer service is required.</div>
         </div>
         <div class="source-card">
           <div class="card-heading"><span class="drive-glyph">↗</span><div><h2>Shared public library</h2><p>For folders shared as Anyone with the link</p></div></div>
-          <p class="helper">Public files must be shared as Anyone with the link – Viewer. Start Mornye Setup on the phone and enter its pairing code above; the phone relays Drive API folder requests and link resource keys so the older TV browser does not need to contact Google directly.</p>
+          <p class="helper">Public files must be shared as Anyone with the link – Viewer. Add multiple public file/folder URLs in Mornye Setup on your phone or in the PC companion, then use Import public library links above. The IPK imports the list once and reads public metadata and folders directly from Google Drive; stop the helper after import. Direct requests need the Google Drive API key and firmware CORS support.</p>
         </div>
         <div class="settings-note">Private Drive access is limited to files you explicitly choose in Google Picker. The TV stores its Google refresh token locally so your library stays connected between launches.</div>
       </section>

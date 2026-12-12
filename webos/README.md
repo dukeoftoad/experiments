@@ -1,15 +1,15 @@
 # Mornye Music for LG webOS TV
 
-Mornye Music is a music player for LG webOS TVs, designed for the big screen and Magic Remote. Version **1.6.1** adds the TV OAuth client-secret field required by Google's device-token exchange, and includes it in the paired phone setup import. It also provides the Android-assisted Google connection path, native multi-file audio picker, paired local helper, public-folder resource-key support and phone-selected music streams. The phone's Android Google permission token stays on the phone; the TV receives its own device-flow session.
+Mornye Music is a music player for LG webOS TVs, designed for the big screen and Magic Remote. Version **1.7.0** adds one-time public library import from the phone/PC companion and direct public Drive browsing/playback from the TV. It also provides the Android-assisted Google connection path, native multi-file audio picker, paired local helper, public-folder resource-key support and phone-selected music streams. The phone's Android Google permission token stays on the phone; the TV receives its own device-flow session.
 
 ## Features
 
 - Built-in Google Drive connection using Google's **TVs and Limited Input devices** OAuth device flow.
 - Android 8.0+ companion with Google Drive permission grant through Google Play services and a native Android audio document picker.
 - TV-side Android helper address pre-filled as `http://192.168.1.20:8788`, with a connection test and pairing-code workflow.
-- Paired phone relay for TV OAuth device-code/token requests and public Drive API requests, avoiding direct Google TLS requests from older TV Chromium.
-- Public Google Drive files and nested shared-folder scanning, including Drive resource keys from `resourcekey=` shared links.
-- Phone-selected audio streams from Android to the TV over the same private LAN; the helper must remain running during playback.
+- Public Google Drive files and nested shared-folder scanning directly from the IPK, including Drive resource keys from `resourcekey=` shared links. The phone/PC helper is only needed for one-time source-catalog transfer; it is not used for public browsing or playback.
+- Phone-selected audio streams from Android to the TV over the same private LAN; the helper must remain running during this separate phone-audio playback mode.
+- Common file types are recognized: FLAC, MP3, M4A/M4B, AAC, WAV, OGG/OGA, Opus, WebM audio, WMA, AIFF, ALAC, APE, WavPack, AMR, 3GP and MIDI. The TV firmware must provide the decoder for each codec.
 - Optional Google Picker on the TV for firmware/browser combinations where the hosted Picker library works.
 - Home, Search, Your Library, Favorites, Play Queue, Now Playing and dedicated Settings navigation.
 - Persistent mini-player, shuffle, repeat, recent history and local settings.
@@ -54,7 +54,7 @@ Keep the Android helper running for the device-code request and token polling. I
 - For one public audio file, paste its Google Drive share link into **Your Library → Add music → Shared audio file**.
 - For a public folder, share it as **Anyone with the link – Viewer**, paste the folder link into **Shared folder**, and choose **Load folder**.
 - Keep the original share link, including any `resourcekey=` value. Mornye sends Drive's `X-Goog-Drive-Resource-Keys` header when a shared file or folder requires it.
-- The Android helper relays public Drive metadata/list requests and streams the audio to the TV. The Google API key must have Drive API enabled and allowed by its API-key restrictions.
+- The phone/PC helper transfers a public source catalog once; the TV then queries Google Drive API directly and plays public file URLs without the helper. Folder listing uses `X-Goog-Drive-Resource-Keys` for shared links when required. Direct listing depends on the legacy webOS browser's TLS and CORS implementation; test the IPK on the actual TV. The Google API key must have Drive API enabled and allowed by its API-key restrictions.
 - Public shared-folder scanning does not give Mornye access to every private Drive file. Private TV access remains limited to files explicitly selected in Google Picker or the Android picker.
 
 ## Local-network security
