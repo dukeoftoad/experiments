@@ -18,6 +18,8 @@
   var audio = $('audio'), retryingPrivate = false, publicFallbackAttempted = false;
   var currentCoverDataUrl = '', currentLyrics = '', currentLyricsSource = 'Waiting for a track';
   var currentTimedLyrics = [], lastActiveLyric = -1, metadataLoadingKey = '';
+  var currentCoverDataUrl = '', currentLyrics = '', currentLyricsSource = 'Waiting for a track';
+  var currentTimedLyrics = [], lastActiveLyric = -1, metadataLoadingKey = '';
 
   function say(message, error) {
     $('status').textContent = message;
@@ -384,6 +386,7 @@
       index = document.createElement('span'); index.className = 'track-index';
       index.textContent = queuedIndex === current && queuedIndex >= 0 ? '♫' : (i + 1 < 10 ? '0' : '') + (i + 1);
       cover = document.createElement('span'); cover.className = 'track-cover sleeve-art sleeve-tone-' + coverTone(track); cover.textContent = coverInitials(track);
+      if (queuedIndex === current && currentCoverDataUrl) { cover.className += ' has-embedded-cover'; cover.style.backgroundImage = "url('" + currentCoverDataUrl + "')"; }
       copy = document.createElement('span'); copy.className = 'track-copy';
       name = document.createElement('span'); name.className = 'track-name'; name.textContent = track.name || 'Untitled';
       source = document.createElement('span'); source.className = 'track-sub';
@@ -466,10 +469,18 @@
     $('home-feature-subtitle').textContent = featureSubtitle;
     $('home-feature-sleeve').className = 'feature-sleeve sleeve-art sleeve-tone-' + tone;
     $('home-feature-mark').textContent = initials;
-    $('now-art').className = 'player-screen-art sleeve-art sleeve-tone-' + tone;
-    $('now-art-mark').textContent = initials;
-    $('mini-open').querySelector('.mini-art').className = 'mini-art sleeve-art sleeve-tone-' + tone;
-    $('mini-open').querySelector('.mini-art').textContent = initials;
+    $('now-art').className = 'player-screen-art sleeve-art sleeve-tone-' + tone + (currentCoverDataUrl ? ' has-embedded-cover' : '');
+    $('now-art').style.backgroundImage = currentCoverDataUrl ? "url('" + currentCoverDataUrl + "')" : '';
+    $('now-art-mark').textContent = currentCoverDataUrl ? '' : initials;
+    $('home-feature-sleeve').className = 'feature-sleeve sleeve-art sleeve-tone-' + tone + (currentCoverDataUrl ? ' has-embedded-cover' : '');
+    $('home-feature-sleeve').style.backgroundImage = currentCoverDataUrl ? "url('" + currentCoverDataUrl + "')" : '';
+    $('home-feature-mark').textContent = currentCoverDataUrl ? '' : initials;
+    $('mini-open').querySelector('.mini-art').className = 'mini-art sleeve-art sleeve-tone-' + tone + (currentCoverDataUrl ? ' has-embedded-cover' : '');
+    $('mini-open').querySelector('.mini-art').style.backgroundImage = currentCoverDataUrl ? "url('" + currentCoverDataUrl + "')" : '';
+    $('mini-open').querySelector('.mini-art').textContent = currentCoverDataUrl ? '' : initials;
+    $('lyrics-track-title').textContent = track ? title : 'Choose a track to view its embedded lyrics.';
+    $('lyrics-source').textContent = currentLyricsSource;
+    renderLyrics();
     $('now-source').textContent = track ? ((track.phoneRemote || track.phoneRelay) ? 'PHONE GOOGLE DRIVE' : (track.private ? 'PRIVATE GOOGLE DRIVE' : 'SHARED GOOGLE DRIVE')) : 'YOUR DRIVE LIBRARY';
     $('play-pause').textContent = playText; $('full-play-pause').textContent = playText;
     $('play-pause').setAttribute('aria-label', audio && !audio.paused ? 'Pause' : 'Play');
@@ -482,15 +493,38 @@
     $('repeat-queue').textContent = repeatMode === 1 ? 'REPEAT ALL' : (repeatMode === 2 ? 'REPEAT ONE' : 'REPEAT OFF');
     $('full-repeat').textContent = repeatMode === 1 ? 'Repeat all' : (repeatMode === 2 ? 'Repeat one' : 'Repeat off');
   }
-  function render() { renderQueue(); renderCollections(); renderSearch(); updatePlayerUi(); }
+  function renderUpNext() {
+    var root = $('up-next-list'), start = current >= 0 ? current + 1 : 0, count = 0, i, button, index, copy, name, source, item;
+    if (!root) return;
+    while (root.firstChild) root.removeChild(root.firstChild);
+    for (i = start; i < queue.length && count < 6; i++) {
+      item = queue[i]; count++;
+      button = document.createElement('button'); button.className = 'up-next-item';
+      index = document.createElement('span'); index.className = 'up-next-index'; index.textContent = (count < 10 ? '0' : '') + count;
+      copy = document.createElement('span'); copy.className = 'up-next-copy';
+      name = document.createElement('span'); name.className = 'up-next-name'; name.textContent = item.name || 'Untitled';
+      source = document.createElement('span'); source.className = 'up-next-source';
+      source.textContent = item.phoneRemote ? 'PHONE LIBRARY' : (item.private ? 'PRIVATE DRIVE' : 'SHARED DRIVE');
+      copy.appendChild(name); copy.appendChild(source); button.appendChild(index); button.appendChild(copy);
+      button.addEventListener('click', (function (at) { return function () { play(at); }; }(i)));
+      root.appendChild(button);
+    }
+    $('up-next-count').textContent = count + (count === 1 ? ' track after this' : ' tracks after this');
+    if (!count) {
+      var empty = document.createElement('div'); empty.className = 'empty-state';
+      empty.textContent = queue.length ? 'You are at the end of the queue.' : 'Add tracks to your queue.';
+      root.appendChild(empty);
+    }
+  }
+  function render() { renderQueue(); renderCollections(); renderSearch(); renderUpNext(); updatePlayerUi(); }
   function setPage(nextPage) {
     var pages = document.querySelectorAll('.page'), navs = document.querySelectorAll('.nav-button'), i;
     page = nextPage;
     for (i = 0; i < pages.length; i++) pages[i].className = pages[i].id === 'page-' + page ? 'page active' : 'page';
     for (i = 0; i < navs.length; i++) navs[i].className = navs[i].getAttribute('data-page') === page ? 'nav-button active' : 'nav-button';
-    var titles = { home: 'Home', search: 'Search', library: 'Your Library', favorites: 'Favorites', queue: 'Play Queue', player: 'Now Playing', settings: 'Settings' };
+    var titles = { home: 'Home', search: 'Search', library: 'Your Library', favorites: 'Favorites', queue: 'Play Queue', player: 'Now Playing', lyrics: 'Lyrics', settings: 'Settings' };
     $('page-title').textContent = titles[page] || 'Mornye Music';
-    $('page-eyebrow').textContent = page === 'home' ? 'YOUR MUSIC SPACE' : (page === 'settings' ? 'PREFERENCES & CONNECTIONS' : 'MORNYE MUSIC');
+    $('page-eyebrow').textContent = page === 'home' ? 'YOUR MUSIC SPACE' : (page === 'settings' ? 'PREFERENCES & CONNECTIONS' : (page === 'lyrics' ? 'LISTEN WITH THE WORDS' : 'MORNYE MUSIC'));
     if (page === 'search') window.setTimeout(function () { $('search-input').focus(); }, 40);
   }
   function driveLinkInfo(value) {
@@ -949,6 +983,9 @@
     if (index < 0 || index >= queue.length) return;
     current = index;
     var track = queue[index], i, key = trackKey(track);
+    currentCoverDataUrl = ''; currentLyrics = ''; currentLyricsSource = 'Reading embedded audio tags…';
+    currentTimedLyrics = []; lastActiveLyric = -1; metadataLoadingKey = key;
+    renderLyrics();
     for (i = recent.length - 1; i >= 0; i--) if (trackKey(recent[i]) === key) recent.splice(i, 1);
     recent.unshift(savedTrackReference(track));
     if (recent.length > 30) recent.length = 30;
@@ -956,6 +993,7 @@
     render();
     retryingPrivate = false;
     publicFallbackAttempted = false;
+    if (!track.private && !track.phoneRemote && !track.phoneRelay) loadEmbeddedMetadata(track);
 
     if (track.phoneRemote) {
       pairPhoneHelper(function (pairError, baseUrl, token) {
@@ -976,6 +1014,7 @@
     } else if (track.private) {
       withToken(function (error, token) {
         if (error) { say(error, true); return; }
+        readEmbeddedBytes(track, token);
         startAudio(track, 'https://www.googleapis.com/drive/v3/files/' +
           encodeURIComponent(track.id) + '?alt=media&access_token=' + encodeURIComponent(token));
       });
@@ -1017,6 +1056,248 @@
         done('HTTP ' + status + ': ' + (detail || 'Google did not return a browser download URL.'), null);
       }
     }, headers);
+  }
+
+  function readU32BE(bytes, at) {
+    return (((bytes[at] << 24) >>> 0) + (bytes[at + 1] << 16) + (bytes[at + 2] << 8) + bytes[at + 3]) >>> 0;
+  }
+  function readU32LE(bytes, at) {
+    return (((bytes[at + 3] << 24) >>> 0) + (bytes[at + 2] << 16) + (bytes[at + 1] << 8) + bytes[at]) >>> 0;
+  }
+  function readSynchsafe(bytes, at) {
+    return ((bytes[at] & 127) << 21) | ((bytes[at + 1] & 127) << 14) | ((bytes[at + 2] & 127) << 7) | (bytes[at + 3] & 127);
+  }
+  function decodeUtf8(bytes, start, length) {
+    var out = '', i = start, end = Math.min(bytes.length, start + length), a, b, c, d, cp;
+    while (i < end) {
+      a = bytes[i++];
+      if (a < 128) { out += String.fromCharCode(a); continue; }
+      if ((a & 224) === 192 && i < end) { b = bytes[i++]; out += String.fromCharCode(((a & 31) << 6) | (b & 63)); continue; }
+      if ((a & 240) === 224 && i + 1 < end) { b = bytes[i++]; c = bytes[i++]; out += String.fromCharCode(((a & 15) << 12) | ((b & 63) << 6) | (c & 63)); continue; }
+      if ((a & 248) === 240 && i + 2 < end) {
+        b = bytes[i++]; c = bytes[i++]; d = bytes[i++];
+        cp = (((a & 7) << 18) | ((b & 63) << 12) | ((c & 63) << 6) | (d & 63)) - 65536;
+        out += String.fromCharCode(55296 + (cp >> 10), 56320 + (cp & 1023));
+      }
+    }
+    return out;
+  }
+  function decodeTagText(bytes, start, length, encoding) {
+    var end = Math.min(bytes.length, start + length), out = '', i, a, b, little = encoding === 1;
+    if (encoding === 1 && end - start >= 2) {
+      if (bytes[start] === 254 && bytes[start + 1] === 255) little = false;
+      if (bytes[start] === 255 && bytes[start + 1] === 254) little = true;
+      if (bytes[start] === 254 || bytes[start] === 255) start += 2;
+    }
+    if (encoding === 1 || encoding === 2) {
+      for (i = start; i + 1 < end; i += 2) { a = bytes[i]; b = bytes[i + 1]; out += String.fromCharCode(little ? (b << 8) | a : (a << 8) | b); }
+      return out.replace(/\u0000/g, '').replace(/^\s+|\s+$/g, '');
+    }
+    if (encoding === 0) {
+      for (i = start; i < end; i++) out += String.fromCharCode(bytes[i]);
+      return out.replace(/\u0000/g, '').replace(/^\s+|\s+$/g, '');
+    }
+    return decodeUtf8(bytes, start, end - start).replace(/\u0000/g, '').replace(/^\s+|\s+$/g, '');
+  }
+  function dataUrlFromBytes(bytes, start, length, mime) {
+    if (!window.btoa || !length || length > 900000) return '';
+    var binary = '', end = Math.min(bytes.length, start + length), i, chunk = 24576;
+    for (i = start; i < end; i += chunk) binary += String.fromCharCode.apply(null, bytes.subarray(i, Math.min(end, i + chunk)));
+    try { return 'data:' + (mime || 'image/jpeg') + ';base64,' + window.btoa(binary); } catch (e) { return ''; }
+  }
+  function parseID3(bytes, result) {
+    if (bytes.length < 10 || bytes[0] !== 73 || bytes[1] !== 68 || bytes[2] !== 51) return;
+    var version = bytes[3], flags = bytes[5], end = Math.min(bytes.length, 10 + readSynchsafe(bytes, 6));
+    var pos = 10, id, size, frameEnd, encoding, mimeEnd, descStart, descEnd, imageStart, mime, textStart, desc;
+    if ((flags & 64) && pos + 4 < end) pos += 4 + (version === 4 ? readSynchsafe(bytes, pos) : readU32BE(bytes, pos));
+    while (pos + 10 <= end) {
+      id = String.fromCharCode(bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]);
+      if (!id || id === '\u0000\u0000\u0000\u0000') break;
+      size = version === 4 ? readSynchsafe(bytes, pos + 4) : readU32BE(bytes, pos + 4);
+      if (!size || pos + 10 + size > end) break;
+      frameEnd = pos + 10 + size; encoding = bytes[pos + 10] || 0;
+      if (id === 'APIC') {
+        mimeEnd = pos + 11;
+        while (mimeEnd < frameEnd && bytes[mimeEnd] !== 0) mimeEnd++;
+        mime = decodeUtf8(bytes, pos + 11, mimeEnd - (pos + 11));
+        descStart = mimeEnd + 2;
+        if (encoding === 1 || encoding === 2) {
+          descEnd = descStart;
+          while (descEnd + 1 < frameEnd && !(bytes[descEnd] === 0 && bytes[descEnd + 1] === 0)) descEnd += 2;
+          imageStart = Math.min(frameEnd, descEnd + 2);
+        } else {
+          descEnd = descStart;
+          while (descEnd < frameEnd && bytes[descEnd] !== 0) descEnd++;
+          imageStart = Math.min(frameEnd, descEnd + 1);
+        }
+        if (!result.coverDataUrl && imageStart < frameEnd) result.coverDataUrl = dataUrlFromBytes(bytes, imageStart, frameEnd - imageStart, mime || 'image/jpeg');
+      } else if (id === 'USLT') {
+        textStart = pos + 14;
+        if (encoding === 1 || encoding === 2) {
+          while (textStart + 1 < frameEnd && !(bytes[textStart] === 0 && bytes[textStart + 1] === 0)) textStart += 2;
+          textStart += 2;
+        } else {
+          while (textStart < frameEnd && bytes[textStart] !== 0) textStart++;
+          textStart++;
+        }
+        if (!result.lyrics && textStart < frameEnd) result.lyrics = decodeTagText(bytes, textStart, frameEnd - textStart, encoding);
+      } else if (id === 'TXXX') {
+        descStart = pos + 11;
+        if (encoding === 1 || encoding === 2) {
+          descEnd = descStart;
+          while (descEnd + 1 < frameEnd && !(bytes[descEnd] === 0 && bytes[descEnd + 1] === 0)) descEnd += 2;
+          desc = decodeTagText(bytes, descStart, descEnd - descStart, encoding); textStart = descEnd + 2;
+        } else {
+          descEnd = descStart;
+          while (descEnd < frameEnd && bytes[descEnd] !== 0) descEnd++;
+          desc = decodeTagText(bytes, descStart, descEnd - descStart, encoding); textStart = descEnd + 1;
+        }
+        if (!result.lyrics && /lyrics/i.test(desc)) result.lyrics = decodeTagText(bytes, textStart, frameEnd - textStart, encoding);
+      }
+      pos = frameEnd;
+    }
+  }
+  function parseVorbisComments(bytes, start, length, result) {
+    var end = Math.min(bytes.length, start + length), pos = start, vendorLength, count, entryLength, entry, equal, key, i;
+    if (pos + 8 > end) return;
+    vendorLength = readU32LE(bytes, pos); pos += 4 + vendorLength;
+    if (pos + 4 > end) return;
+    count = readU32LE(bytes, pos); pos += 4;
+    for (i = 0; i < count && pos + 4 <= end; i++) {
+      entryLength = readU32LE(bytes, pos); pos += 4;
+      if (entryLength > end - pos) break;
+      entry = decodeUtf8(bytes, pos, entryLength); pos += entryLength;
+      equal = entry.indexOf('=');
+      if (equal < 0) continue;
+      key = entry.substring(0, equal).toUpperCase();
+      if (!result.lyrics && (key === 'LYRICS' || key === 'UNSYNCEDLYRICS' || key.indexOf('LYRICS_') === 0)) result.lyrics = entry.substring(equal + 1);
+    }
+  }
+  function parseFLAC(bytes, result) {
+    if (bytes.length < 8 || String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]) !== 'fLaC') return;
+    var pos = 4, header, type, length, end, mimeLength, mime, descriptionLength, dataLength, dataStart;
+    while (pos + 4 <= bytes.length) {
+      header = bytes[pos]; type = header & 127;
+      length = (bytes[pos + 1] << 16) | (bytes[pos + 2] << 8) | bytes[pos + 3];
+      pos += 4; end = Math.min(bytes.length, pos + length);
+      if (type === 4) parseVorbisComments(bytes, pos, end - pos, result);
+      if (type === 6 && !result.coverDataUrl && pos + 32 < end) {
+        mimeLength = readU32BE(bytes, pos + 4); mime = decodeUtf8(bytes, pos + 8, mimeLength);
+        descriptionLength = readU32BE(bytes, pos + 8 + mimeLength);
+        dataLength = readU32BE(bytes, pos + 16 + mimeLength + descriptionLength);
+        dataStart = pos + 20 + mimeLength + descriptionLength;
+        if (dataLength > 0 && dataStart + dataLength <= end) result.coverDataUrl = dataUrlFromBytes(bytes, dataStart, dataLength, mime || 'image/jpeg');
+      }
+      pos = end;
+      if (header & 128) break;
+    }
+  }
+  function parseMP4Metadata(bytes, result) {
+    function atomScan(start, end, depth) {
+      var pos = start, size, type, child, atomEnd, dataPos;
+      if (depth > 8) return;
+      while (pos + 8 <= end) {
+        size = readU32BE(bytes, pos);
+        type = String.fromCharCode(bytes[pos + 4], bytes[pos + 5], bytes[pos + 6], bytes[pos + 7]);
+        if (size === 1) break;
+        if (size === 0) size = end - pos;
+        if (size < 8 || pos + size > end) break;
+        atomEnd = pos + size;
+        if (type === 'meta') atomScan(pos + 12, atomEnd, depth + 1);
+        else if (type === 'moov' || type === 'udta' || type === 'ilst' || type === 'trak' || type === 'mdia' || type === 'minf') atomScan(pos + 8, atomEnd, depth + 1);
+        else if (type === 'covr' && !result.coverDataUrl && pos + 16 < atomEnd) {
+          child = pos + 8;
+          if (String.fromCharCode(bytes[child + 4], bytes[child + 5], bytes[child + 6], bytes[child + 7]) === 'data') {
+            dataPos = child + 16; result.coverDataUrl = dataUrlFromBytes(bytes, dataPos, atomEnd - dataPos, 'image/jpeg');
+          }
+        } else if (type === '\u00a9lyr' && !result.lyrics) {
+          child = pos + 8;
+          if (String.fromCharCode(bytes[child + 4], bytes[child + 5], bytes[child + 6], bytes[child + 7]) === 'data') result.lyrics = decodeUtf8(bytes, child + 16, atomEnd - child - 16);
+        }
+        pos = atomEnd;
+      }
+    }
+    atomScan(0, bytes.length, 0);
+  }
+  function parseEmbeddedMetadata(buffer) {
+    var bytes = new Uint8Array(buffer), result = { coverDataUrl: '', lyrics: '' };
+    parseID3(bytes, result); parseFLAC(bytes, result);
+    if (!result.coverDataUrl || !result.lyrics) parseMP4Metadata(bytes, result);
+    return result;
+  }
+  function renderLyrics() {
+    var root = $('lyrics-content'), i, node, activeIndex = -1, seconds = audio && isFinite(audio.currentTime) ? audio.currentTime : 0;
+    if (!root) return;
+    $('lyrics-track-title').textContent = current >= 0 && queue[current] ? (queue[current].name || 'Untitled') : 'Choose a track to view its embedded lyrics.';
+    $('lyrics-source').textContent = currentLyricsSource;
+    while (root.firstChild) root.removeChild(root.firstChild);
+    if (!currentLyrics) {
+      node = document.createElement('div'); node.className = 'lyrics-empty';
+      node.textContent = currentLyricsSource.indexOf('Reading') === 0 ? 'Reading embedded tags from the current audio file…' : 'No embedded lyrics found. Mornye checks MP3 ID3 lyrics, FLAC Vorbis comments and PICTURE blocks, and M4A lyric / cover atoms when the TV can read file metadata.';
+      root.appendChild(node); return;
+    }
+    if (currentTimedLyrics.length) {
+      for (i = 0; i < currentTimedLyrics.length; i++) {
+        node = document.createElement('div'); node.className = 'lyrics-line' + (i === lastActiveLyric ? ' active' : '');
+        node.textContent = currentTimedLyrics[i].text; root.appendChild(node);
+        if (currentTimedLyrics[i].time <= seconds) activeIndex = i;
+      }
+      if (activeIndex >= 0 && activeIndex !== lastActiveLyric) {
+        lastActiveLyric = activeIndex;
+        for (i = 0; i < root.childNodes.length; i++) root.childNodes[i].className = 'lyrics-line' + (i === activeIndex ? ' active' : '');
+        if (root.childNodes[activeIndex]) root.scrollTop = Math.max(0, root.childNodes[activeIndex].offsetTop - root.offsetTop - 120);
+      }
+    } else {
+      node = document.createElement('div'); node.className = 'lyrics-plain'; node.textContent = currentLyrics; root.appendChild(node);
+    }
+  }
+  function metadataUnavailable(track, message) {
+    if (current < 0 || !queue[current] || trackKey(queue[current]) !== trackKey(track)) return;
+    currentLyricsSource = message; renderLyrics();
+  }
+  function readEmbeddedBytes(track, token) {
+    var xhr = new XMLHttpRequest(), url = DRIVE + '/' + encodeURIComponent(track.id) + '?alt=media';
+    if (!track.private) {
+      if (!publicApiKey) { metadataUnavailable(track, 'Embedded tags unavailable · add a Google Drive API key in Settings.'); return; }
+      url += '&key=' + encodeURIComponent(publicApiKey);
+    }
+    try {
+      xhr.open('GET', url, true); xhr.responseType = 'arraybuffer'; xhr.timeout = 20000;
+      xhr.setRequestHeader('Range', 'bytes=0-2097151');
+      if (track.private && token) xhr.setRequestHeader('Authorization', 'Bearer ' + token);
+      if (track.resourceKey) xhr.setRequestHeader('X-Goog-Drive-Resource-Keys', track.id + '/' + track.resourceKey);
+      xhr.onload = function () {
+        if (current < 0 || !queue[current] || trackKey(queue[current]) !== trackKey(track)) return;
+        if (xhr.status >= 200 && xhr.status < 300 && xhr.response) {
+          var parsed;
+          try { parsed = parseEmbeddedMetadata(xhr.response); } catch (e) { parsed = { coverDataUrl: '', lyrics: '' }; }
+          currentCoverDataUrl = parsed.coverDataUrl || ''; currentLyrics = parsed.lyrics || '';
+          currentLyricsSource = currentCoverDataUrl || currentLyrics ? 'Embedded metadata · ' + (track.private ? 'Private Drive' : 'Shared Drive') : 'No embedded lyrics or cover art found in the first 2 MB of this file';
+          currentTimedLyrics = [];
+          if (currentLyrics) {
+            var lines = currentLyrics.split(/\r?\n/), i, match, time;
+            for (i = 0; i < lines.length; i++) {
+              match = lines[i].match(/^\[(\d{1,2}):(\d{2})(?:[.](\d{1,3}))?\]\s*(.*)$/);
+              if (match) {
+                time = (parseInt(match[1], 10) * 60) + parseInt(match[2], 10) + (match[3] ? parseFloat('0.' + match[3]) : 0);
+                currentTimedLyrics.push({ time: time, text: match[4] });
+              }
+            }
+          }
+          lastActiveLyric = -1; updatePlayerUi(); renderLyrics();
+          return;
+        }
+        metadataUnavailable(track, 'Embedded metadata could not be read (Drive HTTP ' + xhr.status + '). Playback is unaffected.');
+      };
+      xhr.onerror = function () { metadataUnavailable(track, 'TV browser could not read embedded tags directly. Playback is unaffected.'); };
+      xhr.ontimeout = function () { metadataUnavailable(track, 'Embedded metadata read timed out. Playback is unaffected.'); };
+      xhr.send(null);
+    } catch (e) { metadataUnavailable(track, 'Embedded metadata read is not supported by this TV browser.'); }
+  }
+  function loadEmbeddedMetadata(track) {
+    if (!track || !track.id) return;
+    currentLyricsSource = 'Reading embedded audio tags…'; renderLyrics();
+    readEmbeddedBytes(track, '');
   }
 
   function startAudio(track, url) {
@@ -1075,6 +1356,9 @@
   $('library-open-settings').addEventListener('click', function () { setPage('settings'); });
   $('mini-open').addEventListener('click', function () { setPage('player'); });
   $('player-open-queue').addEventListener('click', function () { setPage('queue'); });
+  $('up-next-open-queue').addEventListener('click', function () { setPage('queue'); });
+  $('player-open-lyrics').addEventListener('click', function () { setPage('lyrics'); });
+  $('lyrics-open-player').addEventListener('click', function () { setPage('player'); });
   $('connect').addEventListener('click', connectPublicFolder);
   $('phone-public-import').addEventListener('click', importPublicSources);
   $('add-track').addEventListener('click', addPublicOne);
@@ -1125,6 +1409,22 @@
   audio.volume = 0.8;
   audio.addEventListener('play', function () { updatePlayerUi(); });
   audio.addEventListener('pause', function () { updatePlayerUi(); });
+  audio.addEventListener('loadeddata', function () {
+    if (current >= 0 && queue[current]) { $('status').className = 'status loaded'; say('Loaded · ' + queue[current].name); }
+  });
+  audio.addEventListener('canplay', function () {
+    if (current >= 0 && queue[current]) { $('status').className = 'status loaded'; say('Loaded · ' + queue[current].name); }
+  });
+  audio.addEventListener('playing', function () {
+    if (current >= 0 && queue[current]) { $('status').className = 'status playing'; say('Playing · ' + queue[current].name); }
+    updatePlayerUi();
+  });
+  audio.addEventListener('waiting', function () {
+    if (current >= 0 && queue[current]) say('Buffering · ' + queue[current].name);
+  });
+  audio.addEventListener('stalled', function () {
+    if (current >= 0 && queue[current] && !audio.paused) say('Network paused · waiting for ' + queue[current].name);
+  });
   audio.addEventListener('ended', function () {
     if (repeatMode === 2 && current >= 0) { audio.currentTime = 0; toggle(); }
     else step(1);
@@ -1134,6 +1434,7 @@
     if (!seeking) { $('seek').value = progress; $('full-seek').value = progress; }
     $('current-time').textContent = formatTime(audio.currentTime);
     $('full-current-time').textContent = formatTime(audio.currentTime);
+    if (page === 'lyrics' && currentTimedLyrics.length) renderLyrics();
   });
   audio.addEventListener('loadedmetadata', function () {
     $('duration').textContent = formatTime(audio.duration);
@@ -1248,11 +1549,17 @@
       $('home-play').focus();
       return;
     }
-    /* Media keys work regardless of which control currently has focus. */
-    if (e.keyCode === 415 || e.keyCode === 179) { e.preventDefault(); toggle(); return; }
-    if (e.keyCode === 416 || e.keyCode === 19) { e.preventDefault(); audio.pause(); return; }
-    if (e.keyCode === 417 || e.keyCode === 176) { e.preventDefault(); step(1); return; }
-    if (e.keyCode === 412 || e.keyCode === 177) { e.preventDefault(); step(-1); return; }
+    /* LG Magic Remote media keys work regardless of focus. */
+    if (e.keyCode === 179 || e.key === 'MediaPlayPause') { e.preventDefault(); toggle(); return; }
+    if (e.keyCode === 415 || e.key === 'MediaPlay') {
+      e.preventDefault();
+      if (!audio.src && queue.length) play(current >= 0 ? current : 0);
+      else if (audio.paused) { var playResult = audio.play(); if (playResult && playResult.catch) playResult.catch(function () {}); }
+      return;
+    }
+    if (e.keyCode === 416 || e.keyCode === 19 || e.key === 'MediaPause') { e.preventDefault(); audio.pause(); return; }
+    if (e.keyCode === 417 || e.keyCode === 176 || e.key === 'MediaTrackNext') { e.preventDefault(); step(1); return; }
+    if (e.keyCode === 412 || e.keyCode === 177 || e.key === 'MediaTrackPrevious') { e.preventDefault(); step(-1); return; }
     if (e.keyCode < 37 || e.keyCode > 40) return;
     moveRemoteFocus(e.keyCode, e);
   });
