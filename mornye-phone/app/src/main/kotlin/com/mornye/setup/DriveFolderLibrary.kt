@@ -122,6 +122,20 @@ internal object DriveFolderLibrary {
         return runCatching { JSONArray(raw) }.getOrDefault(JSONArray())
     }
 
+    fun selectedFolders(context: Context): List<DriveFolderBrowserItem> {
+        val roots = readRoots(context)
+        return buildList {
+            for (index in 0 until roots.length()) {
+                val root = roots.optJSONObject(index) ?: continue
+                val id = root.optString("id")
+                val name = root.optString("name")
+                if (id.isNotBlank() && name.isNotBlank()) {
+                    add(DriveFolderBrowserItem(id = id, name = name))
+                }
+            }
+        }
+    }
+
     fun configure(context: Context, accessToken: String, selectedFolderIds: List<String>): DriveFolderScanResult {
         val ids = selectedFolderIds.map(String::trim).filter(String::isNotEmpty).distinct()
         if (accessToken.isBlank() || ids.isEmpty()) {
