@@ -113,7 +113,7 @@ class MainActivity : ComponentActivity() {
             added += 1
         }
         saveSelectedTracks(updated)
-        selectedTrackNames.value = updated.map { it.optString("name", "Audio file") }
+        selectedTrackNames.value = selectedNames(updated)
         drivePermissionStatus.value = if (added > 0) {
             "Added $added audio file(s). Start the helper, then load phone music on the TV."
         } else {
@@ -123,7 +123,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        selectedTrackNames.value = readSelectedTracks().map { it.optString("name", "Audio file") }
+        selectedTrackNames.value = selectedNames(readSelectedTracks())
         if (preferences.getBoolean("drive_permission_granted", false)) {
             drivePermissionStatus.value = "Google Drive access was previously granted. Select audio from Drive below."
         }
@@ -236,6 +236,11 @@ class MainActivity : ComponentActivity() {
     private fun saveSelectedTracks(items: JSONArray) {
         preferences.edit().putString(SELECTED_TRACKS_KEY, items.toString()).apply()
     }
+
+    private fun selectedNames(items: JSONArray): List<String> =
+        (0 until items.length()).mapNotNull { index ->
+            items.optJSONObject(index)?.optString("name", null)?.takeIf { it.isNotBlank() }
+        }
 }
 
 @Composable
