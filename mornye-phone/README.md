@@ -34,13 +34,13 @@ The picker is Android's native document picker, not the hosted Google Picker Jav
 
 ## TV Google sign-in and public folders
 
-The phone helper relays the TV's Google device-code/token requests and public Drive metadata/folder-list requests. This allows the older webOS browser to use the phone's current TLS/network stack. The TV still shows Google's verification code and receives its own Google access/refresh tokens; the Android app does not receive or store those TV tokens.
+The phone helper relays the TV's Google device-code/token requests and public Drive metadata/folder-list requests. This allows the older webOS browser to use the phone's current TLS/network stack. The TV still shows Google's verification code and receives its own Google access/refresh tokens. The phone helper relays the Google response in memory and does not persist the TV tokens.
 
 For public folders, share the folder as **Anyone with the link – Viewer** and retain the original URL's `resourcekey=` parameter. Mornye sends the matching `X-Goog-Drive-Resource-Keys` header when needed.
 
 ## Local security
 
-The helper is reachable only by private-LAN devices. It uses an eight-digit pairing code, locks after repeated incorrect attempts, and uses separate short-lived setup and music session tokens. Selected URIs remain on the phone; Google account tokens are never placed in the QR code or in the TV's music URLs. Do not enable router port forwarding for this helper.
+The helper is reachable only by private-LAN devices. It uses an eight-digit pairing code, locks after repeated incorrect attempts, and uses separate short-lived setup and music session tokens. Selected URIs remain on the phone. The Android app's Google token is never copied to the TV or placed in the QR code or music URLs. The TV separately stores its own device-flow session for direct private Drive playback. Do not enable router port forwarding for this helper.
 
 ## Build
 
