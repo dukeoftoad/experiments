@@ -9,7 +9,9 @@ import fi.iki.elonen.NanoHTTPD.Response.Status
 import org.json.JSONObject
 import java.io.FilterInputStream
 import java.io.InputStream
+import java.net.HttpURLConnection
 import java.net.Inet4Address
+import java.net.URL
 import java.net.NetworkInterface
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
