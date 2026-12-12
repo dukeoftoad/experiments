@@ -17,7 +17,11 @@ import java.util.concurrent.TimeUnit
 
 internal data class DriveFolderScanResult(val folderNames: List<String>, val trackCount: Int)
 
-internal data class DriveFolderBrowserItem(val id: String, val name: String)
+internal data class DriveFolderBrowserItem(
+    val id: String,
+    val name: String,
+    val resourceKey: String? = null
+)
 
 internal data class DriveFolderBrowserPage(
     val folders: List<DriveFolderBrowserItem>,
@@ -77,7 +81,8 @@ internal object DriveFolderLibrary {
         context: Context,
         parentId: String? = null,
         sharedWithMeRoot: Boolean = false,
-        pageToken: String? = null
+        pageToken: String? = null,
+        parentResourceKey: String? = null
     ): DriveFolderBrowserPage {
         val token = accessToken(context)
         val query = when {
@@ -98,7 +103,9 @@ internal object DriveFolderLibrary {
         if (!pageToken.isNullOrBlank()) params.appendQueryParameter("pageToken", pageToken)
         val result = driveJson(
             token,
-            "https://www.googleapis.com/drive/v3/files?${params.build().encodedQuery}"
+            "https://www.googleapis.com/drive/v3/files?${params.build().encodedQuery}",
+            resourceId = parentId,
+            resourceKey = parentResourceKey
         )
         val folders = result.optJSONArray("files") ?: JSONArray()
         val items = buildList {
@@ -107,7 +114,11 @@ internal object DriveFolderLibrary {
                 val id = item.optString("id")
                 val name = item.optString("name")
                 if (id.isNotBlank() && name.isNotBlank()) {
-                    add(DriveFolderBrowserItem(id = id, name = name))
+                    add(DriveFolderBrowserItem(
+                        id = id,
+                        name = name,
+                        resourceKey = item.optString("resourceKey").takeIf { it.isNotBlank() }
+                    ))
                 }
             }
         }
@@ -130,26 +141,31 @@ internal object DriveFolderLibrary {
                 val id = root.optString("id")
                 val name = root.optString("name")
                 if (id.isNotBlank() && name.isNotBlank()) {
-                    add(DriveFolderBrowserItem(id = id, name = name))
+                    add(DriveFolderBrowserItem(id = id, name = name, resourceKey = root.optString("resourceKey").takeIf { it.isNotBlank() }))
                 }
             }
         }
     }
 
-    fun configure(context: Context, accessToken: String, selectedFolderIds: List<String>): DriveFolderScanResult {
-        val ids = selectedFolderIds.map(String::trim).filter(String::isNotEmpty).distinct()
-        if (accessToken.isBlank() || ids.isEmpty()) {
+    fun configure(context: Context, accessToken: String, selectedFolders: List<DriveFolderBrowserItem>): DriveFolderScanResult {
+        val rootsById = selectedFolders
+            .filter { it.id.isNotBlank() }
+            .distinctBy { it.id }
+        if (accessToken.isBlank() || rootsById.isEmpty()) {
             throw DriveFolderLibraryException(null, "Choose at least one Drive folder before building the TV library.")
         }
         rememberAccessToken(accessToken)
         val roots = JSONArray()
-        for (folderId in ids) {
+        for (selectedFolder in rootsById) {
+            val folderId = selectedFolder.id
             if (!folderId.matches(Regex("^[A-Za-z0-9_-]{10,}$"))) {
                 throw DriveFolderLibraryException(null, "Google returned an invalid folder identifier.")
             }
             val meta = driveJson(
                 accessToken,
-                "https://www.googleapis.com/drive/v3/files/${Uri.encode(folderId)}?fields=id,name,mimeType,resourceKey"
+                "https://www.googleapis.com/drive/v3/files/${Uri.encode(folderId)}?fields=id,name,mimeType,resourceKey",
+                resourceId = folderId,
+                resourceKey = selectedFolder.resourceKey
             )
             if (meta.optString("mimeType") != FOLDER_MIME) {
                 throw DriveFolderLibraryException(null, "${meta.optString("name", "Selected item")} is not a folder. Choose a music folder from the on-phone Drive browser.")
@@ -158,7 +174,7 @@ internal object DriveFolderLibrary {
                 JSONObject()
                     .put("id", folderId)
                     .put("name", meta.optString("name", "Music folder"))
-                    .put("resourceKey", meta.optString("resourceKey", ""))
+                    .put("resourceKey", meta.optString("resourceKey").ifBlank { selectedFolder.resourceKey.orEmpty() })
             )
         }
         val tracks = scan(accessToken, roots)
