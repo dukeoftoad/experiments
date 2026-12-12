@@ -22,10 +22,13 @@ esac
 ares-config --profile tv
 rm -f "$OUT_DIR"/com.mornye.musicplayer_*.ipk
 
-ares-package --no-minify --outdir "$OUT_DIR" \
-  --app-exclude "README.md" \
-  --app-exclude "package.sh" \
-  "$ROOT"
+# Package from a clean staging directory so docs and build scripts are never
+# installed on the TV. Only these five files belong in the runtime app.
+STAGING=$(mktemp -d)
+trap 'rm -rf "$STAGING"' EXIT
+cp "$ROOT/appinfo.json" "$ROOT/index.html" "$ROOT/player.js" "$ROOT/icon.png" "$ROOT/largeIcon.png" "$STAGING/"
+
+ares-package --no-minify --outdir "$OUT_DIR" "$STAGING"
 
 IPK=$(find "$OUT_DIR" -maxdepth 1 -type f -name 'com.mornye.musicplayer_*.ipk' -print | head -n 1)
 if [ -z "$IPK" ] || [ ! -s "$IPK" ]; then
