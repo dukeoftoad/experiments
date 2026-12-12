@@ -170,8 +170,28 @@
       like.textContent = isFavorite(track) ? '♥' : '♡';
       like.setAttribute('aria-label', isFavorite(track) ? 'Remove from favorites' : 'Add to favorites');
       like.addEventListener('click', (function (item) { return function () { toggleFavorite(item); }; }(track)));
-      row.appendChild(main); row.appendChild(like); root.appendChild(row);
+      row.appendChild(main); row.appendChild(like);
+      if (targetId === 'queue') {
+        var remove = document.createElement('button');
+        remove.className = 'track-action'; remove.textContent = '×';
+        remove.setAttribute('aria-label', 'Remove from queue');
+        remove.addEventListener('click', (function (at) { return function () { removeQueueTrack(at); }; }(i)));
+        row.appendChild(remove);
+      }
+      root.appendChild(row);
     }
+  }
+  function removeQueueTrack(index) {
+    if (index < 0 || index >= queue.length) return;
+    var wasCurrent = index === current;
+    queue.splice(index, 1);
+    if (wasCurrent) {
+      audio.pause(); audio.removeAttribute('src'); audio.load(); current = -1;
+      if (queue.length) { current = Math.min(index, queue.length - 1); }
+    } else if (index < current) current--;
+    saveQueue(); render();
+    if (wasCurrent && current >= 0) play(current);
+    else say('Removed track from queue.');
   }
   function renderQueue() {
     renderTrackList('queue', queue);
@@ -477,9 +497,17 @@
   function cycleRepeat() { repeatMode = (repeatMode + 1) % 3; saveCollections(); updatePlayerUi(); say(repeatMode === 0 ? 'Repeat is off.' : (repeatMode === 1 ? 'Repeating the queue.' : 'Repeating the current track.')); }
   function syncSeek(value) { var duration = audio.duration; if (isFinite(duration) && duration > 0) audio.currentTime = (Number(value) / 1000) * duration; }
   function playFavorites() {
-    var i, item; if (!favorites.length) return;
-    for (i = 0; i < favorites.length; i++) { item = favorites[i]; if (findQueuedIndex(item) < 0 && queue.length < 500) queue.push(item); }
-    saveQueue(); render(); play(findQueuedIndex(favorites[0]));
+    var i, item, nextQueue = [], seen = {};
+    if (!favorites.length) return;
+    for (i = 0; i < favorites.length; i++) {
+      item = favorites[i];
+      if (!seen[trackKey(item)]) { nextQueue.push(item); seen[trackKey(item)] = true; }
+    }
+    for (i = 0; i < queue.length; i++) {
+      item = queue[i];
+      if (!seen[trackKey(item)]) { nextQueue.push(item); seen[trackKey(item)] = true; }
+    }
+    queue = nextQueue; saveQueue(); render(); play(0);
   }
   function changeVolume() { audio.volume = Number($('full-volume').value); }
   var navButtons = document.querySelectorAll('.nav-button'), navIndex;
