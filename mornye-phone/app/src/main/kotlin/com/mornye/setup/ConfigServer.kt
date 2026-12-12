@@ -265,6 +265,8 @@ class ConfigServer(context: Context) : NanoHTTPD(null, SetupService.PORT) {
                     .put("name", name)
                     .put("mimeType", item.optString("mimeType", "audio/*"))
                     .put("folderPath", item.optString("folderPath", ""))
+                    .put("rootFolder", item.optString("rootFolder", ""))
+                    .put("rootFolderId", item.optString("rootFolderId", ""))
             )
         }
         return json(

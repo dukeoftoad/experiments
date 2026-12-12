@@ -170,7 +170,9 @@
             phoneUrl: phoneSessionUrl,
             phoneToken: phoneSessionToken,
             mimeType: item.mimeType || 'audio/*',
-            folderPath: item.folderPath || ''
+            folderPath: item.folderPath || '',
+            rootFolder: item.rootFolder || '',
+            rootFolderId: item.rootFolderId || ''
           });
         }
         if (!picked.length) {
@@ -331,7 +333,9 @@
       resourceKey: track.resourceKey || '',
       mimeType: track.mimeType || '',
       webContentLink: track.webContentLink || '',
-      folderPath: track.folderPath || ''
+      folderPath: track.folderPath || '',
+      rootFolder: track.rootFolder || '',
+      rootFolderId: track.rootFolderId || ''
     };
   }
   function findQueuedIndex(track) {
@@ -436,8 +440,12 @@
     $('queue-summary').textContent = queue.length + (queue.length === 1 ? ' track in your listening queue.' : ' tracks in your listening queue.');
   }
   function phoneFolderName(track) {
+    if (track && track.rootFolder) return String(track.rootFolder);
     var path = String(track && track.folderPath || '');
     return path ? path.split('/')[0] : '';
+  }
+  function phoneFolderKey(track) {
+    return String(track && (track.rootFolderId || track.rootFolder) || phoneFolderName(track));
   }
   function renderPhoneFolderFilters() {
     var root = $('library-folder-filters'), folders = {}, order = [], counts = {}, i, track, name, key, button, hadFocus;
@@ -449,9 +457,9 @@
       track = queue[i];
       if (!track.phoneRemote) continue;
       name = phoneFolderName(track);
+      key = '$' + phoneFolderKey(track);
       if (!name) continue;
-      key = '$' + name;
-      if (!folders[key]) { folders[key] = true; order.push(name); counts[key] = 0; }
+      if (!folders[key]) { folders[key] = true; order.push({ id: phoneFolderKey(track), name: name }); counts[key] = 0; }
       counts[key]++;
     }
     if (!order.length) {
@@ -478,8 +486,8 @@
     var activeButton = addFilter('All phone folders', '', null);
     if (libraryFolderFilter === '') activeButton = root.lastChild;
     for (i = 0; i < order.length; i++) {
-      button = addFilter(order[i], order[i], counts['$' + order[i]]);
-      if (libraryFolderFilter === order[i]) activeButton = button;
+      button = addFilter(order[i].name, order[i].id, counts['$' + order[i].id]);
+      if (libraryFolderFilter === order[i].id) activeButton = button;
     }
     if (hadFocus && activeButton && typeof activeButton.focus === 'function') activeButton.focus();
   }
@@ -490,7 +498,7 @@
     renderPhoneFolderFilters();
     for (i = 0; i < queue.length; i++) {
       track = queue[i];
-      folderName = track.phoneRemote ? phoneFolderName(track) : '';
+      folderName = track.phoneRemote ? phoneFolderKey(track) : '';
       if (!libraryFolderFilter || folderName === libraryFolderFilter) {
         libraryItems.push(track);
       }

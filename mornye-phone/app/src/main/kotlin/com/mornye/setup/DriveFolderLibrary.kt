@@ -242,7 +242,8 @@ internal object DriveFolderLibrary {
         val path: String,
         val depth: Int,
         val resourceKey: String,
-        val rootName: String
+        val rootName: String,
+        val rootId: String
     )
 
     private fun scan(token: String, roots: JSONArray): JSONArray {
@@ -250,7 +251,7 @@ internal object DriveFolderLibrary {
         for (index in 0 until roots.length()) {
             val root = roots.optJSONObject(index) ?: continue
             val name = root.optString("name", "Music")
-            pending.add(FolderNode(root.optString("id"), name, 0, root.optString("resourceKey"), name))
+            pending.add(FolderNode(root.optString("id"), name, 0, root.optString("resourceKey"), name, root.optString("id")))
         }
         val visitedFolders = mutableSetOf<String>()
         val visitedFiles = mutableSetOf<String>()
@@ -287,7 +288,7 @@ internal object DriveFolderLibrary {
                         throw DriveFolderLibraryException(null, "This Drive selection exceeds the current scan safety limit. Choose fewer or smaller folders.")
                     }
                     if (mime == FOLDER_MIME) {
-                        pending.add(FolderNode(id, "${folder.path}/$name", folder.depth + 1, item.optString("resourceKey"), folder.rootName))
+                        pending.add(FolderNode(id, "${folder.path}/$name", folder.depth + 1, item.optString("resourceKey"), folder.rootName, folder.rootId))
                     } else if (isAudio(name, mime) && visitedFiles.add(id)) {
                         tracks.put(
                             JSONObject()
@@ -297,6 +298,7 @@ internal object DriveFolderLibrary {
                                 .put("source", "drive")
                                 .put("folderPath", folder.path)
                                 .put("rootFolder", folder.rootName)
+                                .put("rootFolderId", folder.rootId)
                                 .put("size", item.optString("size"))
                                 .put("modifiedTime", item.optString("modifiedTime"))
                                 .put("resourceKey", item.optString("resourceKey"))
