@@ -450,7 +450,60 @@
       if (!track.phoneRemote) continue;
       name = phoneFolderName(track);
       if (!name) continue;
-      key = '  function renderSearch() {
+      key = '$' + name;
+      if (!folders[key]) { folders[key] = true; order.push(name); counts[key] = 0; }
+      counts[key]++;
+    }
+    if (!order.length) {
+      var empty = document.createElement('div');
+      empty.className = 'folder-filter-empty';
+      empty.textContent = 'Connect the Android phone library to browse its selected Drive folders here.';
+      root.appendChild(empty);
+      libraryFolderFilter = '';
+      return;
+    }
+    function addFilter(label, value, count) {
+      var item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'folder-filter-button' + (libraryFolderFilter === value ? ' active' : '');
+      item.textContent = label + (typeof count === 'number' ? ' · ' + count : '');
+      item.setAttribute('aria-pressed', libraryFolderFilter === value ? 'true' : 'false');
+      item.addEventListener('click', function () {
+        libraryFolderFilter = value;
+        renderCollections();
+      });
+      root.appendChild(item);
+      return item;
+    }
+    var activeButton = addFilter('All phone folders', '', null);
+    if (libraryFolderFilter === '') activeButton = root.lastChild;
+    for (i = 0; i < order.length; i++) {
+      button = addFilter(order[i], order[i], counts['$' + order[i]]);
+      if (libraryFolderFilter === order[i]) activeButton = button;
+    }
+    if (hadFocus && activeButton && typeof activeButton.focus === 'function') activeButton.focus();
+  }
+  function renderCollections() {
+    var libraryItems = [], i, track, folderName;
+    $('home-library-count').innerHTML = queue.length + ' <span>TRACKS</span>';
+    $('favorite-summary').textContent = favorites.length + (favorites.length === 1 ? ' saved track.' : ' saved tracks.');
+    renderPhoneFolderFilters();
+    for (i = 0; i < queue.length; i++) {
+      track = queue[i];
+      folderName = track.phoneRemote ? phoneFolderName(track) : '';
+      if (!libraryFolderFilter || folderName === libraryFolderFilter) {
+        libraryItems.push(track);
+      }
+    }
+    $('library-summary').textContent = libraryItems.length + (libraryItems.length === 1 ? ' track' : ' tracks') +
+      (libraryFolderFilter ? ' in ' + libraryFolderFilter + '.' : ' in your library.');
+    renderTrackList('library-list', libraryItems);
+    renderTrackList('favorite-list', favorites);
+    renderTrackList('home-favorites', favorites.slice(0, 3));
+    renderTrackList('home-recent', recent.slice(0, 4));
+    $('favorites-play-all').disabled = !favorites.length;
+  }
+  function renderSearch() {
     var input = $('search-input'), term, results = [], seen = {}, source = queue.concat(favorites), i, key;
     if (!input) return;
     term = input.value.replace(/^\s+|\s+$/g, '').toLowerCase();
