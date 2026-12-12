@@ -93,7 +93,11 @@ class MainActivity : ComponentActivity() {
     ) { uris ->
         if (uris.isNullOrEmpty()) return@registerForActivityResult
         val previous = readSelectedTracks()
-        val existing = previous.mapNotNull { it.optString("uri", null) }.toMutableSet()
+        val existing = mutableSetOf<String>()
+        for (index in 0 until previous.length()) {
+            val oldUri = previous.optJSONObject(index)?.optString("uri", "") ?: ""
+            if (oldUri.isNotBlank()) existing.add(oldUri)
+        }
         val updated = previous
         var added = 0
         for (uri in uris) {
