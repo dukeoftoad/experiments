@@ -27,10 +27,14 @@
     return parts.join('&');
   }
   function request(method, url, data, callback, headers) {
-    var xhr = new XMLHttpRequest(), key;
+    var xhr = new XMLHttpRequest(), key, hasContentType = false;
     xhr.open(method, url, true);
-    if (method === 'POST') xhr.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
-    if (headers) for (key in headers) if (headers.hasOwnProperty(key)) xhr.setRequestHeader(key, headers[key]);
+    xhr.timeout = 20000;
+    if (headers) for (key in headers) if (headers.hasOwnProperty(key)) {
+      if (key.toLowerCase() === 'content-type') hasContentType = true;
+      xhr.setRequestHeader(key, headers[key]);
+    }
+    if (method === 'POST' && !hasContentType) xhr.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
     xhr.onreadystatechange = function () {
       if (xhr.readyState === 4) {
         var body = {};
@@ -39,6 +43,7 @@
       }
     };
     xhr.onerror = function () { callback(0, { error: 'network_error' }, xhr); };
+    xhr.ontimeout = function () { callback(0, { error: 'timeout' }, xhr); };
     xhr.send(data || null);
   }
   function loadSettings() {
@@ -72,6 +77,7 @@
     $('project-number').value = projectNumber;
     $('api-key').value = publicApiKey;
     $('folder-url').value = localStorage.getItem('mornye.webos.folder') || '';
+    $('phone-helper-url').value = localStorage.getItem('mornye.setup.phone_url') || '';
     updateAuthUi();
   }
   function saveSettings() {
@@ -83,6 +89,51 @@
       publicApiKey = $('api-key').value.replace(/^\s+|\s+$/g, '');
       localStorage.setItem('mornye.webos.public_api_key', publicApiKey);
     } catch (e) {}
+  }
+  function importPhoneConfig() {
+    var baseUrl = $('phone-helper-url').value.replace(/^\s+|\s+$/g, '').replace(/\/+$/, '');
+    var pairingCode = $('phone-pair-code').value.replace(/\s+/g, '');
+    function done(message, isError) {
+      $('phone-import').disabled = false;
+      $('phone-config-status').textContent = message;
+      $('phone-config-status').className = isError ? 'auth-note error' : 'auth-note';
+      if (isError) say(message, true);
+    }
+    if (!/^http:\/\/[A-Za-z0-9.-]+(?::[0-9]{1,5})?$/.test(baseUrl)) {
+      done('Enter the phone helper URL shown in Mornye Setup (for example http://192.168.1.20:8788).', true);
+      return;
+    }
+    if (!/^[0-9]{8}$/.test(pairingCode)) {
+      done('Enter the 8-digit pairing code shown in Mornye Setup on your phone.', true);
+      return;
+    }
+    $('phone-import').disabled = true;
+    $('phone-config-status').textContent = 'Pairing with the Android phone…';
+    $('phone-config-status').className = 'auth-note';
+    try { localStorage.setItem('mornye.setup.phone_url', baseUrl); } catch (e) {}
+    request('POST', baseUrl + '/api/config/pair', JSON.stringify({ code: pairingCode }), function (status, data) {
+      if (status < 200 || status >= 300 || !data.token) {
+        done(data.error || (status === 0 ? 'Could not reach the phone. Check the URL and make sure both devices are on the same home network.' : 'Phone pairing failed (' + status + '). Check the code and try again.'), true);
+        return;
+      }
+      request('GET', baseUrl + '/api/config', null, function (configStatus, config) {
+        if (configStatus < 200 || configStatus >= 300) {
+          done(config.error || 'The phone did not return Google setup values (' + configStatus + ').', true);
+          return;
+        }
+        if (!config.clientId || !config.apiKey || !/^[0-9]+$/.test(String(config.projectNumber || ''))) {
+          done('The phone app has incomplete Google setup. Save the client ID, API key and project number on the phone first.', true);
+          return;
+        }
+        $('client-id').value = config.clientId;
+        $('api-key').value = config.apiKey;
+        $('project-number').value = String(config.projectNumber);
+        saveSettings();
+        $('phone-pair-code').value = '';
+        done('Google setup imported and saved on this TV. You can now connect your Google Drive account here.', false);
+        say('Google setup imported from your Android phone.');
+      }, { 'Authorization': 'Bearer ' + data.token });
+    }, { 'Content-Type': 'application/json' });
   }
   function saveTokens() {
     try {
@@ -590,6 +641,8 @@
   $('add-track').addEventListener('click', addPublicOne);
   $('file-url').addEventListener('keydown', function (e) { if (e.keyCode === 13) addPublicOne(); });
   $('folder-url').addEventListener('keydown', function (e) { if (e.keyCode === 13) connectPublicFolder(); });
+  $('phone-import').addEventListener('click', importPhoneConfig);
+  $('phone-pair-code').addEventListener('keydown', function (e) { if (e.keyCode === 13) importPhoneConfig(); });
   $('private-connect').addEventListener('click', connectPrivateDrive);
   $('private-pick').addEventListener('click', openPrivatePicker);
   $('private-disconnect').addEventListener('click', signOut);
