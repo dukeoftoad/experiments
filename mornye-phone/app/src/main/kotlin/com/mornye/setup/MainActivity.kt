@@ -436,7 +436,7 @@ class MainActivity : ComponentActivity() {
         } else {
             error.message ?: error.javaClass.simpleName
         }
-        return "$detail. Check that Google Drive API is enabled and an Android OAuth client is configured for com.mornye.setup with this APK's signing SHA-1."
+        return "$detail. Check that Google Drive API is enabled, the `drive.readonly` scope is added under OAuth Data Access, your Google account is a consent-screen test user, and the Android OAuth client matches com.mornye.setup and this APK's signing SHA-1."
     }
 
     private fun describePickedAudio(uri: Uri): JSONObject? {
