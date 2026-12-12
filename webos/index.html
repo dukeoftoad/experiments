@@ -100,6 +100,18 @@ button{cursor:pointer}
 .card-heading h2{font-size:17px;margin:0 0 2px}
 .card-heading p{font-size:12px;color:var(--muted);margin:0}
 .auth-note{border-left:3px solid var(--accent);background:#101a1d;border-radius:0 9px 9px 0;padding:10px 12px;margin-top:12px;min-height:40px;font-size:13px;line-height:1.45;color:#c5d3ce;word-wrap:break-word}
+.auth-note.signin-active{border-left:0;padding:13px;background:#101a1d}
+.signin-layout{display:flex;align-items:center;flex-wrap:wrap;min-height:158px}
+.signin-qr-frame{width:166px;height:166px;min-width:166px;padding:6px;border-radius:12px;background:#fff;display:flex;align-items:center;justify-content:center}
+.signin-qr-frame img{display:block;width:100%;height:100%;object-fit:contain}
+.signin-qr-error{padding:12px;color:#33443a;font-size:12px;line-height:1.4;text-align:center}
+.signin-copy{min-width:220px;flex:1;margin-left:19px}
+.signin-heading{display:block;color:#f2f7f1;font-size:15px;margin-bottom:7px}
+.signin-instruction{color:#b8c9c0;font-size:12px;line-height:1.45;margin:0 0 9px}
+.signin-code{display:inline-block;padding:7px 12px;margin:4px 0 6px;border-radius:9px;background:#1d3025;border:1px solid #4b6d3e;color:#d9ffc0;font-size:25px;font-weight:bold;letter-spacing:3px}
+.signin-url{font-size:11px;color:#a9ec72;word-break:break-all;line-height:1.35}
+.signin-note{font-size:11px;color:#829598;margin-top:7px}
+@media(max-width:1050px){.signin-qr-frame{width:132px;height:132px;min-width:132px}.signin-copy{margin-left:13px}.signin-code{font-size:21px}}
 .helper{font-size:12px;color:#8b9e9e;line-height:1.5;margin:11px 1px}
 .divider{height:1px;background:var(--line);margin:17px 0 15px;position:relative}
 .divider span{position:absolute;top:-9px;left:50%;transform:translateX(-50%);white-space:nowrap;background:var(--panel2);padding:0 11px;color:#85999b;font-size:10px;letter-spacing:1.4px;font-weight:bold}
