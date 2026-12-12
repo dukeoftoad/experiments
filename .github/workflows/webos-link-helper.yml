@@ -28,7 +28,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p webos/helper/test
-          for file in package.json server.js remote.js test/smoke.test.js; do
+          for file in package.json server.js remote.html remote.js test/smoke.test.js; do
             curl --fail --location --silent --show-error \
               -H "Authorization: Bearer ${GH_TOKEN}" \
               -H "Accept: application/vnd.github.raw" \
