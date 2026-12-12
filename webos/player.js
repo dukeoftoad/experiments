@@ -755,7 +755,7 @@
     heading = document.createElement('strong'); heading.className = 'signin-heading';
     heading.textContent = 'Finish sign-in on another device';
     instruction = document.createElement('p'); instruction.className = 'signin-instruction';
-    instruction.textContent = 'Open the Google verification page on any phone, tablet or computer, enter the code below and approve access. This TV connects directly to Google; no Mornye phone helper is needed.';
+    instruction.textContent = 'Open the Google verification page on any phone or computer, enter the code below and approve access. This TV connects directly to Google; no Mornye phone helper is needed.';
     code = document.createElement('div'); code.className = 'signin-code'; code.textContent = userCode || 'Code unavailable';
     url = document.createElement('div'); url.className = 'signin-url'; url.textContent = verify;
     note = document.createElement('div'); note.className = 'signin-note';
