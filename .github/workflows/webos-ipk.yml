@@ -25,11 +25,7 @@ jobs:
           set -euo pipefail
           mkdir -p webos
           for file in appinfo.json index.html player.js icon.png largeIcon.png package.sh README.md; do
-            curl --fail --location --silent --show-error \
-              -H "Authorization: Bearer ${GH_TOKEN}" \
-              -H "Accept: application/vnd.github.raw" \
-              "https://api.github.com/repos/${GITHUB_REPOSITORY}/contents/webos/${file}?ref=${SOURCE_SHA}" \
-              --output "webos/${file}"
+            curl --fail --location --silent --show-error -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github.raw" "https://api.github.com/repos/${GITHUB_REPOSITORY}/contents/webos/${file}?ref=${SOURCE_SHA}" --output "webos/${file}"
           done
 
       - name: Set up Node.js
@@ -38,7 +34,7 @@ jobs:
           node-version: "24"
 
       - name: Install maintained LG webOS CLI
-        run: npm install --global @webos-tools/cli@3.2.6
+        run: npm install --global --allow-scripts=@webos-tools/cli,cpu-features,ssh2 @webos-tools/cli@3.2.6
 
       - name: Select webOS TV profile
         run: ares-config --profile tv
@@ -54,7 +50,8 @@ jobs:
           for (const key of ['id', 'title', 'type', 'main', 'icon', 'version']) {
             if (!app[key]) throw new Error('Missing appinfo.json field: ' + key);
           }
-          if (!/^\\d+\\.\\d+\\.\\d+$/.test(app.version)) throw new Error('Version must have three numeric parts');
+          const versionParts = app.version.split('.');
+          if (versionParts.length !== 3 || versionParts.some(part => !part || part.split('').some(ch => ch < '0' || ch > '9'))) throw new Error('Version must have three numeric parts');
           if ((app.appDescription || '').length > 60) throw new Error('appDescription exceeds LG 60-character limit');
           for (const file of [app.main, app.icon, app.largeIcon, 'player.js']) {
             if (!fs.existsSync('webos/' + file)) throw new Error('Missing webOS app file: ' + file);
@@ -70,14 +67,26 @@ jobs:
           if (large[0] !== 130 || large[1] !== 130) throw new Error('largeIcon.png must be 130x130');
           const html = fs.readFileSync('webos/index.html', 'utf8');
           const js = fs.readFileSync('webos/player.js', 'utf8');
-          const ids = Array.from(js.matchAll(/\\$\\(['"]([^'"]+)['"]\\)/g), m => m[1]);
-          const missing = Array.from(new Set(ids)).filter(id => !html.includes('id="' + id + '"'));
+          const ids = [];
+          const marker = "$('";
+          let offset = 0;
+          while ((offset = js.indexOf(marker, offset)) !== -1) {
+            const start = offset + marker.length;
+            const end = js.indexOf("')", start);
+            if (end === -1) break;
+            ids.push(js.slice(start, end));
+            offset = end + 2;
+          }
+          const missing = Array.from(new Set(ids)).filter(id => html.indexOf('id="' + id + '"') === -1);
           if (missing.length) throw new Error('Missing HTML IDs: ' + missing.join(', '));
-          if (/\\b(const|let)\\s|=>|\x60/.test(js)) throw new Error('Modern JS syntax found in legacy runtime');
-          const css = html.match(/<style>([\\s\\S]*?)<\\/style>/i);
-          if (!css) throw new Error('App stylesheet not found');
-          if (/display\\s*:\\s*grid|\\bgap\\s*:/.test(css[1])) throw new Error('Unsupported grid/gap layout found');
-          if (!js.includes('moveRemoteFocus') || !js.includes("active.type === 'range' && horizontal")) throw new Error('Remote focus/slider handling is missing');
+          if (js.indexOf('const ') !== -1 || js.indexOf('let ') !== -1 || js.indexOf('=>') !== -1 || js.indexOf('`') !== -1) throw new Error('Modern JS syntax found in legacy runtime');
+          const styleStart = html.indexOf('<style>');
+          const styleEnd = html.indexOf('</style>');
+          if (styleStart === -1 || styleEnd === -1) throw new Error('App stylesheet not found');
+          const css = html.slice(styleStart, styleEnd);
+          const compactCss = css.split(' ').join('').split(String.fromCharCode(10)).join('').split(String.fromCharCode(13)).join('').toLowerCase();
+          if (compactCss.indexOf('display:grid') !== -1 || compactCss.indexOf('gap:') !== -1) throw new Error('Unsupported grid/gap layout found');
+          if (js.indexOf('function moveRemoteFocus') === -1 || js.indexOf("active.type === 'range' && horizontal") === -1) throw new Error('Remote focus/slider handling is missing');
           console.log('Validated appinfo, version ' + app.version + ', icons, ' + new Set(ids).size + ' DOM hooks and legacy remote navigation.');
           NODE
 
@@ -86,7 +95,7 @@ jobs:
         run: |
           set -euo pipefail
           sh webos/package.sh "$RUNNER_TEMP/webos-ipk"
-          IPK="$(find "$RUNNER_TEMP/webos-ipk" -maxdepth 1 -type f -name '*.ipk' -print -quit)"
+          IPK="$(find "$RUNNER_TEMP/webos-ipk" -maxdepth 1 -type f -name 'com.mornye.musicplayer_*.ipk' -print -quit)"
           test -n "$IPK"
           test -s "$IPK"
           ares-package --info "$IPK"
