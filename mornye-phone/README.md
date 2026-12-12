@@ -1,29 +1,46 @@
 # Mornye Setup for Android
 
-Mornye Setup is the optional Android companion for **Mornye Music on LG webOS TV**. It makes the one-time Google Cloud setup easier to enter by letting you type the TV OAuth client ID, API key and numeric project number on a phone, then transfer those values to the TV over your home LAN.
+Mornye Setup is the Android companion for **Mornye Music on LG webOS TV**. It lets you grant Google Drive permission on the phone, choose audio with Android's native document picker, transfer the TV's Cloud configuration, and stream only the files you selected to the TV over your home LAN.
 
 ## Requirements
 
 - Android 8.0 (API 26) or later.
-- The Android phone and LG TV must be connected to the same home router / LAN. Wi-Fi on the phone and Ethernet on the TV is supported when the router bridges the devices.
+- Google Play services for the Google authorization screen.
+- The Google Drive app/provider installed and signed in if you want Drive locations in Android's system document picker.
+- Phone and LG TV connected to the same home router/LAN.
+
+## One-time Google Cloud setup
+
+Use the same Cloud project as Mornye Music, but create two distinct OAuth clients.
+
+1. Enable **Google Drive API** and configure the Google Auth Platform consent screen. Add the account as a test user while the consent screen is in testing mode.
+2. Create an OAuth client of type **Android** with package name `com.mornye.setup` and the SHA-1 certificate fingerprint printed in the **Print Android APK signing certificate fingerprint** step of the GitHub Actions APK build.
+3. Separately create the TV OAuth client of type **TVs and Limited Input devices**. This client ID is the value entered in Mornye Setup as **TV OAuth client ID**. Do not use the Android client ID for the TV app.
+4. Create a Google API key with Drive API enabled. The app uses it for public shared-folder lookups. The optional TV Picker also uses an API key; if one key is application-restricted to Android, use a separate key for the TV Picker.
+
+The Android client package/signature must match the installed APK. A debug APK can have a different signing fingerprint when it is built by a different CI runner; use the fingerprint printed for the APK you install.
 
 ## Use
 
-1. Open Mornye Setup and enter the TV OAuth client ID, Google API key and Google Cloud project number from Google Cloud Console.
-2. Select **Save configuration**.
-3. Select **Start helper**. The app shows a local URL, QR for the helper landing page and an 8-digit pairing code.
-4. On the LG TV open **Settings → Configure from Android phone**.
-5. Enter the phone helper URL and pairing code on the TV, then choose **Import Google setup**.
-6. The TV saves those three values in its own local settings. Continue with **Connect Google Drive** on the TV.
-7. Stop the phone helper after the transfer.
+1. Open Mornye Setup and enter the **TV OAuth client ID**, **Google API key** and numeric **Google Cloud project number**. Select **Save TV configuration**.
+2. Select **Grant Google Drive permission**. Android opens Google's account/consent flow for the `drive.file` scope. Complete the grant. This permission belongs to the Android companion; it is separate from the TV OAuth device sign-in.
+3. Select **Choose audio from Drive**. Android opens its multi-document picker. Choose the **Drive** provider and select one or more audio files. The Drive app/provider must be installed and signed in. Android gives Mornye read access only to the specific URIs selected.
+4. Select **Start helper**. Mornye Setup shows its local helper URL, QR code and 8-digit pairing code.
+5. Keep the phone and TV on the same home network. The TV defaults to `http://192.168.1.20:8788`; reserve that IP for the phone in your router so it does not change. On the TV choose **Test phone connection**, enter the pairing code, and select **Import TV setup** if needed.
+6. Select **Load selected phone music** on the TV. The phone sends file names/IDs and streams the selected file bytes to the TV over the paired LAN connection.
+7. Leave Mornye Setup and its helper running while the TV plays phone-selected music. Select **Stop helper** when finished.
 
-The companion does not perform Google sign-in, open Google Picker, access Drive files or receive OAuth tokens. Google sign-in and playback stay in Mornye Music on the TV.
+The picker is Android's native document picker, not the hosted Google Picker JavaScript interface. The OAuth access token returned by Google Play services is not stored in preferences or sent to the TV. Persisted URI grants let the helper read only the documents the user explicitly selected.
+
+## TV Google sign-in and public folders
+
+The phone helper relays the TV's Google device-code/token requests and public Drive metadata/folder-list requests. This allows the older webOS browser to use the phone's current TLS/network stack. The TV still shows Google's verification code and receives its own Google access/refresh tokens; the Android app does not receive or store those TV tokens.
+
+For public folders, share the folder as **Anyone with the link – Viewer** and retain the original URL's `resourcekey=` parameter. Mornye sends the matching `X-Goog-Drive-Resource-Keys` header when needed.
 
 ## Local security
 
-The helper listens on the phone's local network only. It accepts RFC1918 private-LAN clients, uses an eight-digit pairing code, locks after five incorrect attempts for 60 seconds, and issues a short-lived single-use bearer token for the configuration transfer. Responses use no-store caching headers. Do not enable port forwarding for this helper.
-
-The three transferred values are application setup identifiers/keys, not a Google account session. Stop the helper when configuration is complete.
+The helper is reachable only by private-LAN devices. It uses an eight-digit pairing code, locks after repeated incorrect attempts, and uses separate short-lived setup and music session tokens. Selected URIs remain on the phone; Google account tokens are never placed in the QR code or in the TV's music URLs. Do not enable router port forwarding for this helper.
 
 ## Build
 
@@ -33,4 +50,4 @@ Requires JDK 17, Android SDK platform 35 and Gradle 8.13.
 gradle -p mornye-phone :app:assembleDebug :app:lintDebug
 ```
 
-The debug APK is written to `mornye-phone/app/build/outputs/apk/debug/app-debug.apk`. GitHub Actions also publishes the `mornye-setup-android-apk` artifact.
+The APK is written to `mornye-phone/app/build/outputs/apk/debug/app-debug.apk`. GitHub Actions publishes the `mornye-setup-android-apk` artifact and prints the signing-certificate fingerprint.
