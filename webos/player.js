@@ -37,7 +37,7 @@
     }
     try {
       xhr.open(method, url, true);
-      xhr.timeout = 20000;
+      xhr.timeout = 30000;
       if (headers) for (key in headers) if (headers.hasOwnProperty(key)) {
         if (key.toLowerCase() === 'content-type') hasContentType = true;
         xhr.setRequestHeader(key, headers[key]);
@@ -529,6 +529,7 @@
         activeRequest = request('POST', baseUrl + '/api/drive/public/list', JSON.stringify(payload), function (status, data) {
           var i, f, apiMessage, files;
           if (finished) return;
+          if (status === 401) { finish('PHONE_SESSION_EXPIRED'); return; }
           if (status < 200 || status >= 300) {
             apiMessage = data && data.error && (data.error.message || data.error) ?
               (data.error.message || data.error) :
@@ -576,6 +577,16 @@
       }
       say('Scanning public Drive folder through the phone helper…');
       listFolder(folderInfo, baseUrl, token, function (error, tracks) {
+        if (error === 'PHONE_SESSION_EXPIRED') {
+          pairPhoneHelper(function (retryError, retryUrl, retryToken) {
+            if (retryError) { finishFolderScan(retryError); return; }
+            listFolder(folderInfo, retryUrl, retryToken, finishFolderScan);
+          }, true);
+          return;
+        }
+        finishFolderScan(error, tracks);
+      });
+      function finishFolderScan(error, tracks) {
         $('connect').disabled = false;
         if (error) { say(error + '. Check folder sharing, resource key, API key and Drive API.', true); return; }
         if (!tracks.length) {
@@ -584,7 +595,7 @@
         }
         addTracks(tracks);
         say('Loaded ' + tracks.length + ' public audio tracks.');
-      });
+      }
     });
   }
   function showDeviceSignIn(verify, userCode) {
