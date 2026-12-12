@@ -6,244 +6,304 @@
 <meta name="theme-color" content="#0a0e12">
 <title>Mornye Music</title>
 <style>
-:root{--bg:#0a0e12;--panel:#121a20;--panel2:#172229;--line:#293941;--line2:#3a4b52;--text:#f4f8f5;--muted:#9aacae;--accent:#a9ec72;--focus:#d4ffac}
+:root{--bg:#090e12;--side:#0e151a;--panel:#131d23;--panel2:#19262d;--line:#293941;--line2:#3b5057;--text:#f4f8f5;--muted:#9aacae;--accent:#a9ec72;--focus:#d4ffac;--soft:#21352a}
 *{box-sizing:border-box}
-html,body{width:100%;height:100%;margin:0;overflow:hidden;background:var(--bg);color:var(--text);font:19px/1.4 Arial,Helvetica,sans-serif}
-body{background:radial-gradient(ellipse at 82% 18%,#17261e 0%,#0a0e12 48%)}
+html,body{width:100%;height:100%;margin:0;overflow:hidden;background:var(--bg);color:var(--text);font:18px/1.4 Arial,Helvetica,sans-serif}
+body{background:radial-gradient(ellipse at 76% 5%,#1a2b20 0%,#090e12 52%)}
 button,input{font:inherit;color:inherit}
 button{cursor:pointer}
-.app-shell{height:100%;display:flex;flex-direction:column;padding:24px 34px 22px}
-.topbar{height:76px;min-height:76px;display:flex;align-items:center;padding:0 4px;margin-bottom:18px}
-.brand-mark{width:54px;height:54px;line-height:54px;text-align:center;border-radius:16px;background:var(--accent);color:#15220e;font-size:31px;font-weight:bold;margin-right:15px;box-shadow:0 8px 24px rgba(169,236,114,.13)}
-.brand-copy{display:flex;flex-direction:column}
-.brand-name{font-size:25px;font-weight:bold;letter-spacing:2px}
-.brand-subtitle{font-size:12px;letter-spacing:2.3px;color:var(--muted);margin-top:2px}
+.app-shell{height:100%;width:100%;display:flex;overflow:hidden}
+.sidebar{width:224px;min-width:224px;height:100%;padding:26px 16px 20px;background:rgba(11,17,21,.96);border-right:1px solid var(--line);display:flex;flex-direction:column}
+.brand{display:flex;align-items:center;padding:0 8px;margin-bottom:40px}
+.brand-mark{width:48px;height:48px;line-height:48px;text-align:center;border-radius:15px;background:var(--accent);color:#15220e;font-size:29px;font-weight:bold;margin-right:12px;box-shadow:0 8px 24px rgba(169,236,114,.13)}
+.brand-name{font-size:18px;font-weight:bold;letter-spacing:1.7px}
+.brand-subtitle{font-size:9px;letter-spacing:2px;color:var(--muted);margin-top:3px}
+.nav-label{font-size:10px;letter-spacing:2px;color:#718589;font-weight:bold;padding:0 12px;margin:2px 0 10px}
+.nav-list{display:flex;flex-direction:column}
+.nav-button{display:flex;align-items:center;text-align:left;width:100%;min-height:53px;padding:0 14px;margin:3px 0;border:1px solid transparent;border-radius:12px;background:transparent;color:#b5c3c0;font-size:16px;font-weight:bold}
+.nav-icon{display:inline-block;width:30px;font-size:21px;color:#9eb1a8}
+.nav-button.active{background:#1e3026;border-color:#3b5940;color:#eaffdf}
+.nav-button.active .nav-icon{color:var(--accent)}
+.sidebar-bottom{margin-top:auto;padding:15px 10px 3px;border-top:1px solid var(--line);color:#7f9294;font-size:12px;line-height:1.6}
+.main-column{min-width:0;min-height:0;flex:1;display:flex;flex-direction:column;padding:0 30px 18px}
+.topbar{height:82px;min-height:82px;display:flex;align-items:center;border-bottom:1px solid rgba(54,72,77,.55)}
+.page-heading{min-width:0}
+.page-eyebrow{font-size:10px;letter-spacing:2.2px;color:var(--accent);font-weight:bold}
+.page-title{font-size:25px;line-height:1.15;margin:4px 0 0;font-weight:bold;letter-spacing:-.4px}
 .topbar-spacer{flex:1}
-.status{max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:10px 17px;border:1px solid var(--line2);border-radius:30px;background:#111a1e;color:var(--accent);font-size:15px;font-weight:bold}
-.status:before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--accent);margin-right:10px;vertical-align:1px}
+.status{max-width:38%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:9px 15px;border:1px solid var(--line2);border-radius:24px;background:#111a1e;color:var(--accent);font-size:13px;font-weight:bold}
+.status:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--accent);margin-right:9px;vertical-align:1px}
 .status.error{color:#ff9898}
 .status.error:before{background:#ff9898}
-.workspace{display:flex;flex:1;min-height:0;overflow:hidden}
-.library-panel,.player-panel{border:1px solid var(--line);border-radius:22px;background:rgba(18,26,32,.96);min-height:0}
-.library-panel{width:43%;flex:none;margin-right:20px;padding:23px 24px;overflow-y:auto;overflow-x:hidden}
-.player-panel{flex:1;display:flex;flex-direction:column;padding:23px 25px;overflow:hidden;background:linear-gradient(145deg,rgba(23,34,41,.98),rgba(14,21,26,.98))}
-.section-heading{margin:0 0 18px}
-.eyebrow{display:block;color:var(--accent);font-size:12px;line-height:1.3;font-weight:bold;letter-spacing:2.4px}
-.section-heading h1{font-size:30px;line-height:1.1;margin:6px 0 0;letter-spacing:-.6px}
-.section-intro{margin:7px 0 0;color:var(--muted);font-size:15px}
-.source-card{border:1px solid var(--line);border-radius:17px;background:var(--panel2);padding:17px 18px;margin-bottom:14px}
-.card-heading{display:flex;align-items:center;margin-bottom:15px}
-.drive-glyph{width:38px;height:38px;line-height:38px;text-align:center;border-radius:12px;background:#26352c;color:var(--accent);font-weight:bold;font-size:21px;margin-right:12px}
-.card-heading h2{font-size:20px;margin:0 0 2px}
-.card-heading p{font-size:14px;color:var(--muted);margin:0}
-.field{margin:0 0 12px;min-width:0}
-.field label{display:block;color:#c5d1cf;font-size:14px;font-weight:bold;margin-bottom:6px}
-.field input{width:100%;min-width:0;min-height:46px;padding:10px 13px;background:#0d1419;border:1px solid var(--line2);border-radius:10px;font-size:16px}
+.page-host{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:24px 2px 25px}
+.page{display:none;min-height:100%;max-width:1500px;margin:0 auto}
+.page.active{display:block}
+.eyebrow{display:block;color:var(--accent);font-size:11px;line-height:1.3;font-weight:bold;letter-spacing:2.3px}
+.page-intro{color:var(--muted);font-size:15px;margin:8px 0 0}
+.hero{display:flex;align-items:center;min-height:255px;padding:32px 38px;border:1px solid #334c3d;border-radius:23px;background:radial-gradient(circle at 82% 45%,rgba(169,236,114,.18),transparent 29%),linear-gradient(112deg,#1a3025 0%,#17262a 58%,#142027 100%);position:relative;overflow:hidden}
+.hero-copy{max-width:690px;position:relative;z-index:1}
+.hero h1{font-size:39px;line-height:1.12;margin:8px 0 12px;letter-spacing:-1px}
+.hero p{font-size:16px;color:#b4c5bb;max-width:580px;margin:0 0 23px}
+.hero-art{position:absolute;right:8%;top:50%;margin-top:-91px;width:182px;height:182px;border-radius:50%;border:1px solid rgba(213,255,183,.28);background:radial-gradient(circle at center,#c4f397 0 4%,#28452e 5% 20%,#101b15 21% 34%,#83af62 35% 37%,#1c3624 38% 61%,#2b4732 62% 65%,#101a15 66%);box-shadow:0 15px 50px rgba(0,0,0,.35)}
+.hero-art:before,.hero-art:after{content:"";position:absolute;border:1px solid rgba(220,255,194,.3);border-radius:50%;left:19px;right:19px;top:19px;bottom:19px}
+.hero-art:after{left:39px;right:39px;top:39px;bottom:39px}
+.hero-art span{position:absolute;top:48px;left:0;right:0;text-align:center;font-size:67px;color:#e1ffd1}
+.button-row{display:flex;align-items:center;margin:0 -5px}
+.button{min-height:48px;padding:10px 17px;margin:0 5px;border-radius:11px;border:1px solid var(--line2);background:#223139;color:var(--text);font-size:14px;font-weight:bold}
+.button-primary{background:var(--accent);border-color:var(--accent);color:#17230f}
+.button-secondary{background:#26383b;border-color:#40565b}
+.button-quiet{background:#172229;border-color:var(--line2);color:#c2cfcc}
+.button-small{min-height:39px;padding:7px 12px;font-size:12px}
+.button:active{transform:scale(.98)}
+.stat-row{display:flex;margin:18px -7px 25px}
+.stat-card{flex:1;margin:0 7px;padding:15px 18px;border:1px solid var(--line);border-radius:14px;background:rgba(19,29,35,.82)}
+.stat-value{display:block;font-size:25px;font-weight:bold;color:#ecf7e8}
+.stat-label{font-size:12px;color:var(--muted);letter-spacing:.5px}
+.section-row{display:flex;align-items:center;margin:22px 0 12px}
+.section-row h2{font-size:20px;margin:0}
+.section-row p{font-size:12px;color:var(--muted);margin:3px 0 0}
+.section-row .push{flex:1}
+.text-button{border:1px solid var(--line2);border-radius:9px;background:#172229;color:#c4d2cc;padding:8px 12px;font-size:12px;font-weight:bold}
+.track-list{display:flex;flex-direction:column}
+.track-item{display:flex;align-items:center;min-height:65px;padding:7px 10px;margin:4px 0;border:1px solid transparent;border-radius:12px;background:rgba(22,33,39,.86)}
+.track-item.active{background:#20352a;border-color:#567b49}
+.track-main{display:flex;align-items:center;flex:1;min-width:0;min-height:48px;text-align:left;border:0;background:transparent;padding:3px 6px;border-radius:8px}
+.track-cover{width:43px;height:43px;min-width:43px;margin-right:13px;border-radius:10px;display:flex;align-items:center;justify-content:center;background:linear-gradient(145deg,#436d43,#17251e);color:#d9ffc5;font-size:22px}
+.track-copy{min-width:0;flex:1}
+.track-name{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px;font-weight:bold}
+.track-sub{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11px;color:var(--muted);margin-top:3px}
+.track-index{width:33px;min-width:33px;text-align:center;font-size:12px;color:#849899}
+.track-action{min-width:40px;min-height:39px;border:1px solid transparent;border-radius:9px;background:transparent;color:#a8baad;font-size:19px}
+.track-action.liked{color:var(--accent)}
+.empty-state{padding:28px 18px;text-align:center;color:#829598;font-size:14px;border:1px dashed #33444b;border-radius:13px;margin-top:8px;background:rgba(17,26,31,.55)}
+.empty-state strong{display:block;color:#dce7e1;font-size:16px;margin-bottom:5px}
+.split-panel{display:flex;margin:0 -9px}
+.panel{flex:1;min-width:0;margin:0 9px;padding:20px;border:1px solid var(--line);border-radius:17px;background:rgba(19,29,35,.88)}
+.panel h2{font-size:18px;margin:0 0 7px}
+.panel p{color:var(--muted);font-size:13px;margin:0 0 15px;line-height:1.5}
+.panel-actions{display:flex;flex-wrap:wrap;margin:0 -4px}
+.panel-actions button{margin:4px}
+.search-box{display:flex;align-items:center;margin:20px 0 10px;padding:7px 13px;border:1px solid var(--line2);border-radius:13px;background:#111a20}
+.search-symbol{font-size:20px;color:var(--accent);margin:0 10px 0 2px}
+.search-box input{flex:1;min-width:0;min-height:45px;border:0;outline:0;background:transparent;font-size:17px}
+.field{margin:0 0 13px;min-width:0}
+.field label{display:block;color:#c5d1cf;font-size:13px;font-weight:bold;margin-bottom:6px}
+.field input{width:100%;min-width:0;min-height:44px;padding:9px 12px;background:#0d1419;border:1px solid var(--line2);border-radius:10px;font-size:14px}
 .field input::placeholder{color:#718488;opacity:1}
 .field input:focus{border-color:var(--accent);background:#101a1d}
 .form-row{display:flex;margin-left:-6px;margin-right:-6px}
 .form-row .field{flex:1;margin-left:6px;margin-right:6px}
 .form-row .field.project{max-width:32%}
-.button-row{display:flex;margin:3px -5px 0}
-.button-row button{flex:1;margin:0 5px}
-.button{min-height:49px;padding:10px 14px;border-radius:11px;border:1px solid var(--line2);background:#202d34;color:var(--text);font-size:15px;font-weight:bold}
-.button-primary{background:var(--accent);border-color:var(--accent);color:#17230f}
-.button-secondary{background:#26363c;border-color:#3b5055}
-.button-quiet{background:#172229;border-color:var(--line2);color:#c2cfcc}
-.button:active{transform:scale(.98)}
-.auth-note{border-left:3px solid var(--accent);background:#101a1d;border-radius:0 9px 9px 0;padding:10px 12px;margin-top:12px;min-height:42px;font-size:14px;line-height:1.45;color:#c5d3ce;word-wrap:break-word}
+.source-card{border:1px solid var(--line);border-radius:16px;background:var(--panel2);padding:17px 19px;margin:12px 0}
+.card-heading{display:flex;align-items:center;margin-bottom:14px}
+.drive-glyph{width:36px;height:36px;line-height:36px;text-align:center;border-radius:11px;background:#26352c;color:var(--accent);font-weight:bold;font-size:20px;margin-right:12px}
+.card-heading h2{font-size:17px;margin:0 0 2px}
+.card-heading p{font-size:12px;color:var(--muted);margin:0}
+.auth-note{border-left:3px solid var(--accent);background:#101a1d;border-radius:0 9px 9px 0;padding:10px 12px;margin-top:12px;min-height:40px;font-size:13px;line-height:1.45;color:#c5d3ce;word-wrap:break-word}
+.helper{font-size:12px;color:#8b9e9e;line-height:1.5;margin:11px 1px}
 .divider{height:1px;background:var(--line);margin:17px 0 15px;position:relative}
-.divider span{position:absolute;top:-9px;left:50%;transform:translateX(-50%);white-space:nowrap;background:var(--panel2);padding:0 11px;color:#85999b;font-size:11px;letter-spacing:1.4px;font-weight:bold}
-.library-bottom-note{font-size:13px;line-height:1.45;color:#829598;margin:13px 2px 2px}
-.player-topline{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
-.source-pill{display:inline-block;border:1px solid var(--line2);background:#111b20;border-radius:20px;padding:7px 12px;font-size:11px;letter-spacing:1.3px;color:#b8c8c2;font-weight:bold}
-.source-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--accent);margin-right:7px}
-.now-playing-card{min-height:190px;display:flex;align-items:center;border:1px solid #30413e;border-radius:18px;padding:20px 24px;background:linear-gradient(115deg,#1a2b28 0%,#18242b 54%,#172027 100%);position:relative;overflow:hidden}
-.now-playing-card:after{content:"";position:absolute;width:240px;height:240px;border:1px solid rgba(169,236,114,.11);border-radius:50%;right:-85px;top:-145px}
-.album-art{width:148px;height:148px;min-width:148px;margin-right:26px;border-radius:20px;position:relative;background:radial-gradient(circle at center,#c2ee94 0 4%,#243a2c 5% 22%,#101916 23% 35%,#6a9c4d 36% 38%,#1a2c21 39% 64%,#253b2e 65% 68%,#111916 69%);box-shadow:0 14px 30px rgba(0,0,0,.28)}
-.album-art:before,.album-art:after{content:"";position:absolute;border:1px solid rgba(214,255,180,.38);border-radius:50%;left:18px;top:18px;right:18px;bottom:18px}
-.album-art:after{left:34px;top:34px;right:34px;bottom:34px;border-color:rgba(214,255,180,.28)}
-.art-note{position:absolute;left:0;right:0;top:35px;text-align:center;color:#d8ffc0;font-size:58px;line-height:1}
-.art-caption{position:absolute;bottom:9px;left:0;right:0;text-align:center;color:#d1e6c4;font-size:8px;letter-spacing:2px;font-weight:bold}
-.track-meta{min-width:0;position:relative;z-index:1}
-.now-title{font-size:29px;line-height:1.2;font-weight:bold;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:0 0 9px}
-.now-subtitle{max-width:520px;color:#aec0b9;font-size:16px;line-height:1.5}
-.queue-card{display:flex;flex-direction:column;flex:1;min-height:0;margin-top:17px;border:1px solid var(--line);border-radius:17px;background:#111a20;padding:16px 18px}
-.queue-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
-.queue-head h2{font-size:19px;margin:0}
-.queue-head p{margin:3px 0 0;color:var(--muted);font-size:13px}
-.text-button{border:1px solid var(--line2);border-radius:9px;background:#172229;color:#c4d2cc;padding:8px 13px;font-size:13px;font-weight:bold}
-.queue{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding-right:5px}
-.empty{padding:26px 12px;text-align:center;color:#829598;font-size:15px;border:1px dashed #33444b;border-radius:12px;margin-top:6px}
-.track{width:100%;display:flex;align-items:center;text-align:left;margin:5px 0;padding:10px 13px;border:1px solid transparent;border-radius:11px;background:#19252b;min-height:58px}
-.track.active{border-color:#709f50;background:#233429}
-.track:focus{border-color:var(--focus);background:#304a35;color:#fff;outline:4px solid var(--focus);outline-offset:2px}
-.track .num{width:36px;min-width:36px;color:#829598;font-size:14px}
-.track>span:nth-child(2){flex:1;min-width:0}
-.track-name{display:block;font-size:16px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.track-source{display:block;color:#8fa19e;font-size:12px;margin-top:3px}
-.player-controls{margin-top:16px;padding:13px 17px 11px;border:1px solid var(--line);border-radius:16px;background:#111a20}
-.timeline-row{display:flex;align-items:center;margin-bottom:8px}
-.time-label{width:48px;flex:none;font-size:12px;color:#93a6a4;text-align:center;font-variant-numeric:tabular-nums}
+.divider span{position:absolute;top:-9px;left:50%;transform:translateX(-50%);white-space:nowrap;background:var(--panel2);padding:0 11px;color:#85999b;font-size:10px;letter-spacing:1.4px;font-weight:bold}
+.settings-note{padding:14px 16px;border:1px solid var(--line);border-radius:13px;background:#111a20;color:#9fb0ad;font-size:12px;line-height:1.55;margin-top:15px}
+.player-screen{display:flex;align-items:center;min-height:520px;padding:28px 35px;border:1px solid var(--line);border-radius:22px;background:linear-gradient(145deg,rgba(24,38,43,.97),rgba(13,21,26,.97))}
+.player-screen-art{width:290px;height:290px;min-width:290px;margin-right:48px;border-radius:26px;position:relative;background:radial-gradient(circle at center,#c2ee94 0 4%,#243a2c 5% 22%,#101916 23% 35%,#6a9c4d 36% 38%,#1a2c21 39% 64%,#253b2e 65% 68%,#111916 69%);box-shadow:0 18px 45px rgba(0,0,0,.3)}
+.player-screen-art:before,.player-screen-art:after{content:"";position:absolute;border:1px solid rgba(214,255,180,.38);border-radius:50%;left:24px;top:24px;right:24px;bottom:24px}
+.player-screen-art:after{left:52px;top:52px;right:52px;bottom:52px;border-color:rgba(214,255,180,.28)}
+.player-screen-art span{position:absolute;left:0;right:0;top:74px;text-align:center;color:#d8ffc0;font-size:116px;line-height:1}
+.player-screen-copy{flex:1;min-width:0}
+.player-screen-copy h1{font-size:34px;line-height:1.2;margin:9px 0}
+.player-screen-copy p{font-size:16px;color:#aec0b9;margin:0 0 24px}
+.player-controls-large{max-width:610px;margin-top:25px}
+.timeline-row{display:flex;align-items:center;margin-bottom:11px}
+.time-label{width:46px;flex:none;font-size:11px;color:#93a6a4;text-align:center;font-variant-numeric:tabular-nums}
 .range{width:100%;margin:0;vertical-align:middle;background:transparent;cursor:pointer}
 input[type=range]{-webkit-appearance:none;appearance:none;height:20px}
 input[type=range]::-webkit-slider-runnable-track{height:5px;border-radius:8px;background:#43534f}
 input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:17px;height:17px;margin-top:-6px;border-radius:50%;background:var(--accent);border:2px solid #17251c;box-shadow:0 0 0 2px rgba(169,236,114,.14)}
 input[type=range]::-moz-range-track{height:5px;border-radius:8px;background:#43534f}
 input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:var(--accent);border:2px solid #17251c}
-.control-row{display:flex;align-items:center;justify-content:center;min-height:62px}
-.icon-button,.play-button{min-width:57px;min-height:49px;border:1px solid var(--line2);border-radius:12px;background:#243238;color:#edf4ef;font-size:20px;font-weight:bold;margin:0 6px}
-.play-button{min-width:82px;min-height:59px;background:var(--accent);color:#18240f;border-color:var(--accent);font-size:28px}
-.volume-control{display:flex;align-items:center;width:180px;margin-left:30px}
-.volume-icon{font-size:20px;color:#adc4b7;margin-right:10px}
+.control-row{display:flex;align-items:center;justify-content:flex-start;min-height:62px}
+.icon-button,.play-button{min-width:52px;min-height:48px;border:1px solid var(--line2);border-radius:12px;background:#243238;color:#edf4ef;font-size:19px;font-weight:bold;margin:0 6px}
+.play-button{min-width:76px;min-height:57px;background:var(--accent);color:#18240f;border-color:var(--accent);font-size:27px}
+.volume-control{display:flex;align-items:center;width:160px;margin-left:22px}
+.volume-icon{font-size:18px;color:#adc4b7;margin-right:9px}
 .volume-range{flex:1}
-.playback-note{text-align:center;color:#829598;font-size:12px;margin-top:3px}
-button:focus,input:focus{outline:4px solid var(--focus);outline-offset:3px;box-shadow:0 0 0 7px rgba(169,236,114,.18)}
+.mini-player{height:104px;min-height:104px;display:flex;align-items:center;padding:11px 17px;border:1px solid #34464a;border-radius:17px;background:rgba(17,26,31,.98);box-shadow:0 -8px 30px rgba(0,0,0,.16)}
+.mini-track{display:flex;align-items:center;width:27%;min-width:190px;max-width:330px;min-height:65px;padding:4px 8px;border:1px solid transparent;border-radius:10px;background:transparent;text-align:left}
+.mini-art{width:48px;height:48px;min-width:48px;border-radius:10px;display:flex;align-items:center;justify-content:center;margin-right:12px;background:radial-gradient(circle at center,#c2ee94 0 5%,#25402b 6% 30%,#121a16 31% 100%);color:#d9ffc5;font-size:23px}
+.mini-copy{min-width:0;flex:1}
+.mini-title{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px;font-weight:bold}
+.mini-subtitle{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11px;color:var(--muted);margin-top:3px}
+.mini-controls{display:flex;align-items:center;justify-content:center;flex:1;min-width:210px}
+.mini-controls .icon-button{min-width:42px;min-height:41px;margin:0 4px;font-size:16px}
+.mini-controls .play-button{min-width:57px;min-height:47px;margin:0 5px;font-size:22px}
+.mini-progress{display:flex;align-items:center;flex:1;min-width:150px;max-width:380px;margin:0 16px}
+.mini-progress .time-label{width:38px;font-size:10px}
+.mini-tools{display:flex;align-items:center;margin-left:9px}
+.mini-tools .icon-button{min-width:40px;min-height:40px;margin:0 3px;font-size:16px}
+.playback-note{text-align:center;color:#829598;font-size:11px;margin-top:8px}
+button:focus,input:focus{outline:4px solid var(--focus);outline-offset:3px;box-shadow:0 0 0 7px rgba(169,236,114,.16)}
 button:focus{transform:scale(1.025);position:relative;z-index:2;border-color:var(--focus)}
 .button-primary:focus,.play-button:focus{background:#d1ffad;color:#14200e}
-input[type=text]:focus,input[type=password]:focus{background:#17252a;border-color:var(--focus)}
+input[type=text]:focus,input[type=password]:focus,input[type=search]:focus{background:#17252a;border-color:var(--focus)}
 input[type=range]:focus{outline-offset:1px}
-button:disabled{opacity:.45;cursor:default}
+button:disabled{opacity:.42;cursor:default}
 input:focus{color:#fff}
-@media(max-width:1450px){.app-shell{padding:17px 22px}.library-panel{width:45%;padding:17px}.player-panel{padding:17px}.now-playing-card{min-height:160px;padding:15px}.album-art{width:122px;height:122px;min-width:122px;margin-right:18px}.now-title{font-size:24px}.source-card{padding:14px}.field input{min-height:42px}.button{min-height:44px}.queue-card{padding:12px}.player-controls{padding:10px 12px}.volume-control{margin-left:15px;width:145px}}
-@media(max-height:790px){.app-shell{padding-top:12px;padding-bottom:12px}.topbar{height:58px;min-height:58px;margin-bottom:12px}.brand-mark{width:43px;height:43px;line-height:43px;font-size:26px}.brand-name{font-size:21px}.library-panel{padding-top:14px;padding-bottom:12px}.section-heading{margin-bottom:11px}.section-heading h1{font-size:25px}.source-card{padding:12px;margin-bottom:10px}.card-heading{margin-bottom:10px}.field{margin-bottom:8px}.helper,.library-bottom-note{margin-top:7px}.divider{margin:12px 0}.now-playing-card{min-height:137px}.album-art{width:104px;height:104px;min-width:104px}.art-note{font-size:44px;top:28px}.queue-card{margin-top:11px}.player-controls{margin-top:10px;padding-top:8px}.playback-note{display:none}}
-@media(max-width:1080px){html,body{font-size:16px}.app-shell{padding:12px}.topbar{height:54px;min-height:54px}.brand-mark{width:40px;height:40px;line-height:40px;font-size:24px}.brand-name{font-size:19px}.brand-subtitle{font-size:9px}.workspace{min-height:0}.library-panel{width:47%;margin-right:10px;padding:12px}.player-panel{padding:12px}.section-heading h1{font-size:23px}.field label{font-size:12px}.field input{font-size:14px;padding:8px}.button{font-size:13px;padding:8px}.form-row .field.project{max-width:35%}.now-playing-card{min-height:118px;padding:12px}.album-art{width:85px;height:85px;min-width:85px;margin-right:13px}.art-note{font-size:36px;top:23px}.art-caption{font-size:6px}.now-title{font-size:19px}.now-subtitle{font-size:13px}.queue-head h2{font-size:16px}.track-name{font-size:14px}.track{min-height:46px;padding:8px}.play-button{min-width:67px;min-height:49px}.icon-button{min-width:48px}.volume-control{width:100px;margin-left:8px}}
+@media(max-width:1350px){.sidebar{width:190px;min-width:190px;padding-left:12px;padding-right:12px}.main-column{padding-left:21px;padding-right:21px}.hero{min-height:220px;padding:25px}.hero h1{font-size:33px}.hero-art{width:150px;height:150px;margin-top:-75px;right:5%}.player-screen-art{width:225px;height:225px;min-width:225px;margin-right:30px}.player-screen{min-height:430px}.mini-track{min-width:160px;width:24%}.mini-progress{margin:0 9px}}
+@media(max-height:790px){.sidebar{padding-top:16px;padding-bottom:12px}.brand{margin-bottom:22px}.nav-button{min-height:45px}.topbar{height:66px;min-height:66px}.page-host{padding-top:15px;padding-bottom:15px}.hero{min-height:185px;padding:21px}.hero h1{font-size:31px}.stat-row{margin:12px -7px 17px}.section-row{margin:15px 0 9px}.player-screen{min-height:390px}.player-screen-art{width:195px;height:195px;min-width:195px}.player-screen-art span{top:50px;font-size:90px}.source-card{padding:13px 16px;margin:9px 0}.field{margin-bottom:8px}.mini-player{height:88px;min-height:88px}.button{min-height:43px}}
+@media(max-width:1050px){html,body{font-size:16px}.sidebar{width:160px;min-width:160px;padding:14px 9px}.brand{padding:0 3px;margin-bottom:18px}.brand-mark{width:39px;height:39px;line-height:39px;font-size:23px;margin-right:8px}.brand-name{font-size:14px}.brand-subtitle{font-size:7px}.nav-button{min-height:43px;padding:0 8px;font-size:13px}.nav-icon{width:25px;font-size:18px}.main-column{padding:0 14px 12px}.topbar{height:60px;min-height:60px}.page-title{font-size:21px}.page-host{padding-top:13px}.hero{min-height:174px;padding:18px}.hero h1{font-size:27px}.hero p{max-width:430px;font-size:13px}.hero-art{width:120px;height:120px;margin-top:-60px;right:4%}.hero-art span{top:31px;font-size:50px}.stat-card{padding:10px 12px}.stat-value{font-size:21px}.stat-label{font-size:10px}.player-screen{min-height:330px;padding:20px}.player-screen-art{width:160px;height:160px;min-width:160px;margin-right:20px}.player-screen-art span{top:39px;font-size:75px}.player-screen-copy h1{font-size:25px}.mini-player{height:80px;min-height:80px;padding:7px}.mini-track{min-width:125px;width:23%;padding:3px}.mini-art{width:38px;height:38px;min-width:38px;margin-right:7px}.mini-title{font-size:12px}.mini-subtitle{font-size:9px}.mini-controls{min-width:150px}.mini-controls .icon-button{min-width:34px;min-height:34px;margin:0 2px}.mini-controls .play-button{min-width:45px;min-height:39px}.mini-progress{min-width:95px;margin:0 5px}.mini-progress .time-label{width:30px;font-size:9px}.mini-tools{display:none}.status{font-size:11px;padding:7px 10px}}
 </style>
 </head>
 <body>
 <div class="app-shell">
-  <header class="topbar">
-    <div class="brand-mark" aria-hidden="true">M</div>
-    <div class="brand-copy">
-      <div class="brand-name">MORNYE MUSIC</div>
-      <div class="brand-subtitle">YOUR DRIVE. YOUR SOUND.</div>
+  <aside class="sidebar" aria-label="Main navigation">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">M</div>
+      <div><div class="brand-name">MORNYE</div><div class="brand-subtitle">YOUR DRIVE. YOUR SOUND.</div></div>
     </div>
-    <div class="topbar-spacer"></div>
-    <div id="status" class="status" role="status" aria-live="polite">Ready to play</div>
-  </header>
+    <div class="nav-label">LISTEN</div>
+    <nav class="nav-list">
+      <button class="nav-button active" id="nav-home" data-page="home"><span class="nav-icon">⌂</span>Home</button>
+      <button class="nav-button" id="nav-search" data-page="search"><span class="nav-icon">⌕</span>Search</button>
+      <button class="nav-button" id="nav-library" data-page="library"><span class="nav-icon">▤</span>Your Library</button>
+      <button class="nav-button" id="nav-favorites" data-page="favorites"><span class="nav-icon">♥</span>Favorites</button>
+      <button class="nav-button" id="nav-queue" data-page="queue"><span class="nav-icon">☷</span>Play Queue</button>
+      <button class="nav-button" id="nav-player" data-page="player"><span class="nav-icon">♫</span>Now Playing</button>
+    </nav>
+    <div class="sidebar-bottom">Made for the big screen<br>Use the Magic Remote to navigate</div>
+  </aside>
 
-  <main class="workspace">
-    <aside class="library-panel" aria-label="Music library sources">
-      <div class="section-heading">
-        <span class="eyebrow">LIBRARY &amp; SOURCES</span>
-        <h1>Your music</h1>
-        <p class="section-intro">Connect a Drive account or add a shared library.</p>
+  <div class="main-column">
+    <header class="topbar">
+      <div class="page-heading"><div id="page-eyebrow" class="page-eyebrow">YOUR MUSIC SPACE</div><div id="page-title" class="page-title">Home</div></div>
+      <div class="topbar-spacer"></div>
+      <div id="status" class="status" role="status" aria-live="polite">Ready to play</div>
+    </header>
+
+    <main class="page-host">
+      <section class="page active" id="page-home">
+        <div class="hero">
+          <div class="hero-copy">
+            <span class="eyebrow">YOUR MUSIC, ALL IN ONE PLACE</span>
+            <h1>Make room for<br>the music you love.</h1>
+            <p>Play your Google Drive music, build your queue and settle into your own listening space.</p>
+            <div class="button-row">
+              <button class="button button-primary" id="home-play">▶ &nbsp; Play music</button>
+              <button class="button button-secondary" id="home-browse">Browse your library</button>
+            </div>
+          </div>
+          <div class="hero-art" aria-hidden="true"><span>♫</span></div>
+        </div>
+        <div class="stat-row">
+          <div class="stat-card"><span class="stat-value" id="home-total">0</span><span class="stat-label">TRACKS IN LIBRARY</span></div>
+          <div class="stat-card"><span class="stat-value" id="home-fav-count">0</span><span class="stat-label">FAVORITES</span></div>
+          <div class="stat-card"><span class="stat-value" id="home-recent-count">0</span><span class="stat-label">RECENTLY PLAYED</span></div>
+        </div>
+        <div class="section-row"><div><h2>Recently played</h2><p>Pick up where you left off</p></div><div class="push"></div><button class="text-button" id="home-see-recent">VIEW LIBRARY</button></div>
+        <div class="track-list" id="home-recent"><div class="empty-state"><strong>Your listening history starts here</strong>Play a track and it will show up here.</div></div>
+        <div class="section-row"><div><h2>Your favorites</h2><p>The tracks you come back to</p></div><div class="push"></div><button class="text-button" id="home-see-favorites">VIEW ALL</button></div>
+        <div class="track-list" id="home-favorites"><div class="empty-state">Tap the heart on a track to save it here.</div></div>
+      </section>
+
+      <section class="page" id="page-search">
+        <span class="eyebrow">FIND SOMETHING TO PLAY</span>
+        <h1 style="font-size:32px;margin:7px 0 4px">Search your music</h1>
+        <p class="page-intro">Search tracks that have been added to your library or queue.</p>
+        <div class="search-box"><span class="search-symbol">⌕</span><input id="search-input" type="text" autocomplete="off" placeholder="What do you want to listen to?"><button id="search-clear" class="text-button">CLEAR</button></div>
+        <div id="search-hint" class="helper">Start typing a song or artist name.</div>
+        <div id="search-results" class="track-list"><div class="empty-state">Your search results will appear here.</div></div>
+      </section>
+
+      <section class="page" id="page-library">
+        <span class="eyebrow">YOUR COLLECTION</span>
+        <h1 style="font-size:32px;margin:7px 0 4px">Your Library</h1>
+        <p class="page-intro" id="library-summary">Your Google Drive tracks, ready when you are.</p>
+        <div class="section-row"><h2>All tracks</h2><div class="push"></div><button class="text-button" id="library-open-settings">MANAGE SOURCES</button></div>
+        <div id="library-list" class="track-list"><div class="empty-state">Connect a Google Drive library in Settings to add music.</div></div>
+        <div class="section-row"><h2>Add music</h2></div>
+        <div class="split-panel">
+          <div class="panel"><h2>Shared audio file</h2><p>Add a public Google Drive audio link directly to your library.</p><div class="field"><input id="file-url" type="text" autocomplete="off" spellcheck="false" placeholder="Paste a Google Drive audio link"></div><div class="panel-actions"><button class="button button-primary" id="add-track">Add track</button></div></div>
+          <div class="panel"><h2>Shared folder</h2><p>Load audio from an Anyone with the link folder. Add the API key in Settings first.</p><div class="field"><input id="folder-url" type="text" autocomplete="off" spellcheck="false" placeholder="Paste a public Drive folder link"></div><div class="panel-actions"><button class="button button-secondary" id="connect">Load folder</button></div></div>
+        </div>
+      </section>
+
+      <section class="page" id="page-favorites">
+        <span class="eyebrow">YOUR PERSONAL PICKS</span>
+        <h1 style="font-size:32px;margin:7px 0 4px">Favorites</h1>
+        <p class="page-intro" id="favorite-summary">The songs you love, all together.</p>
+        <div class="section-row"><h2>Saved tracks</h2><div class="push"></div><button class="text-button" id="favorites-play-all">PLAY ALL</button></div>
+        <div id="favorite-list" class="track-list"><div class="empty-state"><strong>No favorites yet</strong>Use the heart on any track to save it here.</div></div>
+      </section>
+
+      <section class="page" id="page-queue">
+        <span class="eyebrow">UP NEXT</span>
+        <h1 style="font-size:32px;margin:7px 0 4px">Play Queue</h1>
+        <p class="page-intro" id="queue-summary">Your listening session, in order.</p>
+        <div class="section-row"><h2>Coming up</h2><div class="push"></div><button class="text-button" id="shuffle-queue">SHUFFLE</button><button class="text-button" id="repeat-queue">REPEAT OFF</button><button class="text-button" id="clear-queue">CLEAR QUEUE</button></div>
+        <div id="queue" class="track-list"><div class="empty-state">Your tracks will appear here.</div></div>
+      </section>
+
+      <section class="page" id="page-player">
+        <div class="player-screen">
+          <div class="player-screen-art" aria-hidden="true"><span>♫</span></div>
+          <div class="player-screen-copy">
+            <span class="eyebrow">NOW PLAYING</span>
+            <h1 id="now-title">Choose your music</h1>
+            <p id="now-subtitle">Add a track or connect a library to start listening.</p>
+            <div class="button-row"><button id="full-like" class="button button-quiet">♡ &nbsp; Add to favorites</button><button id="full-shuffle" class="button button-quiet">Shuffle off</button><button id="full-repeat" class="button button-quiet">Repeat off</button></div>
+            <div class="player-controls-large">
+              <div class="timeline-row"><span id="full-current-time" class="time-label">0:00</span><input id="full-seek" class="range" type="range" min="0" max="1000" value="0" step="1" aria-label="Seek playback"><span id="full-duration" class="time-label">0:00</span></div>
+              <div class="control-row"><button id="full-previous" class="icon-button" aria-label="Previous track">|◀</button><button id="full-play-pause" class="play-button" aria-label="Play">▶</button><button id="full-next" class="icon-button" aria-label="Next track">▶|</button><div class="volume-control"><span class="volume-icon">♫</span><input id="full-volume" class="range volume-range" type="range" min="0" max="1" value="0.8" step="0.01" aria-label="Volume"></div></div>
+            </div>
+            <div class="playback-note">ARROWS NAVIGATE &nbsp; • &nbsp; OK SELECTS &nbsp; • &nbsp; MEDIA KEYS SUPPORTED</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="page" id="page-settings">
+        <span class="eyebrow">MAKE IT YOURS</span>
+        <h1 style="font-size:32px;margin:7px 0 4px">Settings</h1>
+        <p class="page-intro">Connect Google Drive and manage how Mornye Music works on this TV.</p>
+        <div class="source-card">
+          <div class="card-heading"><span class="drive-glyph">G</span><div><h2>Private Google Drive</h2><p>Choose music from your own account</p></div></div>
+          <div class="form-row">
+            <div class="field"><label for="client-id">TV OAuth client ID</label><input id="client-id" type="text" autocomplete="off" spellcheck="false" placeholder="...apps.googleusercontent.com"></div>
+            <div class="field"><label for="client-secret">Client secret</label><input id="client-secret" type="password" autocomplete="off" placeholder="TV client secret"></div>
+          </div>
+          <div class="form-row">
+            <div class="field"><label for="picker-key">Picker API key</label><input id="picker-key" type="password" autocomplete="off" spellcheck="false" placeholder="Google API key"></div>
+            <div class="field project"><label for="project-number">Project number</label><input id="project-number" type="text" autocomplete="off" spellcheck="false" placeholder="123456"></div>
+          </div>
+          <div class="button-row"><button class="button button-primary" id="private-connect">Connect account</button><button class="button button-secondary" id="private-pick" disabled>Choose tracks</button><button class="button button-quiet" id="private-disconnect" disabled>Sign out</button></div>
+          <div id="private-auth" class="auth-note">Not connected. Enter your TV OAuth client details and connect.</div>
+        </div>
+        <div class="source-card">
+          <div class="card-heading"><span class="drive-glyph">↗</span><div><h2>Shared public library</h2><p>For folders shared as Anyone with the link</p></div></div>
+          <div class="field"><label for="api-key">Google Drive API key</label><input id="api-key" type="password" autocomplete="off" spellcheck="false" placeholder="API key for public folder browsing"></div>
+          <p class="helper">Public files must be shared as Anyone with the link – Viewer. Folder scanning requires a Drive API key.</p>
+          <button class="button button-primary" id="save-settings">Save Drive settings</button>
+        </div>
+        <div class="settings-note">Private Drive access uses Google's TV device sign-in and only includes files you explicitly choose in the Picker. Your sign-in token and app preferences are stored locally on this TV. Use Sign out before removing the app or changing accounts.</div>
+      </section>
+    </main>
+
+    <footer class="mini-player" aria-label="Persistent music player">
+      <button id="mini-open" class="mini-track" aria-label="Open Now Playing">
+        <span class="mini-art">♫</span><span class="mini-copy"><span class="mini-title" id="mini-title">Nothing playing</span><span class="mini-subtitle" id="mini-subtitle">Choose a track from your library</span></span>
+      </button>
+      <div class="mini-controls">
+        <button id="previous" class="icon-button" aria-label="Previous track">|◀</button>
+        <button id="play-pause" class="play-button" aria-label="Play" title="Play">▶</button>
+        <button id="next" class="icon-button" aria-label="Next track">▶|</button>
       </div>
-
-      <section class="source-card" aria-labelledby="private-heading">
-        <div class="card-heading">
-          <span class="drive-glyph" aria-hidden="true">G</span>
-          <div>
-            <h2 id="private-heading">Private Google Drive</h2>
-            <p>Choose tracks from your own account</p>
-          </div>
-        </div>
-        <div class="form-row">
-          <div class="field">
-            <label for="client-id">TV OAuth client ID</label>
-            <input id="client-id" type="text" autocomplete="off" spellcheck="false" placeholder="...apps.googleusercontent.com">
-          </div>
-          <div class="field">
-            <label for="client-secret">Client secret</label>
-            <input id="client-secret" type="password" autocomplete="off" placeholder="TV client secret">
-          </div>
-        </div>
-        <div class="form-row">
-          <div class="field">
-            <label for="picker-key">Picker API key</label>
-            <input id="picker-key" type="password" autocomplete="off" spellcheck="false" placeholder="Google API key">
-          </div>
-          <div class="field project">
-            <label for="project-number">Project number</label>
-            <input id="project-number" type="text" autocomplete="off" spellcheck="false" placeholder="123456">
-          </div>
-        </div>
-        <div class="button-row">
-          <button class="button button-primary" id="private-connect">Connect account</button>
-          <button class="button button-secondary" id="private-pick" disabled>Choose tracks</button>
-          <button class="button button-quiet" id="private-disconnect" disabled>Sign out</button>
-        </div>
-        <div id="private-auth" class="auth-note">Sign in on your phone or computer. Then choose the tracks you want to play on this TV.</div>
-      </section>
-
-      <section class="source-card" aria-labelledby="public-heading">
-        <div class="card-heading">
-          <span class="drive-glyph" aria-hidden="true">↗</span>
-          <div>
-            <h2 id="public-heading">Shared public library</h2>
-            <p>For folders shared as Anyone with the link</p>
-          </div>
-        </div>
-        <div class="field">
-          <label for="api-key">Google Drive API key</label>
-          <input id="api-key" type="password" autocomplete="off" spellcheck="false" placeholder="API key for public folder browsing">
-        </div>
-        <div class="field">
-          <label for="folder-url">Shared folder link</label>
-          <input id="folder-url" type="text" autocomplete="off" spellcheck="false" placeholder="Paste a public Drive folder link">
-        </div>
-        <button class="button button-primary" id="connect" style="width:100%">Load shared folder</button>
-        <div class="divider"><span>OR ADD ONE TRACK</span></div>
-        <div class="field">
-          <label for="file-url">Shared audio file link</label>
-          <input id="file-url" type="text" autocomplete="off" spellcheck="false" placeholder="Paste a Google Drive audio link">
-        </div>
-        <button class="button button-secondary" id="add-track" style="width:100%">Add track to queue</button>
-        <p class="helper">Public files must be shared as Anyone with the link – Viewer. Folder scanning requires a Drive API key.</p>
-      </section>
-      <p class="library-bottom-note">Private files are added only after you choose them. Your Google sign-in stays on this TV until you sign out.</p>
-    </aside>
-
-    <section class="player-panel" aria-label="Music player and queue">
-      <div class="player-topline">
-        <span class="eyebrow">NOW PLAYING</span>
-        <span class="source-pill"><span class="source-dot"></span> GOOGLE DRIVE AUDIO</span>
+      <div class="mini-progress">
+        <span id="current-time" class="time-label">0:00</span>
+        <input id="seek" class="range" type="range" min="0" max="1000" value="0" step="1" aria-label="Seek">
+        <span id="duration" class="time-label">0:00</span>
       </div>
-
-      <section class="now-playing-card" aria-label="Current track">
-        <div class="album-art" aria-hidden="true">
-          <span class="art-note">♫</span>
-          <span class="art-caption">MORNYE SOUND</span>
-        </div>
-        <div class="track-meta">
-          <div id="now-title" class="now-title">Choose your music</div>
-          <div id="now-subtitle" class="now-subtitle">Add a track or connect a library to start listening.</div>
-        </div>
-      </section>
-
-      <section class="queue-card" aria-label="Play queue">
-        <div class="queue-head">
-          <div>
-            <h2>Up next</h2>
-            <p>Your listening queue</p>
-          </div>
-          <button id="clear-queue" class="text-button" aria-label="Clear queue">Clear queue</button>
-        </div>
-        <div id="queue" class="queue">
-          <div class="empty">Your tracks will appear here.</div>
-        </div>
-      </section>
-
-      <section class="player-controls" aria-label="Playback controls">
-        <div class="timeline-row">
-          <span id="current-time" class="time-label">0:00</span>
-          <input id="seek" class="range" type="range" min="0" max="1000" value="0" step="1" aria-label="Seek">
-          <span id="duration" class="time-label">0:00</span>
-        </div>
-        <div class="control-row">
-          <button id="previous" class="icon-button" aria-label="Previous track" title="Previous track">|◀</button>
-          <button id="play-pause" class="play-button" aria-label="Play" title="Play">▶</button>
-          <button id="next" class="icon-button" aria-label="Next track" title="Next track">▶|</button>
-          <div class="volume-control">
-            <span class="volume-icon" aria-hidden="true">♫</span>
-            <input id="volume" class="range volume-range" type="range" min="0" max="1" value="0.8" step="0.01" aria-label="Volume">
-          </div>
-        </div>
-        <div class="playback-note">ARROWS navigate  &nbsp; • &nbsp; OK selects  &nbsp; • &nbsp; LEFT / RIGHT adjusts sliders</div>
-      </section>
-    </section>
-  </main>
-  <audio id="audio" preload="metadata"></audio>
+      <div class="mini-tools"><button id="mini-like" class="icon-button" aria-label="Add to favorites">♡</button><button id="mini-volume" class="icon-button" aria-label="Volume down">♪</button></div>
+    </footer>
+    <audio id="audio" preload="metadata"></audio>
+  </div>
 </div>
 <script src="player.js"></script>
 </body>
