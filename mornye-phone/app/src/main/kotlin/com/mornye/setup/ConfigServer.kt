@@ -22,6 +22,7 @@ import java.util.Locale
  * Google Cloud setup values. No Google OAuth session or music is proxied.
  */
 class ConfigServer(context: Context) : NanoHTTPD(null, SetupService.PORT) {
+    private val appContext = context.applicationContext
     private val preferences = context.getSharedPreferences("mornye_setup", Context.MODE_PRIVATE)
     private val random = SecureRandom()
     private val pairingLock = Any()
@@ -225,7 +226,7 @@ class ConfigServer(context: Context) : NanoHTTPD(null, SetupService.PORT) {
             ?: return json(Status.BAD_REQUEST, error("Invalid audio source on the phone."))
 
         val asset = try {
-            context.contentResolver.openAssetFileDescriptor(uri, "r")
+            appContext.contentResolver.openAssetFileDescriptor(uri, "r")
         } catch (error: Exception) {
             return json(Status.FORBIDDEN, error("The phone can no longer read this file. Re-select it in Mornye Setup."))
         } ?: return json(Status.NOT_FOUND, error("The selected file is unavailable on the phone."))
@@ -296,9 +297,9 @@ class ConfigServer(context: Context) : NanoHTTPD(null, SetupService.PORT) {
             response.addHeader("Cache-Control", "no-store")
             response.addHeader("X-Content-Type-Options", "nosniff")
             return response
-        } catch (error: Exception) {
+        } catch (exception: Exception) {
             runCatching { asset.close() }
-            return json(Status.INTERNAL_ERROR, error(error.message ?: "Could not stream the selected audio file."))
+            return json(Status.INTERNAL_ERROR, error(exception.message ?: "Could not stream the selected audio file."))
         }
     }
 
