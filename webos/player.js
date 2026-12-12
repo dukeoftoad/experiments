@@ -16,6 +16,8 @@
   var pickerReady = false, pickerLoading = false, pollTimer = null, authDeviceCode = '';
   var phoneSessionToken = '', phoneSessionExpiresAt = 0, phoneSessionUrl = '';
   var audio = $('audio'), retryingPrivate = false, publicFallbackAttempted = false;
+  var currentCoverDataUrl = '', currentLyrics = '', currentLyricsSource = 'Waiting for a track';
+  var currentTimedLyrics = [], lastActiveLyric = -1, metadataLoadingKey = '';
 
   function say(message, error) {
     $('status').textContent = message;
@@ -708,7 +710,7 @@
     layout = document.createElement('div'); layout.className = 'signin-layout';
     qrFrame = document.createElement('div'); qrFrame.className = 'signin-qr-frame';
     qr = document.createElement('img');
-    qr.alt = 'QR code to open Google device sign-in on your phone';
+    qr.alt = 'QR code to open Google device sign-in on another device';
     qr.src = 'https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=4&data=' + encodeURIComponent(verify);
     qr.onerror = function () {
       qrFrame.className = 'signin-qr-frame signin-qr-error';
@@ -717,9 +719,9 @@
     qrFrame.appendChild(qr);
     copy = document.createElement('div'); copy.className = 'signin-copy';
     heading = document.createElement('strong'); heading.className = 'signin-heading';
-    heading.textContent = 'Finish sign-in on your phone';
+    heading.textContent = 'Finish sign-in on another device';
     instruction = document.createElement('p'); instruction.className = 'signin-instruction';
-    instruction.textContent = '1. Scan this QR code with your phone camera. 2. Open the Google page and enter the code below. 3. Approve access to Mornye Music.';
+    instruction.textContent = 'Open the Google verification page on any phone, tablet or computer, enter the code below and approve access. This TV connects directly to Google; no Mornye phone helper is needed.';
     code = document.createElement('div'); code.className = 'signin-code'; code.textContent = userCode || 'Code unavailable';
     url = document.createElement('div'); url.className = 'signin-url'; url.textContent = verify;
     note = document.createElement('div'); note.className = 'signin-note';
@@ -734,16 +736,25 @@
   }
 
   function googleErrorMessage(stage, status, data) {
-    var code = data && data.error ? String(data.error) : 'unknown_error';
+    var code = data && data.error ? String(data.error) : 'network_error';
     var detail = data && data.error_description ? String(data.error_description) : '';
-    var message = 'Google ' + stage + ' failed (HTTP ' + status + ', ' + code + ')' +
-      (detail ? ': ' + detail : '.');
+    var message;
+    if (status === 0) {
+      return 'This TV could not reach Google OAuth directly (network, TLS or browser CORS error). Check the TV date/time and network. Sign-in no longer requires a phone helper; the helper remains an optional workaround for older firmware.';
+    }
+    message = 'Google ' + stage + ' failed (HTTP ' + status + ', ' + code + ')' + (detail ? ': ' + detail : '.');
     if (code === 'invalid_client' || code === 'unauthorized_client') {
-      message += ' Confirm that the OAuth client type is “TVs and Limited Input devices” and that the matching client ID and client secret are entered.';
+      message += ' Use an OAuth client whose application type is “TVs and Limited Input devices”. Check that the client ID and secret belong to the same client.';
     } else if (code === 'invalid_request') {
-      message += ' Google rejected the request parameters at this stage. Check the TV client configuration and retry with a fresh device code.';
+      message += stage.indexOf('device-code') >= 0 ?
+        ' The TV sent client_id and scope. Check that the client ID is complete and that the requested scope is https://www.googleapis.com/auth/drive.file.' :
+        ' Check client_id, client_secret, device_code and grant_type. Request a fresh device code and do not reuse an expired code.';
+    } else if (code === 'invalid_scope') {
+      message += ' Device sign-in only supports approved limited-input scopes; Mornye requests drive.file.';
     } else if (code === 'expired_token' || code === 'access_denied' || code === 'invalid_grant') {
       message += ' Request a new device code and approve it before it expires.';
+    } else if (code === 'admin_policy_enforced' || code === 'org_internal') {
+      message += ' Check your Google account or Workspace administrator policies for this OAuth app.';
     }
     return message;
   }
@@ -758,51 +769,47 @@
 
   function connectPrivateDrive() {
     saveSettings();
-    if (!clientId || !tvClientSecret) { say('Enter the TV OAuth client ID and client secret from the TVs and Limited Input devices client in Google Cloud.', true); return; }
-    if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
-    say('Connecting through the Android helper before requesting a Google sign-in code…');
-    pairPhoneHelper(function (pairError, baseUrl, bridgeToken) {
-      if (pairError) { showDeviceSignInMessage(pairError); say(pairError, true); return; }
-      requestDeviceCode(baseUrl, bridgeToken, false);
-    });
-
-    function requestDeviceCode(baseUrl, bridgeToken, retried) {
-      request('POST', baseUrl + '/api/google/device-code',
-        formEncode({ client_id: clientId, scope: DRIVE_FILE_SCOPE }),
-        function (status, data) {
-          if (needsHelperRePair(status, data) && !retried) {
-            pairPhoneHelper(function (retryError, retryUrl, retryToken) {
-              if (retryError) { showDeviceSignInMessage(retryError); say(retryError, true); return; }
-              requestDeviceCode(retryUrl, retryToken, true);
-            }, true);
-            return;
-          }
-          if (status < 200 || status >= 300 || !data.device_code) {
-            var reason = googleErrorMessage('device-code request', status, data);
-            showDeviceSignInMessage(reason);
-            say(reason, true);
-            return;
-          }
-          authDeviceCode = data.device_code;
-          var verify = data.verification_url || 'https://www.google.com/device';
-          showDeviceSignIn(verify, data.user_code || '');
-          say('Waiting for approval on your phone…');
-          pollToken(data.interval || 5, data.expires_in || 1800);
-        },
-        { 'Authorization': 'Bearer ' + bridgeToken });
+    if (!/^[^\s@]+@?[^\s]*\.apps\.googleusercontent\.com$/.test(clientId)) {
+      say('Enter the complete Google OAuth client ID ending in .apps.googleusercontent.com.', true);
+      showDeviceSignInMessage('The TV OAuth client ID is missing or incomplete. Use a “TVs and Limited Input devices” client.');
+      return;
     }
+    if (!tvClientSecret) {
+      say('Enter the client secret that belongs to this TV OAuth client.', true);
+      showDeviceSignInMessage('The TV OAuth client secret is required when polling Google for the sign-in token.');
+      return;
+    }
+    if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
+    authDeviceCode = '';
+    say('Requesting a Google sign-in code directly from this TV…');
+    showDeviceSignInMessage('Connecting directly to Google. No phone or PC helper is required.');
+    request('POST', DEVICE_CODE,
+      formEncode({ client_id: clientId, scope: DRIVE_FILE_SCOPE }),
+      function (status, data) {
+        if (status < 200 || status >= 300 || !data.device_code) {
+          var reason = googleErrorMessage('device-code request', status, data);
+          showDeviceSignInMessage(reason);
+          say(reason, true);
+          return;
+        }
+        authDeviceCode = data.device_code;
+        var verify = data.verification_url || data.verification_uri || 'https://www.google.com/device';
+        showDeviceSignIn(verify, data.user_code || '');
+        say('Waiting for Google approval…');
+        pollToken(data.interval || 5, data.expires_in || 1800);
+      });
   }
 
   function pollToken(interval, remaining) {
     if (pollTimer) clearTimeout(pollTimer);
     if (remaining <= 0) {
-      showDeviceSignInMessage('This Google sign-in code expired. Choose Connect account to request a fresh QR code and code.');
+      showDeviceSignInMessage('This Google sign-in code expired. Select Connect Google Drive to request a fresh code.');
       say('Google sign-in code expired. Connect again.', true);
       return;
     }
     pollTimer = setTimeout(function () {
       pollTimer = null;
-      request('POST', phoneSessionUrl + '/api/google/token', formEncode({
+      request('POST', TOKEN_URL, formEncode({
         client_id: clientId,
         client_secret: tvClientSecret,
         device_code: authDeviceCode,
@@ -813,19 +820,8 @@
           refreshToken = data.refresh_token || '';
           expiresAt = new Date().getTime() + (parseInt(data.expires_in || '3600', 10) * 1000);
           saveTokens();
-          showDeviceSignInMessage('Google account connected. You can now choose audio files from your private Drive.');
-          say('Private Google Drive connected. Choose tracks to add them.');
-          return;
-        }
-        if (needsHelperRePair(status, data)) {
-          pairPhoneHelper(function (retryError) {
-            if (retryError) {
-              showDeviceSignInMessage(retryError);
-              say(retryError, true);
-            } else {
-              pollToken(interval, remaining - interval);
-            }
-          }, true);
+          showDeviceSignInMessage('Google account connected. Choose audio files from your private Drive. This TV is signed in directly.');
+          say('Private Google Drive connected.');
           return;
         }
         if (data.error === 'authorization_pending') { pollToken(interval, remaining - interval); return; }
@@ -838,7 +834,7 @@
         var reason = googleErrorMessage('device-token polling', status, data);
         showDeviceSignInMessage(reason);
         say(reason, true);
-      }, { 'Authorization': 'Bearer ' + phoneSessionToken });
+      });
     }, interval * 1000);
   }
   function withToken(done) {
@@ -850,43 +846,28 @@
       done('Connect your private Google Drive account first.');
       return;
     }
-
-    pairPhoneHelper(function (pairError, baseUrl, bridgeToken) {
-      if (pairError) { done(pairError); return; }
-      refreshThroughPhone(baseUrl, bridgeToken, false);
-    });
-
-    function refreshThroughPhone(baseUrl, bridgeToken, retried) {
-      request('POST', baseUrl + '/api/google/token', formEncode({
-        client_id: clientId,
-        client_secret: tvClientSecret,
-        refresh_token: refreshToken,
-        grant_type: 'refresh_token'
-      }), function (status, data) {
-        if (needsHelperRePair(status, data) && !retried) {
-          pairPhoneHelper(function (retryError, retryUrl, retryToken) {
-            if (retryError) { done(retryError); return; }
-            refreshThroughPhone(retryUrl, retryToken, true);
-          }, true);
-          return;
-        }
-        if (status >= 200 && status < 300 && data.access_token) {
-          accessToken = data.access_token;
-          expiresAt = new Date().getTime() + (parseInt(data.expires_in || '3600', 10) * 1000);
+    request('POST', TOKEN_URL, formEncode({
+      client_id: clientId,
+      client_secret: tvClientSecret,
+      refresh_token: refreshToken,
+      grant_type: 'refresh_token'
+    }), function (status, data) {
+      if (status >= 200 && status < 300 && data.access_token) {
+        accessToken = data.access_token;
+        expiresAt = new Date().getTime() + (parseInt(data.expires_in || '3600', 10) * 1000);
+        saveTokens();
+        done(null, accessToken);
+      } else {
+        var refreshError = googleErrorMessage('refresh-token request', status, data);
+        if (data && (data.error === 'invalid_grant' || data.error === 'invalid_token')) {
+          accessToken = '';
+          refreshToken = '';
+          expiresAt = 0;
           saveTokens();
-          done(null, accessToken);
-        } else {
-          var refreshError = googleErrorMessage('refresh-token request', status, data);
-          if (data && (data.error === 'invalid_grant' || data.error === 'invalid_token')) {
-            accessToken = '';
-            refreshToken = '';
-            expiresAt = 0;
-            saveTokens();
-          }
-          done(refreshError);
         }
-      }, { 'Authorization': 'Bearer ' + bridgeToken });
-    }
+        done(refreshError);
+      }
+    });
   }
 
   function loadPicker(done) {
