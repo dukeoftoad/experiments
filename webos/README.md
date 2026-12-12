@@ -1,6 +1,6 @@
 # Mornye Music for LG webOS TV
 
-Mornye Music is a music player for LG webOS TVs, designed for the big screen and Magic Remote. Version **1.7.1** adds one-time public library import from the phone/PC companion, direct public Drive browsing/playback from the TV, and clearer phone/PC pairing and Google OAuth error handling. It also provides the Android-assisted Google connection path, native multi-file audio picker, paired local helper, public-folder resource-key support and phone-selected music streams. The phone's Android Google permission token stays on the phone; the TV receives its own device-flow session.
+Mornye Music is a music player for LG webOS TVs, designed for the big screen and Magic Remote. Version **1.7.2** uses Google Drive's browser download URL for public-file playback, preserves resource keys in that URL, and reports the TV media-element error separately from Drive/network errors. It also provides the Android-assisted Google connection path, native multi-file audio picker, paired local helper, public-folder resource-key support and phone-selected music streams. The phone's Android Google permission token stays on the phone; the TV receives its own device-flow session.
 
 ## Features
 

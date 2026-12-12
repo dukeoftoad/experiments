@@ -323,7 +323,8 @@
       phoneToken: track.phoneToken || '',
       apiKey: track.apiKey || '',
       resourceKey: track.resourceKey || '',
-      mimeType: track.mimeType || ''
+      mimeType: track.mimeType || '',
+      webContentLink: track.webContentLink || ''
     };
   }
   function findQueuedIndex(track) {
@@ -511,19 +512,19 @@
       return;
     }
     var url = 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(id) +
-      '?fields=' + encodeURIComponent('id,name,mimeType,resourceKey') + '&key=' + encodeURIComponent(publicApiKey);
+      '?fields=' + encodeURIComponent('id,name,mimeType,resourceKey,webContentLink') + '&key=' + encodeURIComponent(publicApiKey);
     request('GET', url, null, function (status, data) {
       if (status >= 200 && status < 300 && data && data.id) {
         done(null, {
           id: id, name: data.name || fallbackName, private: false,
-          resourceKey: data.resourceKey || info.resourceKey || '', mimeType: data.mimeType || ''
+          resourceKey: data.resourceKey || info.resourceKey || '', mimeType: data.mimeType || '',
+          webContentLink: data.webContentLink || ''
         });
         return;
       }
       var reason = (data && (data.error_description || (data.error && (data.error.message || data.error)))) ||
         (status === 0 ? 'The TV browser could not reach Google Drive directly. Check network access and CORS/resource-key support on this firmware.' : 'Google Drive rejected this public file link.');
-      done('Drive metadata lookup failed (HTTP ' + status + '): ' + reason,
-        { id: id, name: fallbackName, private: false, resourceKey: info.resourceKey || '' });
+      done('Drive metadata lookup failed (HTTP ' + status + '): ' + reason, null);
     }, headers);
   }
   function addPublicOne() {
@@ -562,7 +563,7 @@
         if (finished) return;
         var query = "'" + currentFolder.id + "' in parents and trashed = false";
         var url = 'https://www.googleapis.com/drive/v3/files?q=' + encodeURIComponent(query) +
-          '&fields=' + encodeURIComponent('nextPageToken,files(id,name,mimeType,resourceKey)') +
+          '&fields=' + encodeURIComponent('nextPageToken,files(id,name,mimeType,resourceKey,webContentLink)') +
           '&pageSize=100&spaces=drive&supportsAllDrives=true&includeItemsFromAllDrives=true&key=' + encodeURIComponent(publicApiKey);
         var headers = {};
         if (currentFolder.resourceKey) headers['X-Goog-Drive-Resource-Keys'] = currentFolder.id + '/' + currentFolder.resourceKey;
@@ -585,7 +586,8 @@
             } else if ((item.mimeType && item.mimeType.indexOf('audio/') === 0) || EXT.test(item.name || '')) {
               tracks.push({
                 id: item.id, name: item.name || 'Untitled', private: false,
-                resourceKey: item.resourceKey || '', mimeType: item.mimeType || ''
+                resourceKey: item.resourceKey || '', mimeType: item.mimeType || '',
+                webContentLink: item.webContentLink || ''
               });
             }
           }
@@ -996,10 +998,40 @@
           encodeURIComponent(track.id) + '?alt=media&access_token=' + encodeURIComponent(token));
       });
     } else {
-      var publicUrl = 'https://drive.google.com/uc?export=download&id=' + encodeURIComponent(track.id);
-      if (track.resourceKey) publicUrl += '&resourcekey=' + encodeURIComponent(track.resourceKey);
-      startAudio(track, publicUrl);
+      playPublicTrack(track);
     }
+  }
+
+  function playPublicTrack(track) {
+    var legacyUrl = 'https://drive.google.com/uc?export=download&id=' + encodeURIComponent(track.id);
+    if (track.resourceKey) legacyUrl += '&resourcekey=' + encodeURIComponent(track.resourceKey);
+    if (track.webContentLink) {
+      startAudio(track, track.webContentLink);
+      return;
+    }
+    if (!publicApiKey) {
+      startAudio(track, legacyUrl);
+      return;
+    }
+    var headers = {};
+    if (track.resourceKey) headers['X-Goog-Drive-Resource-Keys'] = track.id + '/' + track.resourceKey;
+    var url = 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(track.id) +
+      '?fields=' + encodeURIComponent('id,webContentLink,resourceKey') + '&key=' + encodeURIComponent(publicApiKey);
+    say('Getting a Google Drive streaming URL for ' + track.name + '…');
+    request('GET', url, null, function (status, data) {
+      if (status >= 200 && status < 300 && data && data.webContentLink) {
+        track.webContentLink = data.webContentLink;
+        track.resourceKey = data.resourceKey || track.resourceKey || '';
+        saveQueue();
+        startAudio(track, track.webContentLink);
+      } else if (status >= 200 && status < 300) {
+        startAudio(track, legacyUrl);
+      } else {
+        var detail = data && (data.error_description || (data.error && (data.error.message || data.error)));
+        say('Could not retrieve the public Drive download URL (HTTP ' + status + '): ' +
+          (detail || 'Check the API key, sharing permission and resource key.'), true);
+      }
+    }, headers);
   }
 
   function startAudio(track, url) {
@@ -1123,15 +1155,25 @@
     $('full-duration').textContent = formatTime(audio.duration);
   });
   audio.addEventListener('error', function () {
+    var mediaCode = audio.error ? audio.error.code : 0;
+    var mediaReason = mediaCode === 1 ? 'playback was aborted' :
+      (mediaCode === 2 ? 'network/download error' :
+      (mediaCode === 3 ? 'the TV could not decode the returned audio stream' :
+      (mediaCode === 4 ? 'the URL returned an unsupported format or a non-audio/HTML response' : 'unknown media error')));
     if (current >= 0 && queue[current] && (queue[current].phoneRemote || queue[current].phoneRelay)) {
-      say('Phone music stream failed. Check that Mornye Setup is still running and reconnect the phone library.', true);
+      say('Phone music stream failed (' + mediaReason + '). Check that Mornye Setup is still running and reconnect the phone library.', true);
     } else if (current >= 0 && queue[current] && queue[current].private && !retryingPrivate) {
       retryingPrivate = true;
       withToken(function (error, token) {
         if (!error) startAudio(queue[current], 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(queue[current].id) + '?alt=media&access_token=' + encodeURIComponent(token));
         else say('Private Drive playback failed: ' + error, true);
       });
-    } else if (audio.src) say('This Drive track could not be streamed. Check file access and TV audio codec support.', true);
+    } else if (audio.src) {
+      var extra = mediaCode === 3 ?
+        ' For FLAC, first test a stereo file at 44.1 or 48 kHz.' :
+        (mediaCode === 4 ? ' Google may have returned a download confirmation page instead of the audio bytes.' : '');
+      say('Drive playback failed: ' + mediaReason + '.' + extra + ' Check the public link and TV network connection.', true);
+    }
   });
   function moveRemoteFocus(keyCode, event) {
     var active = document.activeElement;
