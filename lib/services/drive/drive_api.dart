@@ -98,48 +98,6 @@ class DriveTokens {
 }
 
 /// The Google account behind a session and how much Drive storage it uses.
-/// The narrow authorization result returned by the desktop/mobile Drive Picker.
-/// This grant is deliberately separate from Mornye Cloud Storage's broader
-/// account-wide session.
-class DrivePickerGrant {
-  const DrivePickerGrant({
-    required this.tokens,
-    required this.pickedFileIds,
-  });
-
-  final DriveTokens tokens;
-  final List<String> pickedFileIds;
-}
-
-/// One direct child returned by Drive files.list.
-class DriveFolderItem {
-  const DriveFolderItem({
-    required this.id,
-    required this.name,
-    required this.mimeType,
-    this.size,
-    this.modifiedTime,
-    this.parents = const [],
-  });
-
-  final String id;
-  final String name;
-  final String mimeType;
-  final int? size;
-  final DateTime? modifiedTime;
-  final List<String> parents;
-
-  bool get isFolder => mimeType == 'application/vnd.google-apps.folder';
-}
-
-/// A paginated Drive folder listing.
-class DriveFolderPage {
-  const DriveFolderPage({required this.files, this.nextPageToken});
-
-  final List<DriveFolderItem> files;
-  final String? nextPageToken;
-}
-
 class DriveAccount {
   const DriveAccount({
     required this.email,
@@ -339,84 +297,6 @@ class DriveApi {
     }
   }
 
-  /// Opens the system browser and Google Picker to let the user select Drive
-  /// folders for the LG TV library. This flow requests exactly drive.file;
-  /// it must never be combined with Mornye Cloud Storage's drive.readonly
-  /// permission. Google returns the selected IDs alongside the auth code.
-  Future<DrivePickerGrant?> pickDriveFolders({
-    required Future<bool> Function(Uri url) openBrowser,
-  }) async {
-    if (!configured) {
-      throw const DriveApiException('No Google Drive client ID is set');
-    }
-    final verifier = _codeVerifier();
-    final challenge = base64Url
-        .encode(sha256.convert(ascii.encode(verifier)).bytes)
-        .replaceAll('=', '');
-    final state = _randomHex();
-    final server = await HttpServer.bind(
-      InternetAddress.loopbackIPv4,
-      0,
-      shared: false,
-    );
-    try {
-      final redirectUri = 'http://127.0.0.1:${server.port}';
-      final authorization = Uri.https(_authorizeHost, _authorizePath, {
-        'client_id': clientId,
-        'redirect_uri': redirectUri,
-        'response_type': 'code',
-        'scope': 'https://www.googleapis.com/auth/drive.file',
-        'access_type': 'offline',
-        'prompt': 'consent',
-        'trigger_onepick': 'true',
-        'allow_folder_selection': 'true',
-        'allow_multiple': 'true',
-        'mimetypes': 'application/vnd.google-apps.folder',
-        'state': state,
-        'code_challenge': challenge,
-        'code_challenge_method': 'S256',
-      });
-      if (await _preflightRejected(authorization) case final reason?) {
-        throw DriveApiException(reason);
-      }
-      if (!await openBrowser(authorization)) {
-        throw const DriveApiException('Could not open Google Drive folder selection');
-      }
-      final answer = await _awaitPickerCode(server, state);
-      if (answer.error != null) {
-        _log.i('Drive folder selection cancelled: ${answer.error}');
-        return null;
-      }
-      final code = answer.code;
-      if (code == null || code.isEmpty) {
-        throw const DriveApiException('Google did not return an authorization code');
-      }
-      if (answer.pickedFileIds.isEmpty) {
-        throw const DriveApiException('No Drive folders were selected');
-      }
-      final tokens = await _exchangeCode(
-        code: code,
-        verifier: verifier,
-        redirectUri: redirectUri,
-      );
-      final granted = tokens.scope;
-      if (granted != null &&
-          !granted.split(RegExp(r'\s+')).contains(
-            'https://www.googleapis.com/auth/drive.file',
-          )) {
-        throw const DriveApiException(
-          'Google did not grant the required Drive file permission. Retry folder selection and approve access.',
-        );
-      }
-      return DrivePickerGrant(
-        tokens: tokens,
-        pickedFileIds: answer.pickedFileIds,
-      );
-    } finally {
-      unawaited(server.close());
-    }
-  }
-
   /// Exchanges the refresh token for a fresh access token. The answer may
   /// omit `refresh_token`; the caller keeps the stored one.
   Future<DriveTokens> refresh(DriveTokens session) async {
@@ -539,55 +419,6 @@ class DriveApi {
       }
     }
     return null;
-  }
-
-  /// Lists one page of the direct children of a user-selected folder.
-  /// The caller must constrain [parentId] to a folder returned by the Picker.
-  Future<DriveFolderPage> listFolderChildren(
-    String accessToken, {
-    required String parentId,
-    String? pageToken,
-  }) async {
-    final response = await _get(
-      accessToken,
-      Uri.https('www.googleapis.com', '/drive/v3/files', {
-        'q': "'${_queryEscape(parentId)}' in parents and trashed = false",
-        'fields': 'nextPageToken,files(id,name,mimeType,size,modifiedTime,parents)',
-        'pageSize': '1000',
-        'orderBy': 'folder,name',
-        'supportsAllDrives': 'true',
-        'includeItemsFromAllDrives': 'true',
-        if (pageToken != null && pageToken.isNotEmpty) 'pageToken': pageToken,
-      }),
-    );
-    final json = _jsonOf(response, 'Could not list the selected Drive folder');
-    final rawFiles = json['files'] as List? ?? const [];
-    final files = <DriveFolderItem>[];
-    for (final raw in rawFiles) {
-      if (raw is! Map) continue;
-      final id = raw['id'];
-      if (id is! String || id.isEmpty) continue;
-      final name = raw['name'] is String ? raw['name'] as String : 'Untitled';
-      final mimeType = raw['mimeType'] is String
-          ? raw['mimeType'] as String
-          : 'application/octet-stream';
-      final modified = raw['modifiedTime'];
-      final parents = raw['parents'];
-      files.add(DriveFolderItem(
-        id: id,
-        name: name,
-        mimeType: mimeType,
-        size: _optionalBytes(raw['size']),
-        modifiedTime: modified is String ? DateTime.tryParse(modified) : null,
-        parents: parents is List
-            ? parents.whereType<String>().toList(growable: false)
-            : const [],
-      ));
-    }
-    return DriveFolderPage(
-      files: files,
-      nextPageToken: json['nextPageToken'] as String?,
-    );
   }
 
   /// The Drive file [fileId], for verifying a cloud copy still exists
@@ -1138,66 +969,6 @@ class DriveApi {
           'The Google sign-in did not finish in time. If the browser showed '
           '"Access blocked" or "Error 400", the OAuth client setup does not '
           'match — see the Client ID setup guide',
-          retryable: true,
-        ),
-      );
-    } finally {
-      await subscription.cancel();
-    }
-  }
-
-  Future<({String? code, String? error, List<String> pickedFileIds})>
-  _awaitPickerCode(HttpServer server, String expectedState) async {
-    final completer = Completer<
-        ({String? code, String? error, List<String> pickedFileIds})>();
-    final subscription = server.listen((request) {
-      unawaited(() async {
-        void respond(int status, String title) {
-          request.response.statusCode = status;
-          request.response.headers.contentType = ContentType.html;
-          request.response.write(
-            '<!doctype html><meta charset="utf-8"><title>$title</title>'
-            '<body style="font-family: system-ui, sans-serif; display: grid; '
-            'place-items: center; height: 100vh; margin: 0">'
-            '<p style="font-size: 17px; text-align: center">$title</p></body>',
-          );
-          unawaited(request.response.close());
-        }
-
-        if (completer.isCompleted) {
-          respond(HttpStatus.ok, 'Mornye');
-          return;
-        }
-        final params = request.uri.queryParameters;
-        if (params['state'] != expectedState ||
-            !(params.containsKey('code') || params.containsKey('error'))) {
-          respond(HttpStatus.notFound, 'Mornye');
-          return;
-        }
-        final picked = (params['picked_file_ids'] ?? '')
-            .split(',')
-            .map((value) => value.trim())
-            .where((value) => value.isNotEmpty)
-            .toSet()
-            .toList(growable: false);
-        completer.complete((
-          code: params['code'],
-          error: params['error'],
-          pickedFileIds: picked,
-        ));
-        respond(
-          HttpStatus.ok,
-          params['code'] != null
-              ? 'Drive folders selected — return to Mornye'
-              : 'Folder selection cancelled',
-        );
-      }());
-    });
-    try {
-      return await completer.future.timeout(
-        _consentTimeout,
-        onTimeout: () => throw const DriveApiException(
-          'Google folder selection did not finish in time. Return to Mornye and try again.',
           retryable: true,
         ),
       );
