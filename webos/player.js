@@ -740,10 +740,18 @@
       message += ' Confirm that the OAuth client type is “TVs and Limited Input devices” and that the matching client ID and client secret are entered.';
     } else if (code === 'invalid_request') {
       message += ' Google rejected the request parameters at this stage. Check the TV client configuration and retry with a fresh device code.';
-    } else if (code === 'expired_token' || code === 'access_denied') {
+    } else if (code === 'expired_token' || code === 'access_denied' || code === 'invalid_grant') {
       message += ' Request a new device code and approve it before it expires.';
     }
     return message;
+  }
+
+  function needsHelperRePair(status, data) {
+    var message = data && data.error ? String(data.error).toLowerCase() : '';
+    return status === 401 && (
+      message.indexOf('pair the tv with the phone helper first') >= 0 ||
+      message.indexOf('pair the tv with the current phone') >= 0
+    );
   }
 
   function connectPrivateDrive() {
@@ -760,7 +768,7 @@
       request('POST', baseUrl + '/api/google/device-code',
         formEncode({ client_id: clientId, scope: DRIVE_FILE_SCOPE }),
         function (status, data) {
-          if (status === 401 && !retried) {
+          if (needsHelperRePair(status, data) && !retried) {
             pairPhoneHelper(function (retryError, retryUrl, retryToken) {
               if (retryError) { showDeviceSignInMessage(retryError); say(retryError, true); return; }
               requestDeviceCode(retryUrl, retryToken, true);
@@ -807,7 +815,7 @@
           say('Private Google Drive connected. Choose tracks to add them.');
           return;
         }
-        if (status === 401) {
+        if (needsHelperRePair(status, data)) {
           pairPhoneHelper(function (retryError) {
             if (retryError) {
               showDeviceSignInMessage(retryError);
@@ -853,7 +861,7 @@
         refresh_token: refreshToken,
         grant_type: 'refresh_token'
       }), function (status, data) {
-        if (status === 401 && !retried) {
+        if (needsHelperRePair(status, data) && !retried) {
           pairPhoneHelper(function (retryError, retryUrl, retryToken) {
             if (retryError) { done(retryError); return; }
             refreshThroughPhone(retryUrl, retryToken, true);
@@ -866,11 +874,14 @@
           saveTokens();
           done(null, accessToken);
         } else {
-          accessToken = '';
-          refreshToken = '';
-          expiresAt = 0;
-          saveTokens();
-          done('Google session refresh failed: ' + (data.error_description || data.error || status) + '. Sign in again.');
+          var refreshError = googleErrorMessage('refresh-token request', status, data);
+          if (data && (data.error === 'invalid_grant' || data.error === 'invalid_token')) {
+            accessToken = '';
+            refreshToken = '';
+            expiresAt = 0;
+            saveTokens();
+          }
+          done(refreshError);
         }
       }, { 'Authorization': 'Bearer ' + bridgeToken });
     }
