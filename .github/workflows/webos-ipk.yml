@@ -24,10 +24,13 @@ jobs:
         with:
           node-version: "24"
 
-      - name: Install LG webOS CLI
-        run: npm install --global @webos-tools/cli
+      - name: Install maintained LG webOS CLI
+        run: npm install --global @webos-tools/cli@3.2.6
 
-      - name: Validate app metadata and JavaScript
+      - name: Select webOS TV profile
+        run: ares-config --profile tv
+
+      - name: Validate metadata, assets, DOM hooks and legacy JS
         shell: bash
         run: |
           set -euo pipefail
@@ -35,36 +38,52 @@ jobs:
           node <<'NODE'
           const fs = require('node:fs');
           const app = JSON.parse(fs.readFileSync('webos/appinfo.json', 'utf8'));
-          if (!app.id || !app.version || !app.main || !app.icon || !app.largeIcon) {
-            throw new Error('Required appinfo.json fields are missing');
+          for (const key of ['id', 'title', 'type', 'main', 'icon', 'version']) {
+            if (!app[key]) throw new Error('Missing appinfo.json field: ' + key);
           }
+          if (!/^\\d+\\.\\d+\\.\\d+$/.test(app.version)) throw new Error('Version must have three numeric parts');
+          if ((app.appDescription || '').length > 60) throw new Error('appDescription exceeds LG 60-character limit');
           for (const file of [app.main, app.icon, app.largeIcon, 'player.js']) {
             if (!fs.existsSync('webos/' + file)) throw new Error('Missing webOS app file: ' + file);
           }
+          function pngSize(file) {
+            const b = fs.readFileSync(file);
+            if (b.toString('hex', 0, 8) !== '89504e470d0a1a0a') throw new Error(file + ' is not PNG');
+            return [b.readUInt32BE(16), b.readUInt32BE(20)];
+          }
+          const small = pngSize('webos/' + app.icon);
+          if (small[0] !== 80 || small[1] !== 80) throw new Error('icon.png must be 80x80');
+          const large = pngSize('webos/' + app.largeIcon);
+          if (large[0] !== 130 || large[1] !== 130) throw new Error('largeIcon.png must be 130x130');
           const html = fs.readFileSync('webos/index.html', 'utf8');
           const js = fs.readFileSync('webos/player.js', 'utf8');
-          const ids = Array.from(js.matchAll(/\$\(['"]([^'"]+)['"]\)/g), match => match[1]);
-          const missing = Array.from(new Set(ids)).filter(id => html.indexOf('id="' + id + '"') === -1);
+          const ids = Array.from(js.matchAll(/\\$\\(['"]([^'"]+)['"]\\)/g), m => m[1]);
+          const missing = Array.from(new Set(ids)).filter(id => !html.includes('id="' + id + '"'));
           if (missing.length) throw new Error('Missing HTML IDs: ' + missing.join(', '));
-          console.log('Validated app metadata, file references, and ' + new Set(ids).size + ' DOM IDs.');
+          if (/\\b(const|let)\\s|=>|\x60/.test(js)) throw new Error('Modern JS syntax found in legacy runtime');
+          const css = html.match(/<style>([\\s\\S]*?)<\\/style>/i);
+          if (!css) throw new Error('App stylesheet not found');
+          if (/display\\s*:\\s*grid|\\bgap\\s*:/.test(css[1])) throw new Error('Unsupported grid/gap layout found');
+          if (!js.includes('moveRemoteFocus') || !js.includes("active.type === 'range' && horizontal")) throw new Error('Remote focus/slider handling is missing');
+          console.log('Validated appinfo, version ' + app.version + ', icons, ' + new Set(ids).size + ' DOM hooks and legacy remote navigation.');
           NODE
 
-      - name: Package IPK
+      - name: Package and inspect IPK
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p dist
-          ares-package --no-minify --outdir dist webos
-          IPK="$(find dist -maxdepth 1 -type f -name '*.ipk' -print -quit)"
+          sh webos/package.sh "$RUNNER_TEMP/webos-ipk"
+          IPK="$(find "$RUNNER_TEMP/webos-ipk" -maxdepth 1 -type f -name '*.ipk' -print -quit)"
           test -n "$IPK"
           test -s "$IPK"
           ares-package --info "$IPK"
-          echo "IPK_PATH=$IPK" >> "$GITHUB_ENV"
+          mkdir -p dist
+          cp "$IPK" dist/
 
       - name: Upload installable IPK
         uses: actions/upload-artifact@v4
         with:
           name: mornye-music-webos-ipk
-          path: ${{ env.IPK_PATH }}
+          path: dist/*.ipk
           if-no-files-found: error
           retention-days: 30
