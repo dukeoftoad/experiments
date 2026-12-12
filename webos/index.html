@@ -574,7 +574,7 @@ button:disabled{opacity:.38}
         <div class="section-row"><h2>Add music</h2></div>
         <div class="split-panel">
           <div class="panel"><h2>Shared audio file</h2><p>Add a public Google Drive audio link directly to your library.</p><div class="field"><input id="file-url" type="text" autocomplete="off" spellcheck="false" placeholder="Paste a Google Drive audio link"></div><div class="panel-actions"><button class="button button-primary" id="add-track">Add track</button></div></div>
-          <div class="panel"><h2>Shared folder</h2><p>Load audio from an Anyone with the link folder. Add the API key in Settings first.</p><div class="field"><input id="folder-url" type="text" autocomplete="off" spellcheck="false" placeholder="Paste a public Drive folder link"></div><div class="panel-actions"><button class="button button-secondary" id="connect">Load folder</button></div></div>
+          <div class="panel"><h2>Shared folder</h2><p>Load audio from an Anyone with the link folder. Set up the Google API key in Settings first.</p><div class="field"><input id="folder-url" type="text" autocomplete="off" spellcheck="false" placeholder="Paste a public Drive folder link"></div><div class="panel-actions"><button class="button button-secondary" id="connect">Load folder</button></div></div>
         </div>
       </section>
 
@@ -614,37 +614,23 @@ button:disabled{opacity:.38}
       <section class="page" id="page-settings">
         <span class="eyebrow">MAKE IT YOURS</span>
         <h1 style="font-size:32px;margin:7px 0 4px">Settings</h1>
-        <p class="page-intro">Connect Google Drive and manage how Mornye Music works on this TV.</p>
+        <p class="page-intro">Connect Google Drive directly on this TV. No helper server or companion app is needed.</p>
         <div class="source-card">
-          <div class="card-heading"><span class="drive-glyph">↔</span><div><h2>Mornye Link · Phone connection</h2><p>Sign in and choose private Drive music from your phone</p></div></div>
-          <div class="field"><label for="link-host">Mornye Link helper address</label><input id="link-host" type="text" autocomplete="off" spellcheck="false" placeholder="http://192.168.1.20:8787"></div>
-          <div class="button-row"><button class="button button-primary" id="link-connect">Connect TV</button><button class="button button-quiet" id="link-refresh">Sync phone library</button><button class="button button-quiet" id="link-disconnect" disabled>Disconnect</button></div>
-          <div id="link-status" class="auth-note">Not paired. Start Mornye Link Helper on an Android phone (Termux) or computer on the same Wi-Fi, then enter its LAN address.</div>
-          <div id="link-pairing" class="link-pair-layout" style="display:none">
-            <div class="link-pair-qr"><img id="link-pair-image" alt="Mornye Link pairing QR code"></div>
-            <div class="link-pair-copy"><strong class="signin-heading">Pair this TV from your phone</strong><p class="signin-instruction">1. Scan this QR with your phone camera. 2. Enter the six-digit code below on the phone. 3. Approve the connection.</p><div id="link-pair-code" class="link-pair-code">000000</div><div id="link-pair-url" class="link-pair-url"></div><div class="signin-note">The code expires after five minutes. Only approve TVs you recognise.</div></div>
-          </div>
-        </div>
-        <div class="source-card">
-          <div class="card-heading"><span class="drive-glyph">G</span><div><h2>Direct Google Drive (legacy mode)</h2><p>Optional sign-in stored on this TV</p></div></div>
+          <div class="card-heading"><span class="drive-glyph">G</span><div><h2>Google Drive · Built in</h2><p>Connect your account and choose music directly on this TV</p></div></div>
           <div class="form-row">
             <div class="field"><label for="client-id">TV OAuth client ID</label><input id="client-id" type="text" autocomplete="off" spellcheck="false" placeholder="...apps.googleusercontent.com"></div>
-            <div class="field"><label for="client-secret">Client secret</label><input id="client-secret" type="password" autocomplete="off" placeholder="TV client secret"></div>
+            <div class="field"><label for="api-key">Google API key (Drive + Picker)</label><input id="api-key" type="password" autocomplete="off" spellcheck="false" placeholder="Google API key"></div>
           </div>
-          <div class="form-row">
-            <div class="field"><label for="picker-key">Picker API key</label><input id="picker-key" type="password" autocomplete="off" spellcheck="false" placeholder="Google API key"></div>
-            <div class="field project"><label for="project-number">Project number</label><input id="project-number" type="text" autocomplete="off" spellcheck="false" placeholder="123456"></div>
-          </div>
-          <div class="button-row"><button class="button button-primary" id="private-connect">Connect account</button><button class="button button-secondary" id="private-pick" disabled>Choose tracks</button><button class="button button-quiet" id="private-disconnect" disabled>Sign out</button></div>
-          <div id="private-auth" class="auth-note">Not connected. Enter your TV OAuth client details and connect.</div>
+          <div class="field project"><label for="project-number">Google Cloud project number</label><input id="project-number" type="text" autocomplete="off" spellcheck="false" placeholder="123456"></div>
+          <p class="helper">These three values are a one-time Google Cloud setup. Use a TVs and Limited Input devices OAuth client. The same API key is used for the in-app music picker and public folder browsing. Google sign-in itself uses the official device flow; no client secret is needed.</p>
+          <div class="button-row"><button class="button button-primary" id="private-connect">Connect Google Drive</button><button class="button button-secondary" id="private-pick" disabled>Choose music</button><button class="button button-quiet" id="private-disconnect" disabled>Sign out</button><button class="button button-quiet" id="save-settings">Save settings</button></div>
+          <div id="private-auth" class="auth-note">Add your Google Cloud app details once, then connect. No companion app, helper server or computer service is required.</div>
         </div>
         <div class="source-card">
           <div class="card-heading"><span class="drive-glyph">↗</span><div><h2>Shared public library</h2><p>For folders shared as Anyone with the link</p></div></div>
-          <div class="field"><label for="api-key">Google Drive API key</label><input id="api-key" type="password" autocomplete="off" spellcheck="false" placeholder="API key for public folder browsing"></div>
-          <p class="helper">Public files must be shared as Anyone with the link – Viewer. Folder scanning requires a Drive API key.</p>
-          <button class="button button-primary" id="save-settings">Save Drive settings</button>
+          <p class="helper">Public files must be shared as Anyone with the link – Viewer. Folder scanning uses the Google API key entered above.</p>
         </div>
-        <div class="settings-note">Recommended: use Mornye Link to sign in and choose music on your phone. The helper stores the Google refresh token encrypted on the host; the TV receives only paired-session credentials and short-lived, file-scoped playback tickets. The direct sign-in above remains available as a legacy fallback. Mornye Link is intended for a trusted home Wi-Fi network and must not be exposed to the internet.</div>
+        <div class="settings-note">Private Drive access is limited to files you explicitly choose in Google Picker. The TV stores its Google refresh token locally so your library stays connected between launches.</div>
       </section>
     </main>
 
