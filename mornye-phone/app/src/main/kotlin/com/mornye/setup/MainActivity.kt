@@ -503,7 +503,7 @@ private fun MornyeSetupScreen(
     driveFolderBrowserItems: List<DriveFolderBrowserItem>,
     driveFolderBrowserError: String?,
     driveFolderBrowserHasMore: Boolean,
-    selectedDriveFolders: Map<String, String>,
+    selectedDriveFolders: Map<String, DriveFolderBrowserItem>,
     currentDriveFolderName: String,
     canNavigateUp: Boolean,
     currentDriveFolderIsSharedRoot: Boolean,
