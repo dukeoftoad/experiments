@@ -470,10 +470,13 @@ button:focus{border-color:#ffe2d2;transform:scale(1.025)}button:disabled{opacity
           <div class="card-heading"><span class="drive-glyph">G</span><div><h2>Google Drive · Built in</h2><p>Connect your account and choose music directly on this TV</p></div></div>
           <div class="form-row">
             <div class="field"><label for="client-id">TV OAuth client ID</label><input id="client-id" type="text" autocomplete="off" spellcheck="false" placeholder="...apps.googleusercontent.com"></div>
-            <div class="field"><label for="api-key">Google API key (Drive + Picker)</label><input id="api-key" type="password" autocomplete="off" spellcheck="false" placeholder="Google API key"></div>
+            <div class="field"><label for="tv-client-secret">TV OAuth client secret</label><input id="tv-client-secret" type="password" autocomplete="off" spellcheck="false" placeholder="TV limited-input client secret"></div>
           </div>
-          <div class="field project"><label for="project-number">Google Cloud project number</label><input id="project-number" type="text" autocomplete="off" spellcheck="false" placeholder="123456"></div>
-          <p class="helper">These values are your TV's Google Cloud setup. Use a TVs and Limited Input devices OAuth client. When Mornye Setup is running, the phone relays the TV device-code flow over your home network. You still approve the TV's separate Google sign-in on a phone or computer. No client secret is needed.</p>
+          <div class="form-row">
+            <div class="field"><label for="api-key">Google API key (Drive + Picker)</label><input id="api-key" type="password" autocomplete="off" spellcheck="false" placeholder="Google API key"></div>
+            <div class="field project"><label for="project-number">Google Cloud project number</label><input id="project-number" type="text" autocomplete="off" spellcheck="false" placeholder="123456"></div>
+          </div>
+          <p class="helper">Use the OAuth client type TVs and Limited Input devices. Google's device-flow token exchange requires this client's secret as well as its client ID. Mornye sends it through your paired Android helper to Google; it is stored locally on this TV and in the phone's setup configuration. Keep the helper on the same trusted home network.</p>
           <div class="button-row"><button class="button button-primary" id="private-connect">Connect Google Drive</button><button class="button button-secondary" id="private-pick" disabled>Choose music</button><button class="button button-quiet" id="private-disconnect" disabled>Sign out</button><button class="button button-quiet" id="save-settings">Save settings</button></div>
           <div id="private-auth" class="auth-note">Add your Google Cloud app details once, then connect. No companion app, helper server or computer service is required.</div>
         </div>
