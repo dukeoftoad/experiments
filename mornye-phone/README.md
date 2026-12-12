@@ -1,8 +1,8 @@
 # Mornye Setup for Android
 
-Mornye Setup version **1.1.1** adds the TV OAuth client secret field required by Google's TV device-token exchange.
+Mornye Setup version **1.2.0** targets Android API 36 and adds a public Google Drive file/folder source manager.
 
-Mornye Setup is the Android companion for **Mornye Music on LG webOS TV**. It lets you grant Google Drive permission on the phone, choose audio with Android's native document picker, transfer the TV's Cloud configuration, and stream only the files you selected to the TV over your home LAN.
+Mornye Setup is the Android companion for **Mornye Music on LG webOS TV**. It lets you choose local/Drive audio on the phone, manage public Google Drive file/folder links, transfer the TV's Google configuration and public source catalog, and stream only phone-selected audio over your home LAN.
 
 ## Requirements
 
@@ -34,11 +34,15 @@ The Android client package/signature must match the installed APK. A debug APK c
 
 The picker is Android's native document picker, not the hosted Google Picker JavaScript interface. The OAuth access token returned by Google Play services is not stored in preferences or sent to the TV. Persisted URI grants let the helper read only the documents the user explicitly selected.
 
-## TV Google sign-in and public folders
+## Public source manager and supported audio
 
-The phone helper relays the TV's Google device-code/token requests and public Drive metadata/folder-list requests. This allows the older webOS browser to use the phone's current TLS/network stack. The TV still shows Google's verification code and receives its own Google access/refresh tokens. The TV client secret is imported over the paired LAN connection and sent to Google's token endpoint; the phone helper relays the response in memory and does not persist the TV tokens.
+Paste one Google Drive public file or folder URL per line in the **Public Drive Library** section. Folder links are detected automatically; use `folder:` or `file:` at the beginning of a line to override the type. A line may also start with `Label | URL`. Keep any `resourcekey=` query parameter intact. Share each item as **Anyone with the link – Viewer**. After starting the helper, use **Import public library links** on the TV. The helper transfers only the public URL catalog and API key; the TV then queries Google Drive directly. Stop the phone helper after the import. The PC companion uses the same catalog transfer endpoint.
 
-For public folders, share the folder as **Anyone with the link – Viewer** and retain the original URL's `resourcekey=` parameter. Mornye sends the matching `X-Goog-Drive-Resource-Keys` header when needed.
+The Android picker accepts common audio types including FLAC, MP3, M4A/M4B, AAC, WAV, OGG/OGA, Opus, WebM audio, WMA, AIFF, ALAC, APE, WavPack, AMR, 3GP and MIDI. Actual playback depends on the codec support built into the target LG webOS firmware.
+
+## TV Google sign-in
+
+TV device-code and token requests still use the paired helper's network stack so older webOS Chromium does not need to make the OAuth exchange directly. The TV shows Google's verification code and receives its own Google access/refresh tokens. The TV OAuth client secret is transferred over the paired LAN connection and is not included in the public-source catalog. When Google returns an error, Mornye shows the HTTP status, Google error code and description without displaying credential values.
 
 ## Local security
 
@@ -46,7 +50,7 @@ The helper is reachable only by private-LAN devices. It uses an eight-digit pair
 
 ## Build
 
-Requires JDK 17, Android SDK platform 35 and Gradle 8.13.
+Requires JDK 17, Android SDK platform 36, build-tools 36.0.0 and Gradle 8.13.
 
 ```sh
 gradle -p mornye-phone :app:assembleDebug :app:lintDebug

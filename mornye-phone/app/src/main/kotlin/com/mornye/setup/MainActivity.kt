@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -71,6 +72,7 @@ class MainActivity : ComponentActivity() {
     private val preferences by lazy { getSharedPreferences("mornye_setup", Context.MODE_PRIVATE) }
     private val drivePermissionStatus = mutableStateOf("Not connected. Grant permission before browsing Drive.")
     private val selectedTrackNames = mutableStateOf<List<String>>(emptyList())
+    private val publicSourcesText = mutableStateOf("")
 
     private val authorizationLauncher = registerForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
@@ -124,6 +126,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         selectedTrackNames.value = selectedNames(readSelectedTracks())
+        publicSourcesText.value = preferences.getString("public_sources_text", "") ?: ""
         if (preferences.getBoolean("drive_permission_granted", false)) {
             drivePermissionStatus.value = "Google Drive access was previously granted. Select audio from Drive below."
         }
@@ -144,6 +147,13 @@ class MainActivity : ComponentActivity() {
                     preferences = preferences,
                     drivePermissionStatus = drivePermissionStatus.value,
                     selectedTrackNames = selectedTrackNames.value,
+                    publicSourcesText = publicSourcesText.value,
+                    onSavePublicSources = { value ->
+                        val clean = value.lineSequence().take(100).joinToString("\\n").take(16000)
+                        preferences.edit().putString("public_sources_text", clean).apply()
+                        publicSourcesText.value = clean
+                        drivePermissionStatus.value = "Saved public Drive source list. Start the helper and import it on the TV once."
+                    },
                     onGrantDrivePermission = { requestDrivePermission() },
                     onPickAudio = { pickAudioLauncher.launch(arrayOf("audio/*")) },
                     onClearSelection = {
@@ -219,7 +229,7 @@ class MainActivity : ComponentActivity() {
         val mimeType = contentResolver.getType(uri) ?: "audio/*"
         val extension = name.substringAfterLast('.', "").lowercase()
         if (!mimeType.startsWith("audio/") &&
-            extension !in setOf("mp3", "m4a", "aac", "flac", "wav", "ogg", "oga", "opus", "wma", "aif", "aiff")
+            extension !in setOf("mp3", "m4a", "m4b", "m4p", "aac", "flac", "wav", "wave", "ogg", "oga", "opus", "weba", "webm", "wma", "aif", "aiff", "alac", "ape", "wv", "amr", "3gp", "mp4", "mid", "midi")
         ) return null
         return JSONObject()
             .put("id", UUID.randomUUID().toString())
@@ -248,6 +258,8 @@ private fun MornyeSetupScreen(
     preferences: android.content.SharedPreferences,
     drivePermissionStatus: String,
     selectedTrackNames: List<String>,
+    publicSourcesText: String,
+    onSavePublicSources: (String) -> Unit,
     onGrantDrivePermission: () -> Unit,
     onPickAudio: () -> Unit,
     onClearSelection: () -> Unit
@@ -257,6 +269,7 @@ private fun MornyeSetupScreen(
     var tvClientSecret by remember { mutableStateOf(preferences.getString("tv_client_secret", "") ?: "") }
     var apiKey by remember { mutableStateOf(preferences.getString("api_key", "") ?: "") }
     var projectNumber by remember { mutableStateOf(preferences.getString("project_number", "") ?: "") }
+    var publicLinks by remember { mutableStateOf(publicSourcesText) }
     var message by remember { mutableStateOf("Enter your TV Google Cloud values once. They are sent only to your paired TV.") }
     val helper by SetupService.status.collectAsState()
     val saved = clientId.isNotBlank() && tvClientSecret.isNotBlank() &&
@@ -275,6 +288,7 @@ private fun MornyeSetupScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .safeDrawingPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -317,6 +331,36 @@ private fun MornyeSetupScreen(
                     if (selectedTrackNames.size > 6) {
                         Text("and ${selectedTrackNames.size - 6} more…", color = Color(0xFFB4A8A1), fontSize = 11.sp)
                     }
+                }
+            }
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF25212A)),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("PUBLIC DRIVE LIBRARY", color = Color(0xFFFF927A), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
+                    Text("Add public files and folders here, not with the TV remote.", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Paste one Google Drive share URL per line. Folder links are detected automatically; prefix a line with folder: or file: to override the type. You can also write Label | URL. Share each item as Anyone with the link – Viewer. The TV imports this list once, then accesses public Drive directly without keeping the phone/PC helper running.",
+                        color = Color(0xFFB4A8A1),
+                        fontSize = 12.sp
+                    )
+                    OutlinedTextField(
+                        value = publicLinks,
+                        onValueChange = { publicLinks = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 4,
+                        maxLines = 8,
+                        label = { Text("Google Drive file/folder URLs") },
+                        placeholder = { Text("https://drive.google.com/drive/folders/...\\nhttps://drive.google.com/file/d/...") }
+                    )
+                    Button(
+                        onClick = { onSavePublicSources(publicLinks) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Save public library links") }
+                    Text("Audio formats: FLAC, MP3, M4A/M4B, AAC, WAV, OGG/Opus, WMA, AIFF, ALAC, APE, WavPack, AMR, 3GP and MIDI. Playback depends on TV firmware codec support.", color = Color(0xFFB4A8A1), fontSize = 11.sp)
                 }
             }
 
@@ -456,7 +500,7 @@ private fun MornyeSetupScreen(
                 }
             }
             Spacer(Modifier.height(8.dp))
-            Text("Mornye Setup 1.1.1 · Android 8.0+", color = Color(0xFF857B81), fontSize = 11.sp)
+            Text("Mornye Setup 1.2.0 · Android 8.0+ · Target API 36", color = Color(0xFF857B81), fontSize = 11.sp)
         }
     }
 }

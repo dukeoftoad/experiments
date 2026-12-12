@@ -6,14 +6,14 @@ plugins {
 
 android {
     namespace = "com.mornye.setup"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.mornye.setup"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 3
-        versionName = "1.1.1"
+        targetSdk = 36
+        versionCode = 4
+        versionName = "1.2.0"
     }
 
     compileOptions {

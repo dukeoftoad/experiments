@@ -60,6 +60,7 @@ class ConfigServer(context: Context) : NanoHTTPD(null, SetupService.PORT) {
             session.method == Method.GET && session.uri == "/api/config" -> getConfig(session)
             session.method == Method.POST && session.uri == "/api/library/pair" -> pairLibrary(session)
             session.method == Method.GET && session.uri == "/api/library" -> getLibrary(session)
+            session.method == Method.GET && session.uri == "/api/public-sources" -> getPublicSources(session)
             session.method == Method.GET && session.uri.startsWith("/api/audio/") -> streamAudio(session)
             session.method == Method.GET && session.uri.startsWith("/api/drive/public/audio/") -> streamPublicAudio(session)
             session.method == Method.POST && session.uri == "/api/drive/public/get" -> proxyPublicFileMetadata(session)
@@ -182,6 +183,54 @@ class ConfigServer(context: Context) : NanoHTTPD(null, SetupService.PORT) {
                 System.currentTimeMillis() <= libraryTokenExpiresAt &&
                 constantTimeEquals(presented, libraryToken)
         }
+    }
+
+    private fun getPublicSources(session: IHTTPSession): Response {
+        if (!isLibraryAuthorized(session)) {
+            return json(Status.UNAUTHORIZED, error("Pair this TV with the current phone/PC helper code first."))
+        }
+        val raw = preferences.getString("public_sources_text", "") ?: ""
+        val sources = JSONArray()
+        raw.lineSequence().take(100).forEach { rawLine ->
+            var line = rawLine.trim()
+            if (line.isBlank()) return@forEach
+            var label = ""
+            if (line.contains("|")) {
+                val parts = line.split("|", limit = 2)
+                label = parts[0].trim()
+                line = parts[1].trim()
+            }
+            var forcedType = ""
+            val prefix = Regex("(?i)^(folder|file)\\s*:\\s*(.+)$").matchEntire(line)
+            if (prefix != null) {
+                forcedType = prefix.groupValues[1].lowercase(Locale.US)
+                line = prefix.groupValues[2].trim()
+            }
+            val uri = runCatching { Uri.parse(line) }.getOrNull()
+            val isRawId = line.matches(Regex("^[A-Za-z0-9_-]{10,}$"))
+            val allowedHost = uri?.host?.lowercase(Locale.US) in setOf("drive.google.com", "docs.google.com")
+            val id = if (isRawId) line else if (allowedHost) {
+                Regex("(?:/folders/|/file/d/|/d/|[?&]id=)([A-Za-z0-9_-]{10,})")
+                    .find(line)?.groupValues?.getOrNull(1).orEmpty()
+            } else ""
+            if (id.isBlank()) return@forEach
+            val inferred = if ((uri?.path ?: "").contains("/folders/")) "folder" else "file"
+            val resourceKey = runCatching { uri?.getQueryParameter("resourcekey") }.getOrNull().orEmpty()
+            val item = JSONObject()
+                .put("id", id)
+                .put("type", if (forcedType.isNotBlank()) forcedType else inferred)
+                .put("resourceKey", resourceKey)
+                .put("url", line)
+            if (label.isNotBlank()) item.put("label", label)
+            sources.put(item)
+        }
+        return json(
+            Status.OK,
+            JSONObject()
+                .put("sources", sources)
+                .put("apiKey", preferences.getString("api_key", "") ?: "")
+                .put("count", sources.length())
+        )
     }
 
     private fun getLibrary(session: IHTTPSession): Response {
