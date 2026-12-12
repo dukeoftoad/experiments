@@ -1183,9 +1183,9 @@
       if (type === 4) parseVorbisComments(bytes, pos, end - pos, result);
       if (type === 6 && !result.coverDataUrl && pos + 32 < end) {
         mimeLength = readU32BE(bytes, pos + 4); mime = decodeUtf8(bytes, pos + 8, mimeLength);
-        descriptionLength = readU32BE(bytes, pos + 8 + mimeLength);
-        dataLength = readU32BE(bytes, pos + 16 + mimeLength + descriptionLength);
-        dataStart = pos + 20 + mimeLength + descriptionLength;
+        descriptionLength = readU32BE(bytes, pos + 12 + mimeLength);
+        dataLength = readU32BE(bytes, pos + 28 + mimeLength + descriptionLength);
+        dataStart = pos + 32 + mimeLength + descriptionLength;
         if (dataLength > 0 && dataStart + dataLength <= end) result.coverDataUrl = dataUrlFromBytes(bytes, dataStart, dataLength, mime || 'image/jpeg');
       }
       pos = end;
