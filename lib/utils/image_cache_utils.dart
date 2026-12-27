@@ -12,7 +12,6 @@ int coverCacheWidthForViewport(
   return (logicalWidth * dpr).round().clamp(min, max);
 }
 
-
 /// The pictures a computer's image cache holds: a large window shows more
 /// than a hundred, which the phones' limit forgets after one screen.
 const int desktopImageCacheEntries = 1000;
