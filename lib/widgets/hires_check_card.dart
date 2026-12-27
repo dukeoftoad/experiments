@@ -16,7 +16,7 @@ import 'package:mornye/widgets/hires_report_content.dart';
 import 'package:mornye/widgets/hires_report_view.dart';
 import 'package:share_plus/share_plus.dart';
 
-/// On-demand inspection of one whole FLAC/WAV file: integrity, real bit
+/// On-demand inspection of one whole FLAC, ALAC or WAV file: integrity, real bit
 /// depth, frequency range and traces of lossy compression.
 class HiResCheckCard extends StatefulWidget {
   final String filePath;
@@ -32,12 +32,14 @@ class HiResCheckCard extends StatefulWidget {
     this.name,
   });
 
-  /// Only FLAC and PCM WAV are decoded by the Rust checker.
+  /// Only FLAC, ALAC and PCM WAV are decoded by the Rust checker. An M4A
+  /// file counts once its codec is known, since most of them hold AAC.
   static bool isCandidate(String filePath, String? formatHint) {
+    const formats = {'flac', 'alac', 'wav'};
     final format = formatHint?.toLowerCase().trim() ?? '';
-    if (format == 'flac' || format == 'wav') return true;
+    if (formats.contains(format)) return true;
     final lower = filePath.toLowerCase();
-    return lower.endsWith('.flac') || lower.endsWith('.wav');
+    return formats.any((candidate) => lower.endsWith('.$candidate'));
   }
 
   @override

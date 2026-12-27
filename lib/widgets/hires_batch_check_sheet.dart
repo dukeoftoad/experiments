@@ -32,7 +32,7 @@ List<UnifiedLibraryItem> hiResCheckableItems(List<UnifiedLibraryItem> items) =>
           item,
     ];
 
-/// Checks the FLAC and WAV files among [items] one after another, each read
+/// Checks the FLAC, ALAC and WAV files among [items] one after another, each read
 /// whole, and lists every song with its outcome. Closing the sheet stops
 /// before the next song.
 Future<void> showHiResBatchCheckSheet(
