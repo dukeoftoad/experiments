@@ -56,6 +56,7 @@ import 'package:mornye/services/player_widget_service.dart';
 import 'package:mornye/screens/now_playing_screen.dart';
 import 'package:mornye/utils/desktop_platform.dart';
 import 'package:mornye/utils/android_tv.dart';
+import 'package:mornye/utils/image_cache_utils.dart' show growDesktopImageCache;
 import 'package:mornye/utils/local_library_scan_prefs.dart';
 import 'package:mornye/utils/logger.dart';
 import 'package:mornye/utils/raster_snapshots.dart';
@@ -579,6 +580,18 @@ void _configureImageCache(_RuntimeProfile runtimeProfile) {
   // full-resolution images simultaneously.
   imageCache.maximumSize = runtimeProfile.imageCacheMaximumSize;
   imageCache.maximumSizeBytes = runtimeProfile.imageCacheMaximumSizeBytes;
+  _fitImageCacheToWindow();
+}
+
+/// On a computer the window's size sets how many covers show at once.
+void _fitImageCacheToWindow() {
+  if (!isDesktopPlatform) return;
+  final window = WidgetsBinding.instance.platformDispatcher.implicitView;
+  if (window == null) return;
+  growDesktopImageCache(
+    PaintingBinding.instance.imageCache,
+    window.physicalSize,
+  );
 }
 
 class _RuntimeProfile {
@@ -707,6 +720,7 @@ class _EagerInitializationState extends ConsumerState<EagerInitialization>
 
   @override
   void didChangeMetrics() {
+    _fitImageCacheToWindow();
     _logRefreshRate();
     refreshAppOrientationForDisplay();
   }
