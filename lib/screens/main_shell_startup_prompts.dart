@@ -94,35 +94,6 @@ extension _MainShellStartupPrompts on _MainShellState {
     }
   }
 
-  Future<bool> _checkForUpdates() async {
-    if (_hasCheckedUpdate) return false;
-    _hasCheckedUpdate = true;
-
-    final settings = ref.read(settingsProvider);
-
-    // The check runs even when the user disabled update prompts: versions
-    // that fall forceUpdateThreshold stable releases behind must update, and
-    // that enforcement cannot be opted out of.
-    final updateInfo = await UpdateChecker().checkForUpdate(
-      channel: settings.updateChannel,
-    );
-    if (updateInfo == null || !mounted) return false;
-
-    final forced =
-        updateInfo.releasesBehind >= UpdateChecker.forceUpdateThreshold;
-    if (!forced && !settings.checkForUpdates) return false;
-
-    showUpdateDialog(
-      context,
-      updateInfo: updateInfo,
-      forced: forced,
-      onDisableUpdates: () {
-        ref.read(settingsProvider.notifier).setCheckForUpdates(false);
-      },
-    );
-    return true;
-  }
-
   Future<void> _checkAppAnnouncement() async {
     if (_hasCheckedAppAnnouncement) return;
     _hasCheckedAppAnnouncement = true;
