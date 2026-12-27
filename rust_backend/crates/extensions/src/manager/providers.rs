@@ -11,7 +11,6 @@ pub(super) struct Priorities {
     fallback: Option<Vec<String>>,
 }
 
-
 // Match the filter IDs used by the app's SearchBehavior.filterIdForKind.
 // The label or icon can identify a collection with a custom filter ID.
 fn collection_filter(manifest: &ExtensionManifest, kind: &str) -> Option<String> {
