@@ -1,0 +1,100 @@
+name: Temporary upstream merge probe
+
+on:
+  push:
+    branches:
+      - sync/upstream-2026-12-24
+
+permissions:
+  contents: write
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout isolated sync branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+
+      - name: Fetch and attempt a real three-way upstream merge
+        id: merge
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/mornyeapp/Mornye.git
+          git fetch --no-tags upstream main
+
+          if git merge-base --is-ancestor upstream/main HEAD; then
+            echo "Upstream main is already integrated."
+            exit 0
+          fi
+
+          base="$(git merge-base HEAD upstream/main || true)"
+          if [ -z "$base" ]; then
+            echo "No common Git ancestor. An automatic merge is not safe." | tee upstream-merge-report.txt
+            exit 2
+          fi
+          printf 'Common merge base: %s\n' "$base" | tee upstream-merge-report.txt
+
+          if git merge --no-commit --no-ff upstream/main; then
+            echo "Three-way merge completed without textual conflicts." | tee -a upstream-merge-report.txt
+          else
+            {
+              echo
+              echo "Conflicting paths:"
+              git diff --name-only --diff-filter=U
+              echo
+              echo "Combined conflict diff:"
+              git diff --cc
+            } >> upstream-merge-report.txt
+            git status --short > upstream-merge-status.txt
+            git merge --abort || true
+            exit 1
+          fi
+
+          # Protect the local product work and release contract before allowing
+          # an automatic merge commit to be pushed.
+          required_files=(
+            docs/GOOGLE_DRIVE.md
+            lib/services/drive/drive_service.dart
+            lib/services/drive/drive_stream_upload.dart
+            lib/providers/drive_upload_provider.dart
+            test/drive_stream_upload_protocol_test.dart
+            test/drive_stream_wiring_test.dart
+          )
+          for file in "${required_files[@]}"; do
+            test -s "$file" || {
+              echo "Protected local Drive file missing: $file" | tee -a upstream-merge-report.txt
+              git diff --binary > upstream-merge-result.patch
+              git merge --abort || true
+              exit 3
+            }
+          done
+
+          release=.github/workflows/release.yml
+          grep -Fq 'MORNYE_DISCORD_SDK: "0"' "$release"
+          grep -Fq 'scripts/build_android.sh --lite' "$release"
+          ! grep -Eiq 'bundleRelease|\.aab' "$release"
+          echo "Lite/no-Discord/APK-only release guards passed." | tee -a upstream-merge-report.txt
+
+          # The probe is disposable; do not keep it as a permanent workflow.
+          rm -f .github/workflows/upstream-merge-probe.yml
+          git add -A
+          git commit -m "Merge upstream/Mornye main into protected Lite app"
+          git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}"
+
+      - name: Upload merge report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: upstream-merge-probe
+          path: |
+            upstream-merge-report.txt
+            upstream-merge-status.txt
+            upstream-merge-result.patch
+          if-no-files-found: warn
+          retention-days: 7
