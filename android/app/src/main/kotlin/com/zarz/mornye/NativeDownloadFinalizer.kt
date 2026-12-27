@@ -537,6 +537,4 @@ object NativeDownloadFinalizer {
         val trimmed = value?.trim().orEmpty()
         return if (trimmed.equals("null", ignoreCase = true)) "" else trimmed
     }
-
-    internal fun q(value: String): String = "\"${value.replace("\"", "\\\"")}\""
 }
