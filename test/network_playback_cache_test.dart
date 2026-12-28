@@ -91,8 +91,10 @@ void main() {
   late _Server server;
   late DateTime now;
   late SourceDeletionEvents removals;
+  final subjects = <NetworkPlaybackCache>[];
 
   setUp(() async {
+    subjects.clear();
     root = await Directory.systemTemp.createTemp('network-playback-cache-');
     server = _Server()
       ..put(_a, 'first song bytes')
@@ -104,7 +106,17 @@ void main() {
   });
 
   tearDown(() async {
-    // An index write may still be finishing in the background.
+    // Let every cache finish the index writes it queued before deleting the
+    // shared test directory. Some tests intentionally create multiple cache
+    // instances to model a restart.
+    for (final subject in subjects) {
+      try {
+        await subject.flush();
+      } on Object {
+        // A test may intentionally exercise unavailable storage.
+      }
+    }
+    subjects.clear();
     for (var attempt = 0; await root.exists(); attempt++) {
       await Future<void>.delayed(const Duration(milliseconds: 20));
       try {
@@ -119,15 +131,19 @@ void main() {
     int maxFiles = 32,
     int maxBytes = 1 << 30,
     int maxFileBytes = 1 << 20,
-  }) => NetworkPlaybackCache(
-    directory: () async => Directory(p.join(root.path, 'cache')),
-    transfer: () => _Transfer(server),
-    connectionRemovals: removals,
-    now: () => now,
-    maxFiles: maxFiles,
-    maxBytes: maxBytes,
-    maxFileBytes: maxFileBytes,
-  );
+  }) {
+    final subject = NetworkPlaybackCache(
+      directory: () async => Directory(p.join(root.path, 'cache')),
+      transfer: () => _Transfer(server),
+      connectionRemovals: removals,
+      now: () => now,
+      maxFiles: maxFiles,
+      maxBytes: maxBytes,
+      maxFileBytes: maxFileBytes,
+    );
+    subjects.add(subject);
+    return subject;
+  }
 
   Future<List<String>> files() async {
     final directory = Directory(p.join(root.path, 'cache'));
@@ -354,15 +370,18 @@ void main() {
       expect(await first.ready(_a, _wait), isTrue);
       first.want([]);
       final kept = p.basename((await first.lookup(_a))!);
-      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await first.flush();
+
       final directory = p.join(root.path, 'cache');
       await File(p.join(directory, 'stale.part')).writeAsString('half');
       await File(p.join(directory, 'orphan.flac')).writeAsString('old');
+      await File(
+        p.join(directory, 'index.json.tmp'),
+      ).writeAsString('interrupted index write');
 
       final second = cache();
       final path = await second.lookup(_a);
-      // Let the index write finish.
-      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await second.flush();
 
       expect(p.basename(path!), kept);
       expect(await files(), [kept, 'index.json']);
