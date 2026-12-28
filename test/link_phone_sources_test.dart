@@ -912,7 +912,13 @@ void main() {
       final path = '${received.path}${Platform.pathSeparator}$name';
       tags[path] = {'title': 'Arrived'};
       unawaited(phone.resolve(sourceId, name));
-      await pumpEventQueue();
+      await _waitFor(
+        () => sent.any(
+          (request) =>
+              request.message['type'] == LinkMessageTypes.filesRequest,
+        ),
+        because: 'the phone file request',
+      );
       final metadata = phone.metadata(sourceId, name);
       phone.onMessage(_phone, sendingMessage(name));
       var done = false;
