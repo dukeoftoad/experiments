@@ -918,10 +918,7 @@ void main() {
         );
       }
 
-      await _waitFor(
-        fileRequestSent,
-        because: 'the phone file request',
-      );
+      await _waitFor(fileRequestSent, because: 'the phone file request');
       final metadata = phone.metadata(sourceId, name);
       phone.onMessage(_phone, sendingMessage(name));
       var done = false;
