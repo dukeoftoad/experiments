@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mornye/l10n/l10n.dart';
 import 'package:mornye/models/unified_library_item.dart';
 import 'package:mornye/providers/download_history_provider.dart';
@@ -24,6 +25,9 @@ void main() {
     testWidgets('Mornye metadata renders local artwork (URI=$useFileUri)', (
       tester,
     ) async {
+      // The metadata header watches settings during its first build.
+      // Provide the plugin's in-memory preferences before pumping it in runAsync.
+      SharedPreferences.setMockInitialValues({});
       final cover = await tester.runAsync(() async {
         final directory = await Directory.systemTemp.createTemp(
           'metadata-cover-',
