@@ -177,17 +177,24 @@ Future<void> _waitForImages(WidgetTester tester) async {
 
 /// The largest channel difference between two captures, and how many
 /// channels differ at all.
-({int max, int count}) _difference(Uint8List a, Uint8List b) {
+({int max, int count, int maxIndex}) _difference(
+  Uint8List a,
+  Uint8List b,
+) {
   expect(a.length, b.length);
   var max = 0;
   var count = 0;
+  var maxIndex = -1;
   for (var i = 0; i < a.length; i++) {
     final difference = (a[i] - b[i]).abs();
     if (difference == 0) continue;
     count++;
-    if (difference > max) max = difference;
+    if (difference > max) {
+      max = difference;
+      maxIndex = i;
+    }
   }
-  return (max: max, count: count);
+  return (max: max, count: count, maxIndex: maxIndex);
 }
 
 /// What drawing the cover directly instead of through an 8-bit offscreen
@@ -202,7 +209,11 @@ void _expectRounding(
   String? reason,
 }) {
   final difference = _difference(band, whole);
-  expect(difference.max, lessThanOrEqualTo(2), reason: reason);
+  expect(
+    difference.max,
+    lessThanOrEqualTo(2),
+    reason: '$reason; max=${difference.max}, count=${difference.count}, maxIndex=${difference.maxIndex}',
+  );
   if (opaque) {
     expect(difference.count, lessThan(band.length ~/ 5000), reason: reason);
   }
