@@ -912,11 +912,14 @@ void main() {
       final path = '${received.path}${Platform.pathSeparator}$name';
       tags[path] = {'title': 'Arrived'};
       unawaited(phone.resolve(sourceId, name));
+      bool fileRequestSent() {
+        return sent.any(
+          (request) => request.message['type'] == LinkMessageTypes.filesRequest,
+        );
+      }
+
       await _waitFor(
-        () => sent.any(
-          (request) =>
-              request.message['type'] == LinkMessageTypes.filesRequest,
-        ),
+        fileRequestSent,
         because: 'the phone file request',
       );
       final metadata = phone.metadata(sourceId, name);
