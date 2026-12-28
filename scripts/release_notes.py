@@ -66,7 +66,7 @@ def shortened(commits: str, limit: int) -> str:
             break
         kept.append(line)
     left = sum(line.startswith("- ") for line in lines[len(kept):])
-    return "\\n".join(kept + ["", f"...and {left} more, listed under Full Changelog."])
+    return "\n".join(kept + ["", f"...and {left} more, listed under Full Changelog."])
 
 
 def body(notes: Optional[str], commits: str) -> str:
