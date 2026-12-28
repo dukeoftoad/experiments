@@ -14,7 +14,7 @@ class ShareIntentService {
 
   static final RegExp _spotifyUriPattern = RegExp(
     r'spotify:(?:(?:track|album|playlist|artist):[a-zA-Z0-9]+|'
-    r'(?:show|episode):[a-zA-Z0-9]{22}\\b)',
+    r'(?:show|episode):[a-zA-Z0-9]{22}\b)',
   );
   static final RegExp _genericHttpUrlPattern = RegExp(
     "https?://[^\\s<>\\\"']+",
@@ -118,7 +118,7 @@ class ShareIntentService {
 
   /// [text] as one search line, or null when there is nothing to search for.
   String? _searchText(String text) {
-    final line = text.replaceAll(RegExp(r'\\s+'), ' ').trim();
+    final line = text.replaceAll(RegExp(r'\s+'), ' ').trim();
     if (line.isEmpty || line.toLowerCase().startsWith('mornye:')) return null;
     return line.characters.take(_maxSearchLength).toString().trim();
   }
