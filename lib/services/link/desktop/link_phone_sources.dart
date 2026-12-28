@@ -264,7 +264,18 @@ class LinkPhoneSources
 
   /// What the player opens for the phone song [name]: its received file,
   /// else its stream while on its way, else the song asked of [devices].
-  Future<String> _play(String name, List<String> Function() devices) async {
+  Future<String> _play(String name, List<String> Function() devices) {
+    // Publish the in-flight resolution before its first filesystem await so
+    // a concurrent metadata read can wait for the file that playback requests.
+    return _requests[name] ??= _resolvePlay(name, devices).whenComplete(() {
+      _requests.remove(name);
+    });
+  }
+
+  Future<String> _resolvePlay(
+    String name,
+    List<String> Function() devices,
+  ) async {
     final fileId = name.substring(0, name.indexOf('.'));
     final received = (await linkReceivedFiles(_receivedDir()))[fileId];
     if (received != null) return received;
@@ -277,11 +288,7 @@ class LinkPhoneSources
       );
       if (arrival != null) return arrival.url;
     }
-    // A block body: an arrow would hand whenComplete the removed future
-    // itself to wait for.
-    return _requests[name] ??= _request(devices(), name).whenComplete(() {
-      _requests.remove(name);
-    });
+    return _request(devices(), name);
   }
 
   /// Asks the phones [devices] in turn for [name] and waits for one to
@@ -494,7 +501,12 @@ class LinkPhoneSources
     final name = _songName(path);
     if (name == null) return const {};
     final fileId = name.substring(0, name.indexOf('.'));
-    // A song still on its way is read once whole.
+    // Playback resolution is published before its filesystem scan starts.
+    // Wait for it (or a receive-only request) before checking the arrival.
+    final resolving = _requests[name];
+    if (resolving != null) {
+      await resolving.then<void>((_) {}, onError: (Object _) {});
+    }
     final asked = _asks[name];
     if (asked != null) {
       await asked.then<void>((_) {}, onError: (Object _) {});
