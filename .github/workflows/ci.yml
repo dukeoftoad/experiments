@@ -165,13 +165,6 @@ jobs:
           flutter pub get
           dart scripts/gen_l10n.dart
 
-      # Temporary formatter diagnostic: expose exact Dart style changes for the edited tests.
-      - name: Format edited tests and show diff
-        if: matrix.shard-index == 0
-        run: |
-          dart format test/link_phone_sources_test.dart test/material_player_backdrop_test.dart
-          git diff -- test/link_phone_sources_test.dart test/material_player_backdrop_test.dart
-
       # Lints run once — on the first shard — instead of four times.
       - name: Check formatting
         if: matrix.shard-index == 0
