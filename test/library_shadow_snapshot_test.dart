@@ -936,7 +936,7 @@ void main() {
     expect(queries.asked.where((sql) => sql.contains('GROUP BY')), isEmpty);
   });
 
-  test('a write between lookup pages triggers a consistent full read', () async {
+  test('a write during paging falls back to a full read', () async {
     await _seed();
     final db = await LibraryDatabase.instance.database;
     const table = LibraryDatabase.lookupSummaryTable;
