@@ -122,11 +122,11 @@ void main() {
       (widget) => widget is M3EMenuPopup<Object>,
     );
     expect(
-      find.descendant(of: popup, matching: find.byType(RawScrollbar)),
+      find.descendant(of: popup, matching: find.byType(Scrollbar)),
       findsOneWidget,
     );
     expect(
-      find.descendant(of: popup, matching: find.byType(Scrollbar)),
+      find.descendant(of: popup, matching: find.byType(RawScrollbar)),
       findsNothing,
     );
     debugDefaultTargetPlatformOverride = null;
