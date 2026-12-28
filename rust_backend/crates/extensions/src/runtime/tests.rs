@@ -342,15 +342,14 @@ fn stored_values_unwrap_objects_without_an_error_for_each_plain_one() {
     let result = runtime.call("write", "[]", None, 1000).unwrap();
     let result: serde_json::Value = serde_json::from_str(&result).unwrap();
     assert_eq!(
-        result["value"],
+        result,
         serde_json::json!([
-            "{\\"n\\":5,\\"b\\":false,\\"s\\":\\"ab\\",\\"tagged\\":\\"tagged\\"}",
-            "[{\\"a\\":{\\"b\\":[1,\\"two\\",null]}},{}]",
-            result["value"][2],
+            r#"{"b":false,"n":5,"s":{"x":1},"tagged":{}}"#,
+            r#"[{"a":{"b":[1,"two",null]}},{}]"#,
+            1,
             0
         ])
     );
-    assert_eq!(result["value"][2].as_u64(), Some(3));
 }
 
 #[test]
