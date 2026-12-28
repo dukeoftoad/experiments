@@ -923,12 +923,9 @@ void main() {
     }
     final queries = _Queries(db);
     final index = await LibraryDatabase.withDatabase(queries).getLookupIndex();
-    expect(
-      index.isrcs.where((isrc) => isrc.startsWith('PAGE')),
-      {
-        for (var i = 0; i < 25000; i++) 'PAGE${'$i'.padLeft(6, '0')}',
-      },
-    );
+    expect(index.isrcs.where((isrc) => isrc.startsWith('PAGE')), {
+      for (var i = 0; i < 25000; i++) 'PAGE${'$i'.padLeft(6, '0')}',
+    });
     expect(index.isrcs, containsAll(['ISRC01', 'ISRC31']));
     expect(index.matchKeys, contains('song 1|artist 0'));
     expect(() => index.isrcs.add('X'), throwsUnsupportedError);
