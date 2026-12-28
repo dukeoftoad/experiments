@@ -272,7 +272,9 @@ jobs:
         run: dart scripts/prepare_flutter_sdk.dart
 
       - name: Prepare pinned Discord SDK
-        if: secrets.DISCORD_MOBILE_SDK_PASSPHRASE != ''
+        if: env.HAS_DISCORD == 'true'
+        env:
+          HAS_DISCORD: ${{ secrets.DISCORD_MOBILE_SDK_PASSPHRASE != '' }}
         uses: ./.github/actions/discord-sdk
         with:
           passphrase: ${{ secrets.DISCORD_MOBILE_SDK_PASSPHRASE }}
