@@ -44,6 +44,8 @@ class PodcastRefresher {
 
   DateTime? _lastCheckAt;
   Future<void>? _running;
+  Timer? _next;
+  bool _disposed = false;
 
   DateTime? get lastCheckAt => _lastCheckAt;
 
@@ -66,8 +68,17 @@ class PodcastRefresher {
   Future<void> _check() {
     final running = _running;
     if (running != null) return running;
+    if (_disposed) return Future<void>.value();
     _lastCheckAt = _clock();
+    // An app left open, as on a computer, is never resumed.
+    _next?.cancel();
+    _next = Timer(interval, () => unawaited(_check()));
     return _running = _run().whenComplete(() => _running = null);
+  }
+
+  void dispose() {
+    _disposed = true;
+    _next?.cancel();
   }
 
   Future<void> _run() async {
