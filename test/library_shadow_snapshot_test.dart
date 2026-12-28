@@ -910,7 +910,7 @@ void main() {
     expect(snapshot.rebuilds, 0);
   });
 
-  test('a lookup index spanning many pages is complete and immutable', () async {
+  test('paged lookup index is complete and immutable', () async {
     await _seed();
     final db = await LibraryDatabase.instance.database;
     for (final (source, from) in const [('legacy', 0), ('music', 24800)]) {
@@ -936,7 +936,7 @@ void main() {
     expect(queries.asked.where((sql) => sql.contains('GROUP BY')), isEmpty);
   });
 
-  test('a write between lookup-index pages is recovered with a full read', () async {
+  test('a write between lookup pages triggers a consistent full read', () async {
     await _seed();
     final db = await LibraryDatabase.instance.database;
     const table = LibraryDatabase.lookupSummaryTable;

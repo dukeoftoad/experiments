@@ -844,7 +844,8 @@ class LibraryDatabase {
     var index = stamp == null ? null : await _readLookupIndexInPages(db);
     // A write between pages could move a value from a page already read to
     // another source's page. Re-read in one statement when the stamp changed.
-    if (index == null || await sqlite.readWriteStamp(db, const ['main']) != stamp) {
+    if (index == null ||
+        await sqlite.readWriteStamp(db, const ['main']) != stamp) {
       index = await _readLookupIndexAtOnce(db);
     }
     _lookupIndex = stamp == null ? null : (db: db, stamp: stamp, index: index);
