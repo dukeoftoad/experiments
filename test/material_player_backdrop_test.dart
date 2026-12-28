@@ -212,7 +212,7 @@ void _expectRounding(
   expect(
     difference.max,
     lessThanOrEqualTo(2),
-    reason: '$reason; max=${difference.max}, count=${difference.count}, maxIndex=${difference.maxIndex}',
+    reason: '${difference.max}/${difference.count}@${difference.maxIndex}; $reason',
   );
   if (opaque) {
     expect(difference.count, lessThan(band.length ~/ 5000), reason: reason);
