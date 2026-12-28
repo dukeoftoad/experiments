@@ -910,6 +910,80 @@ void main() {
     expect(snapshot.rebuilds, 0);
   });
 
+  test('a lookup index spanning many pages is complete and immutable', () async {
+    await _seed();
+    final db = await LibraryDatabase.instance.database;
+    for (final (source, from) in const [('legacy', 0), ('music', 24800)]) {
+      await db.execute(
+        'WITH RECURSIVE n(i) AS (SELECT ? UNION ALL SELECT i + 1 FROM n '
+        'WHERE i < ?) INSERT INTO ${LibraryDatabase.lookupSummaryTable} '
+        "SELECT ?, 'isrc', printf('PAGE%06d', i % 25000), 1 FROM n",
+        [from, from + 24999, source],
+      );
+    }
+    final queries = _Queries(db);
+    final index = await LibraryDatabase.withDatabase(queries).getLookupIndex();
+    expect(
+      index.isrcs.where((isrc) => isrc.startsWith('PAGE')),
+      {
+        for (var i = 0; i < 25000; i++) 'PAGE${'$i'.padLeft(6, '0')}',
+      },
+    );
+    expect(index.isrcs, containsAll(['ISRC01', 'ISRC31']));
+    expect(index.matchKeys, contains('song 1|artist 0'));
+    expect(() => index.isrcs.add('X'), throwsUnsupportedError);
+    expect(() => index.matchKeys.clear(), throwsUnsupportedError);
+    expect(queries.asked.where((sql) => sql.contains('GROUP BY')), isEmpty);
+  });
+
+  test('a write between lookup-index pages is recovered with a full read', () async {
+    await _seed();
+    final db = await LibraryDatabase.instance.database;
+    const table = LibraryDatabase.lookupSummaryTable;
+    final sources = await db.rawQuery(
+      'SELECT id FROM library_sources WHERE enabled = 1 AND available = 1',
+    );
+    final first = sources.first['id'];
+    final last = sources.last['id'];
+    expect(first, isNot(last));
+    await db.insert(table, {
+      'source_id': last,
+      'kind': 'isrc',
+      'value': 'MOVED',
+      'ref_count': 1,
+    });
+    final queries = _Queries(db);
+    queries.after = (sql) async {
+      if (!sql.contains('value > ?')) return;
+      queries.after = null;
+      await db.update(
+        table,
+        {'source_id': first},
+        where: 'value = ?',
+        whereArgs: ['MOVED'],
+      );
+    };
+    final index = await LibraryDatabase.withDatabase(queries).getLookupIndex();
+    expect(queries.after, isNull);
+    expect(index.isrcs, contains('MOVED'));
+  });
+
+  test('concurrent readers attach history only once', () async {
+    await _seed();
+    final db = await _connection(p.join(root.path, 'local_library.db'));
+    addTearDown(db.close);
+    final queries = _Queries(db);
+    final library = LibraryDatabase.withDatabase(queries);
+    await Future.wait([
+      for (var read = 0; read < 7; read++) library.openLyricsSearchDatabase(),
+    ]);
+    expect(
+      queries.asked.where((sql) => sql.startsWith('ATTACH')),
+      hasLength(1),
+    );
+    expect(await db.rawQuery('SELECT id FROM history_db.history'), isNotEmpty);
+  });
+
   test('the lookup index is reused until the Library changes', () async {
     await _seed();
     final library = LibraryDatabase.instance;
@@ -954,6 +1028,38 @@ void main() {
 }
 
 /// A platform whose batch calls return no results, as a mocked channel does.
+/// Records database statements and permits a controlled write after a read.
+class _Queries implements Database {
+  _Queries(this._db);
+
+  final Database _db;
+  final asked = <String>[];
+  Future<void> Function(String sql)? after;
+
+  @override
+  Batch batch() => _db.batch();
+
+  @override
+  Future<void> execute(String sql, [List<Object?>? arguments]) {
+    asked.add(sql);
+    return _db.execute(sql, arguments);
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> rawQuery(
+    String sql, [
+    List<Object?>? arguments,
+  ]) async {
+    asked.add(sql);
+    final rows = await _db.rawQuery(sql, arguments);
+    await after?.call(sql);
+    return rows;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class _NoBatchResults implements Database {
   @override
   Batch batch() => _EmptyBatch();

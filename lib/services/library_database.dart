@@ -45,6 +45,7 @@ class LibraryDatabase {
   static final sqlite.SingleFlightInitializer<Database> _database =
       sqlite.SingleFlightInitializer<Database>();
   bool _historyAttached = false;
+  ({Database db, Future<void> done})? _attaching;
   LibraryFileSizes? _fileSizes;
   late final LibraryIngestionStore _ingestion = LibraryIngestionStore(
     openDatabase: () => database,
@@ -207,8 +208,20 @@ class LibraryDatabase {
     bool rebuild = true,
   }) => includeLocal ? _shadow.read(db, read, rebuild: rebuild) : read(false);
 
-  Future<void> _ensureHistoryAttached(Database db) async {
-    if (_historyAttached) return;
+  Future<void> _ensureHistoryAttached(Database db) {
+    if (_historyAttached) return Future.value();
+    // Reads that start together share one attach; a failed attach is retried
+    // by the next read rather than leaving the connection marked as ready.
+    final running = _attaching;
+    if (running != null && identical(running.db, db)) return running.done;
+    final done = _attachHistory(db).whenComplete(() {
+      if (identical(_attaching?.db, db)) _attaching = null;
+    });
+    _attaching = (db: db, done: done);
+    return done;
+  }
+
+  Future<void> _attachHistory(Database db) async {
     await HistoryDatabase.instance.database;
     final dbPath = await sqlite.appDatabaseDirectory();
     final historyPath = join(dbPath.path, 'history.db');
@@ -828,6 +841,48 @@ class LibraryDatabase {
         cached.stamp == stamp) {
       return cached.index;
     }
+    var index = stamp == null ? null : await _readLookupIndexInPages(db);
+    // A write between pages could move a value from a page already read to
+    // another source's page. Re-read in one statement when the stamp changed.
+    if (index == null || await sqlite.readWriteStamp(db, const ['main']) != stamp) {
+      index = await _readLookupIndexAtOnce(db);
+    }
+    _lookupIndex = stamp == null ? null : (db: db, stamp: stamp, index: index);
+    return index;
+  }
+
+  /// Read bounded pages so large libraries do not make SQLite materialize
+  /// their entire lookup index in one large result set.
+  Future<LocalLibraryLookupIndex> _readLookupIndexInPages(Database db) async {
+    const pageSize = 2000;
+    final found = {'isrc': <String>{}, 'match': <String>{}};
+    final sources = await db.rawQuery(
+      'SELECT id FROM library_sources WHERE enabled = 1 AND available = 1',
+    );
+    for (final source in sources) {
+      for (final MapEntry(key: kind, value: values) in found.entries) {
+        var last = '';
+        while (true) {
+          final rows = await db.rawQuery(
+            'SELECT value FROM $lookupSummaryTable '
+            'WHERE source_id = ? AND kind = ? AND value > ? '
+            'ORDER BY value LIMIT $pageSize',
+            [source['id'], kind, last],
+          );
+          for (final row in rows) {
+            values.add(last = row['value']! as String);
+          }
+          if (rows.length < pageSize) break;
+        }
+      }
+    }
+    return LocalLibraryLookupIndex(
+      isrcs: Set<String>.unmodifiable(found['isrc']!),
+      matchKeys: Set<String>.unmodifiable(found['match']!),
+    );
+  }
+
+  Future<LocalLibraryLookupIndex> _readLookupIndexAtOnce(Database db) async {
     final rows = await db.rawQuery('''
       SELECT summary.kind, summary.value
       FROM $lookupSummaryTable summary
@@ -846,12 +901,10 @@ class LibraryDatabase {
         matchKeys.add(value);
       }
     }
-    final index = LocalLibraryLookupIndex(
+    return LocalLibraryLookupIndex(
       isrcs: Set<String>.unmodifiable(isrcs),
       matchKeys: Set<String>.unmodifiable(matchKeys),
     );
-    _lookupIndex = stamp == null ? null : (db: db, stamp: stamp, index: index);
-    return index;
   }
 
   /// Physical copies sharing one ISRC, excluding inactive NAS sources and
