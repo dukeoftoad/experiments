@@ -327,6 +327,33 @@ fn provider_numbers_and_wrapped_values_keep_their_meaning() {
 }
 
 #[test]
+fn stored_values_unwrap_objects_without_an_error_for_each_plain_one() {
+    let source = r#"registerExtension({write() {
+        const tagged = Object.assign(Object("tagged"), {[Symbol.toStringTag]: "Object"});
+        const wrapped = utils.stringifyJSON({n: Object(5), b: Object(false), s: Object.assign(Object("ab"), {x: 1}), tagged});
+        let thrown = 0;
+        Error.prepareStackTrace = () => { thrown++; return ""; };
+        try { null.x; } catch (_) {}
+        const counted = thrown;
+        const plain = utils.stringifyJSON([{a: {b: [1, "two", null]}}, Object.create(null)]);
+        return [wrapped, plain, counted, thrown - counted];
+    }});"#;
+    let runtime = ExtensionRuntime::load(source, "{}", RuntimeLimits::default()).unwrap();
+    let result = runtime.call("write", "[]", None, 1000).unwrap();
+    let result: serde_json::Value = serde_json::from_str(&result).unwrap();
+    assert_eq!(
+        result["value"],
+        serde_json::json!([
+            "{\\"n\\":5,\\"b\\":false,\\"s\\":\\"ab\\",\\"tagged\\":\\"tagged\\"}",
+            "[{\\"a\\":{\\"b\\":[1,\\"two\\",null]}},{}]",
+            result["value"][2],
+            0
+        ])
+    );
+    assert_eq!(result["value"][2].as_u64(), Some(3));
+}
+
+#[test]
 fn ffmpeg_waits_for_completion_cancellation_or_deadline_without_polling() {
     use mornye_core::cancellation::{CancellationDomain, CancellationRegistry};
     for mode in [
