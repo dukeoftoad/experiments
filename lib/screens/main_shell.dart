@@ -142,6 +142,7 @@ class _MainShellState extends ConsumerState<MainShell>
   bool _safRepairDialogVisible = false;
   bool _usbVolumeWarningShown = false;
   StreamSubscription<String>? _shareSubscription;
+  StreamSubscription<String>? _shareTextSubscription;
   StreamSubscription<List<OpenAudioFile>>? _audioOpenSubscription;
   DateTime? _lastBackPress;
   late final PageBackSwipe _backSwipe = PageBackSwipe(_backNavigators);
@@ -456,6 +457,19 @@ class _MainShellState extends ConsumerState<MainShell>
       },
       cancelOnError: false,
     );
+
+    final pendingText = ShareIntentService().consumePendingText();
+    if (pendingText != null) _searchSharedText(pendingText);
+    _shareTextSubscription = ShareIntentService().sharedTextStream.listen(
+      _searchSharedText,
+    );
+  }
+
+  /// Text shared without a link is most likely a title, so search for it.
+  void _searchSharedText(String text) {
+    if (!mounted) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    ShellNavigationService.requestSearch(query: text);
   }
 
   Future<void> _openAudioFiles(List<OpenAudioFile> files) async {
@@ -554,6 +568,7 @@ class _MainShellState extends ConsumerState<MainShell>
     usbAudioStatus.removeListener(_onUsbAudioStatusChanged);
     ShellNavigationService.unregisterTabSelectionHandler(this);
     _shareSubscription?.cancel();
+    _shareTextSubscription?.cancel();
     _audioOpenSubscription?.cancel();
     _pageController.dispose();
     _tabJumpOpacity.dispose();
