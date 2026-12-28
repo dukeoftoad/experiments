@@ -233,14 +233,9 @@ class _ExpressiveMenuAnchorState<T extends Object>
     _entry = OverlayEntry(
       builder: (context) => themes.wrap(
         MaterialExpressiveScope(
-          // The popup draws its own scrollbar; the app's desktop scroll
-          // behavior would stack a second one beside it.
-          child: ScrollConfiguration(
-            behavior: ScrollConfiguration.of(
-              context,
-            ).copyWith(scrollbars: false),
-            child: popup,
-          ),
+          // The menu relies on the platform ScrollBehavior for its desktop
+          // scrollbar; M3E no longer paints an always-visible one itself.
+          child: popup,
         ),
       ),
     );
