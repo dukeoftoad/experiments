@@ -64,6 +64,12 @@ class DownloadItem {
   final bool preserveQualityVariant;
   final String networkDownloadFolder;
 
+  /// Direct Google Drive streaming: the item downloads toward a Drive
+  /// resumable upload session instead of device storage. Captured at
+  /// enqueue time, so a settings change mid-download never reroutes an
+  /// item that already started toward Drive.
+  final bool driveStream;
+
   const DownloadItem({
     required this.id,
     required this.track,
@@ -84,6 +90,7 @@ class DownloadItem {
     this.fromBatch = false,
     this.preserveQualityVariant = false,
     this.networkDownloadFolder = '',
+    this.driveStream = false,
   });
 
   DownloadItem copyWith({
@@ -106,6 +113,7 @@ class DownloadItem {
     bool? fromBatch,
     bool? preserveQualityVariant,
     String? networkDownloadFolder,
+    bool? driveStream,
   }) {
     return DownloadItem(
       id: id ?? this.id,
@@ -135,6 +143,7 @@ class DownloadItem {
           preserveQualityVariant ?? this.preserveQualityVariant,
       networkDownloadFolder:
           networkDownloadFolder ?? this.networkDownloadFolder,
+      driveStream: driveStream ?? this.driveStream,
     );
   }
 

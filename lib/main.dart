@@ -19,6 +19,8 @@ import 'package:mornye/models/library_database_models.dart';
 import 'package:mornye/models/settings.dart';
 import 'package:mornye/models/theme_settings.dart';
 import 'package:mornye/providers/download_queue_provider.dart';
+import 'package:mornye/providers/drive_upload_provider.dart';
+import 'package:mornye/services/drive/drive_stream_recovery.dart';
 import 'package:mornye/providers/extension_provider.dart';
 import 'package:mornye/providers/local_library_provider.dart';
 import 'package:mornye/providers/media_kinds_wiring.dart';
@@ -39,6 +41,7 @@ import 'package:mornye/services/background_favorites.dart';
 import 'package:mornye/services/desktop_deep_links.dart';
 import 'package:mornye/services/desktop_diagnostics.dart';
 import 'package:mornye/services/desktop_library_watcher.dart';
+import 'package:mornye/services/drive/drive_service.dart';
 import 'package:mornye/services/media_kit_playback_deck.dart';
 import 'package:mornye/services/link/desktop/link_desktop_host.dart';
 import 'package:mornye/services/link/desktop/link_phone_playback.dart';
@@ -927,6 +930,27 @@ class _EagerInitializationState extends ConsumerState<EagerInitialization>
     } catch (e) {
       debugPrint('Failed to initialize app services: $e');
     }
+    // The Drive session's Bearer-token hook and saved connection must
+    // exist before any browse, scan or stream of a `network://drive/…`
+    // source, or every request leaves unauthenticated and fails after a
+    // restart. Best-effort and quiet: a failed restore only leaves Drive
+    // disconnected, as the Cloud Storage page would show. The upload queue
+    // follows, so journaled pushes keep their "retried across restarts"
+    // promise without a visit to the Cloud Storage page. The direct
+    // streaming journal follows the same beat: interrupted transfers
+    // surface on the Cloud Storage page, and staging debris from hard
+    // kills is swept.
+    unawaited(
+      DriveService.instance
+          .initialize()
+          .then((_) {
+            ref.read(driveUploadQueueProvider);
+            return DriveStreamRecovery.instance.recover();
+          })
+          .catchError((Object error) {
+            _log.w('Could not restore the Google Drive session: $error');
+          }),
+    );
   }
 
   Future<void> _initializeExtensions() async {

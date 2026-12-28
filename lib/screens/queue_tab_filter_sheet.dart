@@ -63,6 +63,7 @@ extension _QueueTabFilterSheet on _QueueTabState {
                         (null, context.l10n.libraryFilterAll),
                         ('downloaded', context.l10n.libraryFilterDownloaded),
                         ('local', context.l10n.libraryFilterLocal),
+                        ('cloud', 'Cloud (Google Drive)'),
                         ('on-device', offlineDeviceFilterLabel(context)),
                       ])
                         AppChoiceChip(

@@ -4,25 +4,83 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mornye/l10n/supported_locales.dart';
 import 'package:mornye/models/unified_library_item.dart';
 import 'package:mornye/providers/download_queue_provider.dart';
+import 'package:mornye/providers/drive_upload_provider.dart';
 import 'package:mornye/providers/local_library_provider.dart';
 import 'package:mornye/providers/network_offline_provider.dart';
 import 'package:mornye/providers/settings_provider.dart';
+import 'package:mornye/services/drive/drive_api.dart';
+import 'package:mornye/services/drive/drive_service.dart';
 import 'package:mornye/services/link/features/link_save_offline.dart';
 import 'package:mornye/services/network_library_upload.dart';
 import 'package:mornye/services/network_storage_service.dart';
 import 'package:mornye/services/notification_service.dart';
 
-/// The saved connections that accept uploads. Invalidate it after a
-/// connection is added, edited or removed.
+/// Emits when the Google Drive session appears or goes — not on every
+/// upload-progress tick — so upload destination lists rebuild only when
+/// Drive actually starts or stops being a destination. The controller's
+/// onListen replays the current state, so a list built after the session
+/// was restored from storage still learns Drive is connected.
+final driveConnectionEventsProvider = StreamProvider<bool>((ref) {
+  bool? last;
+  late final StreamController<bool> controller;
+  void listener() {
+    final connected = DriveService.instance.connected;
+    if (last != null && connected == last) return;
+    last = connected;
+    controller.add(connected);
+  }
+
+  controller = StreamController<bool>.broadcast(
+    onListen: () {
+      // Whatever the state is right now, say it once.
+      last = null;
+      listener();
+    },
+  );
+  DriveService.instance.addListener(listener);
+  ref.onDispose(() {
+    DriveService.instance.removeListener(listener);
+    unawaited(controller.close());
+  });
+  return controller.stream;
+});
+
+/// The saved connections that accept uploads, plus Google Drive when its
+/// session lives — uploads land in the account's Mornye folder through the
+/// journal-backed Drive queue. Invalidate it after a connection is added,
+/// edited or removed, and when the Drive session changes.
 final networkUploadConnectionsProvider =
     FutureProvider<List<NetworkConnection>>((ref) async {
+      // Rebuild on Drive connect/disconnect; the value says nothing more.
+      await ref.watch(driveConnectionEventsProvider.future);
+      // The session restore is awaited so a list built before the restored
+      // session settled still reads the final connected state.
+      await DriveService.instance.initialize();
       final storage = ref.watch(networkOfflineStorageProvider);
-      return [
-        for (final connection in await storage.connections())
-          if (connection.writable && storage.virtualFor(connection.id) == null)
-            connection,
-      ];
+      final connections = <NetworkConnection>[];
+      for (final connection in await storage.connections()) {
+        if (connection.id == driveConnectionId) {
+          if (DriveService.instance.connected) connections.add(connection);
+          continue;
+        }
+        if (connection.writable && storage.virtualFor(connection.id) == null) {
+          connections.add(connection);
+        }
+      }
+      return connections;
     });
+
+/// The `network://drive/` destination marker: uploads go to the account's
+/// Mornye folder, wherever the songs were picked.
+final driveUploadFolder = NetworkStorageService.source(driveConnectionId, '');
+
+/// Whether [folder] sends the upload to Google Drive.
+bool isDriveUploadFolder(String folder) {
+  final uri = Uri.tryParse(folder);
+  return uri != null &&
+      uri.scheme == 'network' &&
+      uri.host == driveConnectionId;
+}
 
 final networkUploadProvider =
     NotifierProvider<NetworkUploadNotifier, NetworkUploadStatus?>(
@@ -87,6 +145,23 @@ class NetworkUploadNotifier extends Notifier<NetworkUploadStatus?> {
         'network_upload',
         title: l10n.networkUploading,
       );
+      if (isDriveUploadFolder(folder)) {
+        return await _uploadToDrive(
+          uploadable,
+          cancel,
+          onProgress: (progress) {
+            final now = DateTime.now();
+            final shown = state?.progress;
+            if (ref.mounted &&
+                (shown?.title != progress.title ||
+                    shown?.done != progress.done ||
+                    now.difference(lastProgressAt).inMilliseconds >= 120)) {
+              lastProgressAt = now;
+              state = NetworkUploadStatus(progress);
+            }
+          },
+        );
+      }
       // The folders downloads get on this device, from the songs' tags.
       final songs = await networkUploadSongs(
         uploadable,
@@ -141,6 +216,105 @@ class NetworkUploadNotifier extends Notifier<NetworkUploadStatus?> {
         _cancel = null;
       }
     }
+  }
+
+  /// Uploads to Google Drive through the journal-backed Drive queue: every
+  /// file keeps its place across restarts and failures, the Cloud Storage
+  /// page shows and retries it, and a finished push maps the track into the
+  /// cloud library with its Drive origin. Progress follows the queue's own
+  /// notifications — one file in flight at a time.
+  Future<NetworkUploadResult?> _uploadToDrive(
+    List<UnifiedLibraryItem> uploadable,
+    LinkOfflineCancel cancel, {
+    required void Function(LinkOfflineProgress progress) onProgress,
+  }) async {
+    final drive = DriveService.instance;
+    await drive.initialize();
+    if (!drive.connected) {
+      throw const DriveApiException('Google Drive is not connected');
+    }
+    final settings = ref.read(settingsProvider);
+    final downloadQueue = ref.read(downloadQueueProvider.notifier);
+    final songs = await networkUploadSongs(
+      uploadable,
+      folderFor: (item) => downloadQueue.libraryFolderFor(item, settings),
+    );
+    final queue = ref.read(driveUploadQueueProvider);
+    final accepted = await queue.enqueueBatch([
+      for (final song in songs)
+        (
+          localPath: song.path,
+          historyId: song.historyId,
+          fileName: song.fileName,
+        ),
+    ]);
+    // Paths the queue did not take on were uploaded before: they count as
+    // already there, like the SMB flow's name-taken skips.
+    var skipped = songs.length - accepted.length;
+    var saved = 0;
+    var failed = 0;
+    var cancelled = false;
+    if (accepted.isEmpty) {
+      final result = NetworkUploadResult(
+        saved: saved,
+        skipped: skipped,
+        failed: failed,
+        cancelled: false,
+      );
+      onProgress(
+        LinkOfflineProgress(done: songs.length, total: songs.length, title: ''),
+      );
+      return result;
+    }
+    final remaining = accepted.toSet();
+    final total = songs.length;
+    final completer = Completer<NetworkUploadResult>();
+    void listener() {
+      // One event per queue change; each path finishes exactly once, and
+      // removing it from [remaining] makes later events for it no-ops.
+      if (queue.lastFinishedPath case final path? when remaining.remove(path)) {
+        saved++;
+      }
+      if (queue.lastFailedPath case final path? when remaining.remove(path)) {
+        failed++;
+      }
+      if (completer.isCompleted) {
+        queue.removeListener(listener);
+        return;
+      }
+      if (cancel.cancelled && !cancelled) {
+        cancelled = true;
+        unawaited(queue.cancelBatch(remaining));
+        // The upload in flight still completes; its event empties what is
+        // left. Nothing running means nothing is left to wait for.
+        if (queue.current == null) remaining.clear();
+      }
+      onProgress(
+        LinkOfflineProgress(
+          done: saved + skipped + failed,
+          total: total,
+          title: queue.current?.fileName ?? '',
+          received: queue.currentProgress?.sent ?? 0,
+          size: queue.currentProgress?.total,
+        ),
+      );
+      if (remaining.isEmpty) {
+        queue.removeListener(listener);
+        completer.complete(
+          NetworkUploadResult(
+            saved: saved,
+            skipped: skipped,
+            failed: failed,
+            cancelled: cancelled,
+          ),
+        );
+      }
+    }
+
+    queue.addListener(listener);
+    // Drive state changes during the run keep the queue going on its own;
+    // this listener only follows the batch's paths to their end.
+    return completer.future;
   }
 
   /// Network Library folders that received files scan again, so the new

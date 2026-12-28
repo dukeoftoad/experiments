@@ -25,6 +25,7 @@ part 'network_storage_upload.dart';
 part 'network_storage_delete.dart';
 part 'network_storage_edit.dart';
 part 'network_storage_subsonic.dart';
+part 'network_storage_drive.dart';
 part 'network_storage_download.dart';
 
 typedef _SmbListingInput = ({
@@ -85,7 +86,7 @@ List<NetworkEntry> _hydrateNetworkEntriesInBackground(List<dynamic> entries) =>
         ),
     ];
 
-enum NetworkProtocol { smb, webdav, http, subsonic }
+enum NetworkProtocol { smb, webdav, http, subsonic, googleDrive }
 
 class NetworkListingException extends HttpException {
   const NetworkListingException()
@@ -107,9 +108,15 @@ class NetworkConnection {
     this.subsonicAuth = SubsonicAuth.saltedToken,
     this.apiKey = '',
     this.smbEncrypt = false,
+    this.driveFolderId,
   });
   final String id, name, address, username, password, domain;
   final NetworkProtocol protocol;
+
+  /// Google Drive only: the id of the "Mornye" folder this connection
+  /// browses. Set by the Drive service when it connects; it carries no
+  /// credential.
+  final String? driveFolderId;
 
   /// SMB only: require SMB3 encryption for the session.
   final bool smbEncrypt;
@@ -132,6 +139,8 @@ class NetworkConnection {
       'subsonicAuth': subsonicAuth.name,
       'apiKey': apiKey,
     },
+    if (protocol == NetworkProtocol.googleDrive && driveFolderId != null)
+      'driveFolderId': driveFolderId,
     if (trustedCertificateSha256 != null)
       'trustedCertificateSha256': trustedCertificateSha256,
   };
@@ -150,6 +159,7 @@ class NetworkConnection {
         ),
         apiKey: json['apiKey'] as String? ?? '',
         smbEncrypt: json['smbEncrypt'] as bool? ?? false,
+        driveFolderId: json['driveFolderId'] as String?,
       );
 
   void validate() {
@@ -362,6 +372,19 @@ class NetworkStorageService {
 
   /// Hosts that are not saved connections; set by their owner.
   NetworkVirtualSources? virtualSources;
+
+  /// Bearer access token for Google Drive requests; installed by the Drive
+  /// service when a session exists. Media reads, listings and uploads of
+  /// the `drive` connection carry it, and no other layer ever sees it. The
+  /// `force` flag demands a fresh token — for the one retry after Google
+  /// answered 401 to a request this hook had already signed.
+  Future<String> Function({bool force})? driveAccessToken;
+
+  /// Whether the Drive session's granted scopes can read the whole
+  /// account, installed by the Drive service. A session granted before the
+  /// broadened scope would browse to a silently empty Drive; when this says
+  /// no, listings fail with an actionable reconnect message instead.
+  bool Function()? driveCanBrowse;
 
   /// Connections known to be out of reach, with when a probe last failed.
   final _unreachable = <String, DateTime?>{};
@@ -717,6 +740,53 @@ class NetworkStorageService {
     return 'http://127.0.0.1:${server.port}/$token';
   }
 
+  /// Lists one Drive folder over the shared authenticated transport: the
+  /// account's whole Drive root for the connection root — where the user's
+  /// music lives — or the folder whose id the path's last segment carries for
+  /// any subfolder. Entries extend [path] with `<fileId>~<fileName>`
+  /// segments (directories end with '/'), so browsing, the Library scan and
+  /// playback share one path model and the scan walks Drive folders exactly
+  /// as it walks SMB and WebDAV ones.
+  Future<List<NetworkEntry>> _listDrive(
+    NetworkConnection c,
+    String path,
+  ) async {
+    if (driveCanBrowse != null && !driveCanBrowse!()) {
+      throw const HttpException(
+        'Reconnect Google Drive to grant whole-account access',
+      );
+    }
+    final folderId = path.isEmpty ? 'root' : driveFileIdOf(path);
+    if (folderId == null || folderId.isEmpty) {
+      throw const HttpException('Google Drive folder is unavailable');
+    }
+    final entries = <NetworkEntry>[];
+    String? pageToken;
+    do {
+      final response = await _request(
+        _readClient(c),
+        c,
+        'GET',
+        driveListQuery(folderId, pageToken),
+      );
+      if (response.statusCode != HttpStatus.ok) {
+        await _discardResponse(response);
+        throw HttpException('Server returned ${response.statusCode}');
+      }
+      final bytes = BytesBuilder();
+      await for (final chunk in response.timeout(timeout)) {
+        bytes.add(chunk);
+        if (bytes.length > 8 * 1024 * 1024) {
+          throw const HttpException('Directory listing is too large');
+        }
+      }
+      final page = parseDriveListing(path, bytes.takeBytes());
+      entries.addAll(page.entries);
+      pageToken = page.nextPageToken;
+    } while (pageToken != null && entries.length < 5000);
+    return _sorted(entries);
+  }
+
   Future<HttpServer> _bindProxy() =>
       HttpServer.bind(InternetAddress.loopbackIPv4, 0).then((server) {
         server.listen((request) => unawaited(_serve(request)));
@@ -867,6 +937,7 @@ class NetworkStorageService {
     File? upload,
     void Function()? checkpoint,
     void Function(int)? progress,
+    bool driveAuthRefreshed = false,
   }) async {
     await _ensureAccess(uri);
     NetworkCertificateException? rejectedCertificate;
@@ -911,6 +982,14 @@ class NetworkStorageService {
         HttpHeaders.authorizationHeader,
         'Basic ${base64Encode(utf8.encode('${c.username}:${c.password}'))}',
       );
+    }
+    if (c.protocol == NetworkProtocol.googleDrive) {
+      final token = await driveAccessToken?.call() ?? '';
+      if (token.isEmpty) {
+        request.abort();
+        throw const HttpException('Google Drive is not connected');
+      }
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
     }
     if (range != null) request.headers.set(HttpHeaders.rangeHeader, range);
     headers.forEach(request.headers.set);
@@ -1006,7 +1085,43 @@ class NetworkStorageService {
         davDepth: davDepth,
         directoryListing: directoryListing,
         redirects: redirects + 1,
+        driveAuthRefreshed: driveAuthRefreshed,
       );
+    }
+    // A Drive 401 usually means the access token died mid-flight — revoked,
+    // or expiry racing the proactive refresh. Force one fresh token and
+    // replay the request; a second 401 (or a refused refresh) surfaces as
+    // the error it is, instead of failing playback and every folder listing
+    // until the next sign-in.
+    if (c.protocol == NetworkProtocol.googleDrive &&
+        response.statusCode == HttpStatus.unauthorized &&
+        !driveAuthRefreshed) {
+      await _discardResponse(response);
+      // The forced refresh failing (a revoked session disconnects) falls
+      // through to the 401; the replayed request keeps its own errors.
+      String? fresh;
+      try {
+        fresh = await driveAccessToken?.call(force: true);
+      } catch (_) {}
+      if (fresh != null && fresh.isNotEmpty) {
+        return await _request(
+          client,
+          c,
+          method,
+          uri,
+          range: range,
+          dav: dav,
+          davDepth: davDepth,
+          directoryListing: directoryListing,
+          redirects: redirects,
+          headers: headers,
+          upload: upload,
+          checkpoint: checkpoint,
+          progress: progress,
+          driveAuthRefreshed: true,
+        );
+      }
+      throw const HttpException('Server returned 401');
     }
     return response;
   }
@@ -1030,6 +1145,9 @@ class NetworkStorageService {
       } finally {
         client.close();
       }
+    }
+    if (c.protocol == NetworkProtocol.googleDrive) {
+      return _listDrive(c, path);
     }
     final target = networkTarget(c, path);
     if (c.protocol == NetworkProtocol.smb) {
@@ -1390,6 +1508,8 @@ class NetworkStorageService {
   }) async {
     final target = c.protocol == NetworkProtocol.subsonic
         ? _subsonicMediaTarget(c, path)
+        : c.protocol == NetworkProtocol.googleDrive
+        ? driveMediaTarget(path)
         : networkTarget(c, path);
     if (c.protocol == NetworkProtocol.smb) {
       final smb = await _smb(c, target, shared: true);
@@ -1651,7 +1771,9 @@ class NetworkStorageService {
 }
 
 String _networkFileName(NetworkConnection connection, String path) =>
-    networkTarget(connection, path).pathSegments.lastOrNull ?? '';
+    connection.protocol == NetworkProtocol.googleDrive
+    ? driveEntryName(path)
+    : networkTarget(connection, path).pathSegments.lastOrNull ?? '';
 
 String networkContentType(String name) =>
     switch (name.split('.').last.toLowerCase()) {

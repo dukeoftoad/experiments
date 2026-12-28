@@ -62,6 +62,8 @@ NetworkStorageError classifyNetworkStorageError(Object error) {
       message.contains('password_must_change') ||
       message.contains('password_expired') ||
       message.contains('account_disabled') ||
+      message.contains('google drive is not connected') ||
+      message.contains('reconnect google drive') ||
       message == 'server returned 401') {
     return NetworkStorageError.authentication;
   }

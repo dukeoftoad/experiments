@@ -50,6 +50,7 @@ class NetworkUploadSong {
     required this.title,
     required this.relativeDir,
     required this.fileName,
+    this.historyId,
   });
 
   /// A path, or a `content://` URI under Android's storage access.
@@ -60,6 +61,11 @@ class NetworkUploadSong {
   /// arrange a download of the song; empty for the chosen folder itself.
   final String relativeDir;
   final String fileName;
+
+  /// The download-history row behind the song, when one exists — the Google
+  /// Drive upload claims the file's cloud origin on it, so the track keeps
+  /// streaming from Drive after its device copy is cleared.
+  final String? historyId;
 }
 
 /// The songs of [items] stored on this device, once each by file.
@@ -86,6 +92,7 @@ Future<List<NetworkUploadSong>> networkUploadSongs(
       title: item.trackName,
       relativeDir: await folderFor(item),
       fileName: networkUploadFileName(item),
+      historyId: item.historyItem?.id,
     ),
 ];
 

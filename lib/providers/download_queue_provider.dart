@@ -7,6 +7,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:mornye/services/network_download_staging.dart';
+import 'package:mornye/services/drive/drive_service.dart';
+import 'package:mornye/services/drive_stream_staging.dart';
+import 'package:mornye/models/download_destination.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mornye/models/download_item.dart';
@@ -16,6 +19,8 @@ import 'package:mornye/models/track.dart';
 import 'package:mornye/models/unified_library_item.dart';
 import 'package:mornye/providers/settings_provider.dart';
 import 'package:mornye/providers/download_lyrics_translation_provider.dart';
+import 'package:mornye/providers/drive_upload_provider.dart';
+import 'package:mornye/providers/drive_stream_download_provider.dart';
 import 'package:mornye/providers/extension_provider.dart';
 import 'package:mornye/providers/player_motion_artwork_provider.dart';
 import 'package:mornye/providers/download_verification_retry_guard.dart';
@@ -751,6 +756,21 @@ class DownloadQueueNotifier extends Notifier<DownloadQueueState> {
     );
   }
 
+  /// Whether a new queue item should stream straight into Google Drive.
+  /// Resolved once, at enqueue time, so a settings change mid-download
+  /// never reroutes an item that already started toward Drive — and an
+  /// item interrupted mid-stream keeps resuming toward the same
+  /// destination on Restart and Retry.
+  bool _downloadsStreamToDrive(AppSettings settings) {
+    final drive = DriveService.instance;
+    return resolveDownloadDestination(
+          networkDownloadFolder: settings.networkDownloadFolder,
+          driveDirectStreaming: drive.directStreamingDownloads,
+          driveConnected: drive.connected,
+        ) ==
+        DownloadDestination.googleDrive;
+  }
+
   String addToQueue(
     Track track,
     String service, {
@@ -766,6 +786,7 @@ class DownloadQueueNotifier extends Notifier<DownloadQueueState> {
 
     final takenIds = state.items.map((item) => item.id).toSet();
     final id = _newQueueItemId(track, takenIds: takenIds);
+    final driveStream = _downloadsStreamToDrive(settings);
     final item = DownloadItem(
       id: id,
       track: queuedDownloadTrack(track),
@@ -775,7 +796,8 @@ class DownloadQueueNotifier extends Notifier<DownloadQueueState> {
       playlistName: playlistName,
       playlistPosition: playlistPosition,
       preserveQualityVariant: keepBoth || settings.allowQualityVariants,
-      networkDownloadFolder: settings.networkDownloadFolder,
+      networkDownloadFolder: driveStream ? '' : settings.networkDownloadFolder,
+      driveStream: driveStream,
     );
 
     state = state.copyWith(items: [...state.items, item]);
@@ -794,6 +816,7 @@ class DownloadQueueNotifier extends Notifier<DownloadQueueState> {
     if (tracks.isEmpty) return;
     final settings = ref.read(settingsProvider);
     final normalizedService = _normalizeQueuedService(service);
+    final driveStream = _downloadsStreamToDrive(settings);
     final takenIds = state.items.map((item) => item.id).toSet();
     final newItems = <DownloadItem>[];
     for (final track in tracks) {
@@ -806,7 +829,10 @@ class DownloadQueueNotifier extends Notifier<DownloadQueueState> {
           service: normalizedService,
           createdAt: DateTime.now(),
           preserveQualityVariant: settings.allowQualityVariants,
-          networkDownloadFolder: settings.networkDownloadFolder,
+          networkDownloadFolder: driveStream
+              ? ''
+              : settings.networkDownloadFolder,
+          driveStream: driveStream,
         ),
       );
     }
@@ -847,6 +873,7 @@ class DownloadQueueNotifier extends Notifier<DownloadQueueState> {
     if (batches.isEmpty) return;
     final settings = ref.read(settingsProvider);
     String? normalizedService;
+    final driveStream = _downloadsStreamToDrive(settings);
     final takenIds = state.items.map((item) => item.id).toSet();
     final newItems = <DownloadItem>[];
     for (final batch in batches) {
@@ -879,7 +906,10 @@ class DownloadQueueNotifier extends Notifier<DownloadQueueState> {
                 (shouldAssignPlaylistPositions ? index + 1 : null),
             fromBatch: fromBatch,
             preserveQualityVariant: settings.allowQualityVariants,
-            networkDownloadFolder: settings.networkDownloadFolder,
+            networkDownloadFolder: driveStream
+                ? ''
+                : settings.networkDownloadFolder,
+            driveStream: driveStream,
           ),
         );
       }
@@ -939,6 +969,7 @@ class DownloadQueueNotifier extends Notifier<DownloadQueueState> {
     if (status == DownloadStatus.completed &&
         current.status != DownloadStatus.completed) {
       _translateLyricsOf(next);
+      _pushCompletedDownloadToDrive(next);
     }
 
     if (Platform.isAndroid && status == DownloadStatus.finalizing) {
@@ -973,6 +1004,26 @@ class DownloadQueueNotifier extends Notifier<DownloadQueueState> {
       source: source,
       title: item.track.name,
       artist: item.track.artistName,
+    ));
+  }
+
+  /// Hands a finished download to Google Drive while Auto-push is on. The
+  /// push happens after the queue, journal-durable and retried; a failure
+  /// never marks the download itself as failed.
+  void _pushCompletedDownloadToDrive(DownloadItem item) {
+    final source = item.filePath;
+    if (source == null || source.isEmpty || source.startsWith('network://')) {
+      return;
+    }
+    // The name is known here for path downloads; a storage document's
+    // name comes from its history row at upload time.
+    final name = source.startsWith('content://')
+        ? null
+        : source.split(RegExp(r'[\\/]')).last;
+    ref.read(driveUploadQueueProvider).enqueue((
+      localPath: source,
+      historyId: item.id,
+      fileName: name,
     ));
   }
 

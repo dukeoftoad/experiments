@@ -206,10 +206,15 @@ extension _QueueTabItemWidgets on _QueueTabState {
                 ),
               ],
               if (item.status == DownloadStatus.finalizing &&
-                  item.preparationStage == 'network_upload') ...[
+                  (item.preparationStage == 'network_upload' ||
+                      item.preparationStage == 'drive_upload')) ...[
                 const SizedBox(height: 4),
+                // Direct-streaming transfers say Google Drive, their real
+                // destination; English until the l10n follow-up lands,
+                // like the Cloud Storage page.
                 Text(
-                  '${context.l10n.networkUploading}${item.bytesTotal > 0 ? ' • ${(100 * item.bytesReceived / item.bytesTotal).round()}%' : ''}',
+                  '${item.preparationStage == 'drive_upload' ? 'Uploading to Google Drive' : context.l10n.networkUploading}'
+                  '${item.bytesTotal > 0 ? ' • ${(100 * item.bytesReceived / item.bytesTotal).round()}%' : ''}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(

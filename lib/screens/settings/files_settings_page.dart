@@ -19,6 +19,8 @@ import 'package:device_info_plus/device_info_plus.dart';
 import 'package:mornye/controllers/clickable_metadata.dart';
 import 'package:mornye/l10n/l10n.dart';
 import 'package:mornye/screens/network_storage_screen.dart';
+import 'package:mornye/screens/drive/cloud_storage_screen.dart';
+import 'package:mornye/services/drive/drive_service.dart';
 import 'package:mornye/models/settings.dart';
 import 'package:mornye/providers/download_queue_provider.dart';
 import 'package:mornye/providers/local_library_provider.dart';
@@ -165,6 +167,28 @@ class _FilesSettingsPageState extends ConsumerState<FilesSettingsPage> {
                     (_) => const NetworkStorageScreen(),
                   ),
                   showDivider: settings.networkDownloadFolder.isNotEmpty,
+                ),
+                // Direct Google Drive streaming: the third destination,
+                // managed on the Cloud Storage page beside its account.
+                // English until the l10n follow-up lands, like that page.
+                ListenableBuilder(
+                  listenable: DriveService.instance,
+                  builder: (context, _) {
+                    final drive = DriveService.instance;
+                    return SettingsItem(
+                      icon: Icons.cloud_outlined,
+                      title: 'Direct Google Drive streaming',
+                      subtitle: !drive.directStreamingDownloads
+                          ? 'Stream new downloads straight to Drive'
+                          : drive.connected
+                          ? 'On — new downloads go straight to Drive'
+                          : 'On, but Google Drive is signed out',
+                      onTap: () => pushPage<void>(
+                        context,
+                        (_) => const CloudStorageScreen(),
+                      ),
+                    );
+                  },
                 ),
                 if (settings.networkDownloadFolder.isNotEmpty)
                   SettingsItem(
