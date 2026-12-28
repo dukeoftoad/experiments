@@ -18,6 +18,12 @@ use std::{
 };
 
 const BLOCK: u64 = 256 * 1024;
+// Read larger contiguous sections from the share in fewer range requests.
+const MAX_BLOCK: u64 = 2 << 20;
+const SLACK: u64 = 64 * 1024;
+// Seek to trailing tags without fetching the audio before them.
+const TAIL: u64 = 16 * 1024;
+const MAX_HELD_BYTES: usize = 8 << 20;
 const MAX_BYTES: usize = 16 * 1024 * 1024;
 const MAX_REQUESTS: usize = 80;
 const DEADLINE: Duration = Duration::from_secs(20);
@@ -381,7 +387,7 @@ impl<'a> RangeReader<'a> {
             transferred: 0,
             blocks: VecDeque::new(),
         };
-        reader.fetch(0).map_err(|e| e.to_string())?;
+        reader.fetch(0, BLOCK).map_err(|e| e.to_string())?;
         Ok(reader)
     }
 
@@ -396,13 +402,20 @@ impl<'a> RangeReader<'a> {
         Ok(())
     }
 
-    fn fetch(&mut self, offset: u64) -> io::Result<()> {
+    /// The held block with the byte at `position`.
+    fn held(&self) -> Option<&(u64, Vec<u8>)> {
+        self.blocks
+            .iter()
+            .find(|(start, bytes)| (*start..*start + bytes.len() as u64).contains(&self.position))
+    }
+
+    fn fetch(&mut self, offset: u64, length: u64) -> io::Result<()> {
         self.check_budget()?;
         self.requests += 1;
         let end = if self.size == 0 {
-            offset + BLOCK - 1
+            offset + length - 1
         } else {
-            (offset + BLOCK - 1).min(self.size - 1)
+            (offset + length - 1).min(self.size - 1)
         };
         let request = HttpRequest {
             url: self.url.clone(),
@@ -483,8 +496,12 @@ impl<'a> RangeReader<'a> {
             count += n;
             self.transferred += n;
         }
-        if self.blocks.len() >= 32 {
-            self.blocks.pop_front();
+        let mut held = bytes.len();
+        held += self.blocks.iter().map(|(_, b)| b.len()).sum::<usize>();
+        while held > MAX_HELD_BYTES
+            && let Some((_, oldest)) = self.blocks.pop_front()
+        {
+            held -= oldest.len();
         }
         self.blocks.push_back((offset, bytes));
         Ok(())
@@ -497,19 +514,15 @@ impl Read for RangeReader<'_> {
             return Ok(0);
         }
         self.check_budget()?;
-        let block = self.position / BLOCK * BLOCK;
-        if !self.blocks.iter().any(|(start, _)| *start == block) {
-            self.fetch(block)?;
+        if self.held().is_none() {
+            let start = self.position.min(self.size.saturating_sub(TAIL));
+            let wanted = output.len() as u64 + SLACK;
+            self.fetch(start, wanted.clamp(BLOCK, MAX_BLOCK))?;
         }
-        let (_, bytes) = self
-            .blocks
-            .iter()
-            .find(|(start, _)| *start == block)
-            .expect("fetched block");
-        let index = (self.position - block) as usize;
-        if index >= bytes.len() {
+        let Some((start, bytes)) = self.held() else {
             return Err(io::Error::other("incomplete metadata range"));
-        }
+        };
+        let index = (self.position - start) as usize;
         let count = output.len().min(bytes.len() - index);
         output[..count].copy_from_slice(&bytes[index..index + count]);
         self.position += count as u64;
@@ -878,6 +891,22 @@ mod tests {
         assert_eq!(tags["lyrics"], "[00:01.00]Tail lyrics");
         assert!(fixture.bytes.load(Ordering::Relaxed) < 1024 * 1024);
     }
+    #[test]
+    fn reads_in_any_order_and_keeps_a_bounded_range_cache() {
+        let data: Vec<u8> = (0..(12 << 20)).map(|i| (i % 251) as u8).collect();
+        let fixture = Fixture::new(data.clone(), true);
+        let mut reader = RangeReader::new(&fixture.url, &|| Ok(())).unwrap();
+        let length = 2 << 20;
+        for offset in [0, 2 << 20, 4 << 20, 6 << 20, 8 << 20, 10 << 20, 0] {
+            let mut bytes = vec![0; length];
+            reader.seek(SeekFrom::Start(offset as u64)).unwrap();
+            reader.read_exact(&mut bytes).unwrap();
+            assert_eq!(bytes, data[offset..offset + length], "at {offset}");
+            let held: usize = reader.blocks.iter().map(|(_, bytes)| bytes.len()).sum();
+            assert!(held <= MAX_HELD_BYTES, "{held} bytes held");
+        }
+    }
+
     #[test]
     fn rejects_non_proxy_urls_and_large_servers_without_ranges() {
         for url in [
