@@ -183,7 +183,13 @@ fetch_btbn() {
   rm -rf "$WORK_DIR/extract"
   mkdir -p "$WORK_DIR/extract"
   if [[ "$ext" == "zip" ]]; then
-    unzip -q "$WORK_DIR/$asset" -d "$WORK_DIR/extract"
+    if command -v unzip >/dev/null 2>&1; then
+      unzip -q "$WORK_DIR/$asset" -d "$WORK_DIR/extract"
+    else
+      # Git for Windows ships tar.exe even on runners without the separate
+      # unzip utility; bsdtar can extract ZIP archives directly.
+      tar -xf "$WORK_DIR/$asset" -C "$WORK_DIR/extract"
+    fi
   else
     tar -xJf "$WORK_DIR/$asset" -C "$WORK_DIR/extract"
   fi
