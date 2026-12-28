@@ -188,6 +188,22 @@ class NetworkPlaybackCache {
     return root != null && p.isWithin(root, path);
   }
 
+  /// Waits for index writes already queued by this cache to finish.
+  ///
+  /// This does not wait for downloads that are still in progress; it only
+  /// drains persistence work scheduled by loading, lookup, and completed
+  /// downloads. It is useful when a caller is about to replace or remove the
+  /// cache directory.
+  Future<void> flush() async {
+    final loading = _loading;
+    if (loading != null) await loading;
+    while (true) {
+      final saving = _saving;
+      await saving;
+      if (identical(saving, _saving)) return;
+    }
+  }
+
   /// The complete copy of [source], or null when there is none yet or the
   /// server reports that its file changed.
   Future<String?> lookup(String source) async {
