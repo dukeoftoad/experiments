@@ -141,41 +141,12 @@ extension _MainShellStartupPrompts on _MainShellState {
   }
 
   Future<bool> _checkForUpdates() async {
-    _hasCheckedUpdate = true;
     // Automatic startup update prompts and forced updates are disabled.
     return false;
   }
 
   Future<void> _checkAppAnnouncement() async {
-    _hasCheckedAppAnnouncement = true;
     // Upstream remote announcement popups are disabled.
-  }
-
-  /// The pages a message of the server can open. Its texts use these names,
-  /// so a name stays once a version with it is out.
-  Map<String, VoidCallback> _announcementPages() {
-    VoidCallback open(Future<void> Function(BuildContext context) push) => () {
-      final navigator = _navigatorForTab(_currentIndex);
-      if (navigator != null) unawaited(push(navigator.context));
-    };
-    VoidCallback screen(Widget page) =>
-        open((context) => pushPage<void>(context, (_) => page));
-    VoidCallback settings(SettingsPart part) => open(
-      (context) => openSettingsPart(
-        context,
-        part,
-        page: (_) => MornyeSettingsTheme(child: settingsPartPage(part)),
-      ),
-    );
-    return {
-      'donate': screen(const DonatePage()),
-      'statistics': screen(const ListeningStatisticsScreen()),
-      'extensions': settings(SettingsPart.extensions),
-      'appearance': settings(SettingsPart.theme),
-      'downloads': settings(SettingsPart.quality),
-      'folders': settings(SettingsPart.folders),
-      'backup': settings(SettingsPart.backup),
-    };
   }
 
   static const _safMigrationPromptStore = SafMigrationPromptStore();
