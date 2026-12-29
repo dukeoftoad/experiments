@@ -1,0 +1,374 @@
+name: APK Release
+
+# Builds the Android release APK for arm64-v8a only (modern devices — the
+# split APK every phone since roughly 2016 runs) — Lite: no Discord SDK —
+# and publishes it as a GitHub Release. Independent of the full release.yml
+# pipeline, which requires iOS signing and the encrypted Discord SDK
+# passphrase secrets. The signing material is provided via the standard
+# signing secrets (KEYSTORE_BASE64 / KEY_ALIAS / KEYSTORE_PASSWORD /
+# KEY_PASSWORD).
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release tag (e.g., v1.0.0)"
+        required: true
+        default: "v1.0.0"
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+# One release build per tag: re-releasing a tag (delete tag → re-tag) can
+# race a still-running build of the old commit; the newest run must win and
+# publish, the stale one must not overwrite its release assets.
+concurrency:
+  group: apk-release-${{ github.event_name == 'workflow_dispatch' && github.event.inputs.version || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  get-version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      is_prerelease: ${{ steps.version.outputs.is_prerelease }}
+    steps:
+      - name: Get version
+        id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            VERSION="$INPUT_VERSION"
+          else
+            VERSION="${GITHUB_REF#refs/tags/}"
+          fi
+          if [[ ! "$VERSION" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid release version" >&2
+            exit 1
+          fi
+          printf 'version=%s\n' "$VERSION" >> "$GITHUB_OUTPUT"
+          VERSION_LOWER=$(echo "$VERSION" | tr '[:upper:]' '[:lower:]')
+          case "$VERSION_LOWER" in
+            *-preview*|*-beta*|*-rc*|*-alpha*) echo "is_prerelease=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "is_prerelease=false" >> "$GITHUB_OUTPUT" ;;
+          esac
+
+  build-apk:
+    runs-on: ubuntu-latest
+    needs: get-version
+    steps:
+      - name: Free disk space
+        run: |
+          # Remove large unused tools (~15GB total) to keep the heavy
+          # Flutter + NDK + Rust build within the runner disk budget.
+          sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /opt/ghc
+          sudo rm -rf /opt/hostedtoolcache/CodeQL
+          sudo rm -rf /usr/local/share/boost
+          sudo rm -rf /usr/share/swift
+          sudo rm -rf /usr/local/.ghcup
+          df -h
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Java
+        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        with:
+          distribution: "temurin"
+          java-version: "25"
+
+      - name: Activate pinned Rust toolchain
+        working-directory: rust_backend
+        run: rustup show
+
+      - name: Install Rust binding generator dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libclang-dev
+
+      # The cargo build of the mobile backend for Android is the longest
+      # step of the release; reusing the target dir across runs cuts the
+      # rebuild down to the crates the tag actually changed. Keyed on the
+      # build script too — linker and bindgen env changes are build inputs.
+      - name: Cache Cargo registry and build output
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust_backend/target
+          key: cargo-${{ runner.os }}-rust-android-${{ hashFiles('rust_backend/rust-toolchain.toml', 'scripts/build_rust_backend.sh') }}-${{ hashFiles('rust_backend/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-rust-android-${{ hashFiles('rust_backend/rust-toolchain.toml', 'scripts/build_rust_backend.sh') }}-
+
+      - name: Cache Gradle
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: gradle-public-dependencies-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: gradle-public-dependencies-${{ runner.os }}-
+
+      - name: Cache Android NDK
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            /usr/local/lib/android/sdk/ndk/30.0.16248370
+            /usr/local/lib/android/sdk/ndk/28.2.13676358
+          key: ndk-30.0.16248370-28.2.13676358
+
+      - name: Install Android SDK & NDK
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+
+          # Install NDK r30 (supports 16KB page size for Android 15+) and the
+          # NDK a Flutter plugin layer requests at Gradle time. Pre-installing
+          # both keeps the Gradle build off the network: a mid-build NDK
+          # download failed once with a transient "Premature EOF".
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "ndk;30.0.16248370" \
+            "ndk;28.2.13676358" \
+            "platforms;android-37.0" \
+            "build-tools;37.0.0" \
+            "cmake;4.1.2"
+
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: "stable"
+          flutter-version-file: .fvmrc
+          cache: true
+
+      - name: Cache pub dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.pub-cache
+          key: pub-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
+          restore-keys: pub-${{ runner.os }}-
+
+      - name: Get Flutter dependencies
+        run: |
+          flutter pub get
+          dart scripts/gen_l10n.dart
+
+      # --lite excludes the Discord Social SDK, which ships only as an
+      # encrypted third-party archive in upstream. MORNYE_RUST_ANDROID_ABIS
+      # pins the build to arm64-v8a alone: one APK, one architecture, for
+      # modern devices. Flutter UI, Rust audio backend, Google Drive
+      # integration — everything else is identical to the production build.
+      - name: Build release APK (arm64)
+        env:
+          MORNYE_DISCORD_SDK: "0"
+          MORNYE_RUST_ANDROID_ABIS: arm64-v8a
+          LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          LASTFM_API_SECRET: ${{ secrets.LASTFM_API_SECRET }}
+        run: |
+          bash scripts/build_android.sh --lite --target lib/main.dart \
+            --dart-define="LASTFM_API_KEY=$LASTFM_API_KEY" \
+            --dart-define="LASTFM_API_SECRET=$LASTFM_API_SECRET"
+          ls -la build/app/outputs/flutter-apk/
+
+      - name: Sign and verify release APK (V1_V2_V3_V4)
+        env:
+          VERSION: ${{ needs.get-version.outputs.version }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${KEYSTORE_BASE64:?Missing KEYSTORE_BASE64}"
+          : "${KEY_ALIAS:?Missing KEY_ALIAS}"
+          : "${KEYSTORE_PASSWORD:?Missing KEYSTORE_PASSWORD}"
+          export KEY_PASSWORD="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+
+          umask 077
+          signing_dir="$(mktemp -d "$RUNNER_TEMP/mornye-signing.XXXXXX")"
+          trap 'rm -rf "$signing_dir"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$signing_dir/release.jks"
+          apksigner="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          apk_dir=build/app/outputs/flutter-apk
+
+          for target in arm64-v8a:arm64; do
+            abi="${target%%:*}"
+            label="${target##*:}"
+            apk="$apk_dir/Mornye-${VERSION}-${label}.apk"
+            "$apksigner" sign \
+              --ks "$signing_dir/release.jks" \
+              --ks-key-alias "$KEY_ALIAS" \
+              --ks-pass env:KEYSTORE_PASSWORD \
+              --key-pass env:KEY_PASSWORD \
+              --v1-signing-enabled true \
+              --v2-signing-enabled true \
+              --v3-signing-enabled true \
+              --v4-signing-enabled true \
+              --out "$apk" "$apk_dir/app-${abi}-release.apk"
+
+            # V4 is written beside the APK as "$apk.idsig" for incremental
+            # ADB installs; normal installs keep using V1-V3 inside the APK.
+            if [ ! -s "$apk.idsig" ]; then
+              echo "ERROR: APK signature V4 file was not created: $apk.idsig" >&2
+              exit 1
+            fi
+
+            "$apksigner" verify "$apk"
+            report="$("$apksigner" verify --verbose --print-certs --min-sdk-version 21 \
+              --v4-signature-file "$apk.idsig" "$apk")"
+            for scheme in 1 2 3 4; do
+              if ! grep -Eq "Verified using v${scheme} scheme.*: true" <<< "$report"; then
+                echo "ERROR: APK signature V${scheme} did not verify: $apk" >&2
+                exit 1
+              fi
+            done
+            if grep -qi "Android Debug" <<< "$report"; then
+              echo "ERROR: Refusing to publish a debug-signed APK" >&2
+              exit 1
+            fi
+            printf '%s\n' "$report" | grep -E '^Verifies$|^Verified using v[1234] scheme|certificate SHA-256 digest:'
+          done
+
+      - name: Audit signed Rust APK before upload
+        env:
+          VERSION: ${{ needs.get-version.outputs.version }}
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_check_backend_apk.py'
+          apk_dir=build/app/outputs/flutter-apk
+          python3 scripts/check_backend_apk.py "$apk_dir/Mornye-${VERSION}-arm64.apk" \
+            --backend rust --abis arm64-v8a
+          "$ANDROID_HOME/build-tools/37.0.0/zipalign" -c -P 16 4 \
+            "$apk_dir/Mornye-${VERSION}-arm64.apk"
+          (cd "$apk_dir" && sha256sum Mornye-*.apk > SHA256SUMS.txt)
+
+      - name: Record Android symbol provenance
+        run: |
+          test -s build/symbols/android/app.android-arm64.symbols
+          test -s build/app/outputs/mapping/release/mapping.txt
+          git rev-parse HEAD > build/symbols/android/commit.txt
+          sha256sum build/app/outputs/flutter-apk/Mornye-*.apk > build/symbols/android/apk-sha256.txt
+
+      - name: Retain Android debug symbols
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-symbols-${{ needs.get-version.outputs.version }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          retention-days: 90
+          path: |
+            build/symbols/android/
+            build/app/outputs/mapping/release/mapping.txt
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-apk
+          if-no-files-found: error
+          path: |
+            build/app/outputs/flutter-apk/Mornye-*.apk
+            build/app/outputs/flutter-apk/SHA256SUMS.txt
+
+  create-release:
+    runs-on: ubuntu-latest
+    needs: [get-version, build-apk]
+    if: ${{ !cancelled() && needs.build-apk.result == 'success' }}
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download APK artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-apk
+          path: ./release
+
+      - name: Verify downloaded artifacts
+        run: |
+          cd release
+          sha256sum --check SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Prepare release body
+        env:
+          VERSION: ${{ needs.get-version.outputs.version }}
+        run: |
+          cat > /tmp/release_body.txt << FOOTER
+          # Mornye ${VERSION}
+
+          Release of Mornye with the **Google Drive Cloud Storage integration**:
+          auto-push of finished downloads to a Drive "Mornye" folder and
+          stream-back playback of tracks whose local copy is gone, alongside
+          SMB, WebDAV, HTTP/HTTPS and Subsonic sources — now with **True
+          Direct Streaming to Google Drive**.
+
+          ### Direct streaming downloads
+
+          - **New downloads can transfer straight into Drive** — no local
+            audio file is kept. The download runs its full native pipeline
+            (verification, decryption, conversion, tag embedding) into an
+            app-private staging directory, streams into a Google resumable
+            upload session in 8 MiB chunks, and the staged copy is deleted
+            the moment Drive confirms the final byte.
+          - **Interruptions resume from Drive's own confirmed bytes**: the
+            transfer journal (with session URIs held in the platform secure
+            store) records every confirmed chunk, so an app killed
+            mid-upload continues where it left off instead of starting
+            over. An expired session restarts cleanly, and the
+            same-name/same-size reconciliation keeps retries from ever
+            duplicating a file.
+          - **The track lands in Downloads pointing at the cloud**: the
+            history row's source is the Drive file itself, so playback
+            streams from Drive through the same loopback proxy the other
+            network sources use, and the Library's Cloud filter lists it
+            from the first moment.
+          - **Per-chunk reliability**: every chunk is signed with a fresh
+            token (a 401 mid-stream refreshes once and continues),
+            retryable failures back off and retry per chunk, and a
+            five-minute chunk timeout bounds stalled requests.
+          - Turn it on in Settings → Cloud Storage ("Direct streaming
+            downloads") or from Settings → Files → Download Location; it
+            takes over the download destination, so Auto-push (now
+            redundant) switches itself off. Turning it off restores the
+            previous destination for new downloads — nothing already in
+            Drive is touched.
+          - Also carried: the retry card's own journal reason, named
+            upload queue lines, honest folder counts, and the self-healing
+            upload pipeline from v1.0.6–v1.0.7.
+
+          > Build note: this APK is a **Lite** build — the optional Discord
+          > Social SDK is excluded (it ships only as an encrypted third-party
+          > archive in upstream CI). All playback features are unchanged.
+
+          ---
+
+          ### Downloads
+
+          - **arm64**: \`Mornye-${VERSION}-arm64.apk\` — the one build, for
+            modern devices (arm64-v8a; every phone since roughly 2016)
+          - \`SHA256SUMS.txt\`: SHA-256 of the APK
+
+          ### Installation
+          **Android**: Enable "Install from unknown sources" and install the APK
+          FOOTER
+          (printf '\n### Checksums\n\n```\n'; cd release && cat SHA256SUMS.txt; printf '```\n') >> /tmp/release_body.txt
+          echo "Release body:"
+          cat /tmp/release_body.txt
+
+      - name: Create Release
+        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
+        with:
+          tag_name: ${{ needs.get-version.outputs.version }}
+          name: Mornye ${{ needs.get-version.outputs.version }}
+          body_path: /tmp/release_body.txt
+          files: ./release/*
+          draft: false
+          prerelease: ${{ needs.get-version.outputs.is_prerelease == 'true' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

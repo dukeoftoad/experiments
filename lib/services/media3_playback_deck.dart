@@ -1,0 +1,606 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:mornye/services/channel_playback_deck.dart';
+import 'package:mornye/services/dolby_audio_file.dart';
+import 'package:mornye/services/music_playback_deck.dart';
+import 'package:mornye/services/playback_deck.dart';
+import 'package:mornye/services/playback_equalizer.dart';
+import 'package:mornye/services/streaming/stream_relay.dart';
+import 'package:mornye/services/switching_playback_deck.dart';
+import 'package:mornye/utils/audio_format_utils.dart';
+import 'package:mornye/utils/logger.dart';
+
+final _log = AppLogger('Media3Deck');
+
+/// A failure the media3 player reported after its source loaded.
+class Media3PlaybackException implements Exception {
+  const Media3PlaybackException(
+    this.message, {
+    this.errorCode,
+    this.prepared = false,
+  });
+
+  final String message;
+
+  /// The platform's error code name, such as `ERROR_CODE_DECODING_FAILED`.
+  final String? errorCode;
+
+  /// Whether the source had loaded before it failed.
+  final bool prepared;
+
+  @override
+  String toString() =>
+      'Media3PlaybackException: $message'
+      '${errorCode == null ? '' : ' ($errorCode)'}';
+}
+
+/// Whether media3 may fetch [source]. ExoPlayer reads streams inside the
+/// app, so the app's network security config applies: cleartext `http` only
+/// to `localhost` and `127.0.0.1` (`network_security_config.xml`), which the
+/// app's own loopback servers use. MediaPlayer fetches in the media server,
+/// so audioplayers still plays `http` from other hosts, such as a NAS.
+bool media3CanFetch(String source) {
+  final uri = Uri.tryParse(source);
+  if (uri == null || uri.scheme.toLowerCase() != 'http') return true;
+  final host = uri.host.toLowerCase();
+  return host == '127.0.0.1' ||
+      host == 'localhost' ||
+      host.endsWith('.localhost');
+}
+
+PlaybackDeckState? _eventState(Object? state) => switch (state) {
+  'playing' => PlaybackDeckState.playing,
+  'paused' => PlaybackDeckState.paused,
+  'stopped' => PlaybackDeckState.stopped,
+  'completed' => PlaybackDeckState.completed,
+  _ => null,
+};
+
+/// Android: one media3 ExoPlayer in the app's own plugin
+/// (`com.zarz.mornye/media3_player`), always through the platform mixer with
+/// offload off. Gapless queues the next song on this same player.
+///
+/// The native player is created on first use. Each source owns a token, so
+/// a reply or event for an earlier one cannot affect the next song.
+class Media3PlaybackDeck extends ChannelPlaybackDeck
+    implements QueuedPlaybackDeck {
+  Media3PlaybackDeck({required super.playerId})
+    : super(channel: _channel, log: _log) {
+    playbackEqualizer.addListener(_equalizerChanged);
+    playbackMixGainChanges.addListener(_outputVolumeChanged);
+    playbackSkipSilence.addListener(_skipSilenceChanged);
+    playbackSpatialAudio.addListener(_spatialAudioChanged);
+    playbackOutputTuning.addListener(_outputTuningChanged);
+    playbackSpeed.addListener(_parametersChanged);
+    playbackPitch.addListener(_parametersChanged);
+  }
+
+  static const _channel = MethodChannel('com.zarz.mornye/media3_player');
+
+  /// False once the native player turned out to be missing from this build.
+  static bool _missing = false;
+
+  @visibleForTesting
+  static bool? debugAvailableOverride;
+
+  @visibleForTesting
+  static void debugResetAvailability() => _missing = false;
+
+  /// False when this build has no native media3 player; decks then stay on
+  /// audioplayers.
+  static bool get isAvailable => debugAvailableOverride ?? !_missing;
+
+  double _gain = 1;
+  ({double volume, double output, void Function() onStarted})? _next;
+  bool _equalizerSent = false;
+  int _equalizerRevision = 0;
+  bool _equalizerFailed = false;
+
+  /// The native player starts with silence skipping off; only a change from
+  /// that is sent.
+  bool _skipSilenceSent = false;
+
+  /// The native player starts with spatialization allowed (auto); only a
+  /// change from that is sent.
+  bool _spatialAudioSent = true;
+
+  /// The native player starts with its own format and buffer; only a change
+  /// from that is sent.
+  ({int bits, int bufferMs}) _outputSent = (bits: 0, bufferMs: 0);
+
+  /// The rate [setPlaybackRate] gave, before [playbackSpeed].
+  double _rate = 1;
+
+  /// The native player starts at normal speed and pitch; only a change from
+  /// that is sent.
+  ({double speed, double pitch})? _parametersSent = (speed: 1, pitch: 1);
+  Timer? _equalizerTimer;
+  Future<void> _equalizerWrite = Future.value();
+
+  @override
+  PlaybackTempoSupport get tempoSupport => PlaybackTempoSupport.full;
+
+  @override
+  bool get canQueueNextSource => sourceReady;
+
+  @override
+  void onCreateFailure(Object error) {
+    if (error is MissingPluginException) _missing = true;
+  }
+
+  @override
+  Future<void> onCreated() async {
+    if (playbackEqualizer.value.enabled || _boostWanted > 0) {
+      _equalizerWrite = _equalizerWrite.then((_) => _syncEqualizer());
+    }
+    // Before the first source, so its decoder starts in the mode silence
+    // skipping needs.
+    if (playbackSkipSilence.value) await _sendSkipSilence();
+    // Before the first source, so its output never opens spatialized.
+    if (!playbackSpatialAudio.value) await _sendSpatialAudio();
+    // Before the first source, whose output takes the format and buffer.
+    await _sendOutputTuning();
+    await _sendParameters();
+  }
+
+  ({double speed, double pitch}) get _parameters {
+    final speed = _rate * playbackSpeed.value;
+    return (speed: speed, pitch: playbackPitch.value.factorAt(speed));
+  }
+
+  void _whenCreated(Future<void> Function() apply) {
+    final created = creation;
+    if (disposed || created == null) return;
+    unawaited(
+      created.then((_) async {
+        if (!disposed) await apply();
+      }, onError: (Object _) {}),
+    );
+  }
+
+  void _parametersChanged() => _whenCreated(_sendParameters);
+
+  /// ExoPlayer applies them at once, keeps them for queued songs, and does
+  /// not start a paused player.
+  Future<void> _sendParameters() async {
+    final parameters = _parameters;
+    if (parameters == _parametersSent) return;
+    _parametersSent = parameters;
+    try {
+      await _channel.invokeMethod<void>('setPlaybackParameters', {
+        'playerId': playerId,
+        'speed': parameters.speed,
+        'pitch': parameters.pitch,
+      });
+    } on PlatformException catch (error) {
+      _parametersSent = null;
+      _log.w('Speed and pitch unavailable: ${error.code}');
+    } on MissingPluginException {
+      // An older native player: normal speed and pitch stay.
+    }
+  }
+
+  void _spatialAudioChanged() => _whenCreated(_sendSpatialAudio);
+
+  /// Applies live: the native side reopens its output at the current
+  /// position with the new spatialization behavior.
+  Future<void> _sendSpatialAudio() async {
+    final enabled = playbackSpatialAudio.value;
+    if (enabled == _spatialAudioSent) return;
+    _spatialAudioSent = enabled;
+    try {
+      await _channel.invokeMethod<void>('setSpatialAudio', {
+        'playerId': playerId,
+        'enabled': enabled,
+      });
+    } on PlatformException catch (error) {
+      _log.w('Spatial audio setting unavailable: ${error.code}');
+    } on MissingPluginException {
+      // An older native player: the platform default (auto) stays.
+    }
+  }
+
+  void _outputTuningChanged() => _whenCreated(_sendOutputTuning);
+
+  /// The native side takes it from the next song on.
+  Future<void> _sendOutputTuning() async {
+    final tuning = playbackOutputTuning.value;
+    final output = (
+      bits: tuning.trackFormat.bits,
+      bufferMs: tuning.trackBufferMs,
+    );
+    if (output == _outputSent) return;
+    _outputSent = output;
+    try {
+      await _channel.invokeMethod<void>('setOutput', {
+        'playerId': playerId,
+        'bits': output.bits,
+        'bufferMs': output.bufferMs,
+      });
+    } on PlatformException catch (error) {
+      _log.w('Output format unavailable: ${error.code}');
+    } on MissingPluginException {
+      // An older native player: its own format and buffer stay.
+    }
+  }
+
+  void _skipSilenceChanged() => _whenCreated(_sendSkipSilence);
+
+  /// Applies live. The native side decodes to 16-bit while it is on, which
+  /// a song already decoding to float adopts from its next decoder start.
+  Future<void> _sendSkipSilence() async {
+    final enabled = playbackSkipSilence.value;
+    if (enabled == _skipSilenceSent) return;
+    _skipSilenceSent = enabled;
+    try {
+      await _channel.invokeMethod<void>('setSkipSilence', {
+        'playerId': playerId,
+        'enabled': enabled,
+      });
+    } on PlatformException catch (error) {
+      _log.w('Skip silence unavailable: ${error.code}');
+    } on MissingPluginException {
+      // An older native player: silence plays as before.
+    }
+  }
+
+  @override
+  void handlePlayerEvent(Map<Object?, Object?> event) {
+    switch (event['event']) {
+      case 'state':
+        final state = _eventState(event['state']);
+        if (state != null) updateState(state);
+      case 'transition':
+        final next = _next;
+        _next = null;
+        if (next == null) {
+          _log.w('A queued song started that is no longer expected');
+          return;
+        }
+        _gain = next.volume;
+        advanceSource();
+        if (playbackMixGain != next.output) _outputVolumeChanged();
+        if (_boostWanted != _boostAsked) _equalizerChanged();
+        next.onStarted();
+      case 'trace':
+        // Native diagnostics carry code locations and no source details.
+        final message = 'Engine: ${event['message']}';
+        if (event['level'] == 'error') {
+          _log.e(message);
+        } else {
+          _log.i(message);
+        }
+      case 'completed':
+        _next = null;
+        completePlayback();
+      case 'equalizerError':
+        // The session effect may only be created after setEqualizer replied.
+        // Serialize its failure with slider changes and normalization writes.
+        final revision = event['revision'];
+        _equalizerWrite = _equalizerWrite.then((_) async {
+          if (disposed || revision != _equalizerRevision) return;
+          await _equalizerUnavailable();
+        });
+      case 'error':
+        _next = null;
+        failPlayback(
+          Media3PlaybackException(
+            event['message'] as String? ?? 'Android could not play this audio.',
+            errorCode: event['errorCode'] as String?,
+            prepared: event['prepared'] == true,
+          ),
+        );
+    }
+  }
+
+  double get _volume => _playerVolume(_gain);
+
+  /// The player's own volume for [gain]: what is left below the raise the
+  /// equalizer stage carries.
+  double _playerVolume(double gain) =>
+      ((gain / math.pow(10, _boostDb / 20)).clamp(0.0, 1.0) * playbackMixGain)
+          .clamp(0.0, 1.0);
+
+  /// The raise above full volume [setVolume] asks for, in dB.
+  double get _boostWanted => _boostRefused ? 0 : normalizationBoostDb(_gain);
+
+  /// The raise last sent, and the one the equalizer stage carries.
+  double _boostAsked = 0;
+  double _boostDb = 0;
+  double get maximumAppliedGain => math.pow(10, _boostDb / 20).toDouble();
+  bool get canRaiseVolume => !_boostRefused;
+  bool _boostRefused = false;
+
+  Future<void> _setBoost(double db) async {
+    if (db == _boostDb) return;
+    _boostDb = db;
+    if (!disposed && creation != null) {
+      await invoke<void>('setVolume', {'volume': _volume});
+    }
+  }
+
+  @override
+  Future<void> setVolume(double volume) async {
+    _gain = volume;
+    // Until the equalizer takes a new raise the song stays at or below what
+    // is asked.
+    if (_boostWanted != _boostAsked) _equalizerChanged();
+    await invoke<void>('setVolume', {'volume': _volume});
+  }
+
+  void _outputVolumeChanged() {
+    if (disposed || creation == null) return;
+    unawaited(
+      invoke<void>('setVolume', {
+        'volume': _volume,
+      }).catchError((Object error) => _log.w('Output volume: $error')),
+    );
+  }
+
+  @override
+  Future<void> setPlaybackRate(double rate) async {
+    if (rate <= 0) return;
+    _rate = rate;
+    await configureOutput();
+    if (disposed) return;
+    await _sendParameters();
+  }
+
+  void _resetBoost() {
+    // A refused raise is tried again once per song.
+    _boostRefused = false;
+    if (_equalizerFailed || _boostWanted != _boostAsked) {
+      // The next source can prepare faster than the slider debounce.
+      _equalizerTimer?.cancel();
+      _equalizerTimer = null;
+      _equalizerWrite = _equalizerWrite.then((_) => _syncEqualizer());
+    }
+  }
+
+  @override
+  Future<void> loadSource(
+    String uri, {
+    required bool isLocal,
+    bool requiresDsd = false,
+  }) async {
+    // ExoPlayer has no DSD decoder; the USB output on audioplayers plays it.
+    if (requiresDsd) {
+      await stop();
+      throw UsbDsdUnavailable();
+    }
+    final ready = await prepareSource(
+      uri,
+      isLocal: isLocal,
+      beforeLoad: _resetBoost,
+    );
+    // The song must not start before the equalizer applies to it.
+    if (ready) await _equalizerWrite;
+  }
+
+  @override
+  Future<void> stopPlayer() async {
+    if (_next == null) return super.stopPlayer();
+    _next = null;
+    // Stop rewinds without clearing the playlist. Send both commands in
+    // order before another stop or queue request can take their place.
+    await Future.wait([super.stopPlayer(), invoke<void>('clearNext')]);
+  }
+
+  @override
+  Future<bool> queueNextSource(
+    String source, {
+    required double volume,
+    required void Function() onStarted,
+  }) async {
+    if (!canQueueNextSource) return false;
+    final token = sourceToken;
+    final output = playbackMixGain;
+    final next = _next = (volume: volume, output: output, onStarted: onStarted);
+    var queued = false;
+    try {
+      queued =
+          await invoke<bool>('queueNext', {
+            'uri': source,
+            'isLocal': !const {
+              'http',
+              'https',
+            }.contains(Uri.tryParse(source)?.scheme),
+            // At the raise playing now; the next one follows the transition.
+            'volume': _playerVolume(volume),
+          }, token) ??
+          false;
+    } on PlatformException catch (error) {
+      _log.w('Next song not queued: ${error.code}');
+    }
+    final current = token == sourceToken && identical(_next, next);
+    if (queued && current) return true;
+    if (identical(_next, next)) _next = null;
+    return false;
+  }
+
+  @override
+  Future<void> clearNextSource() async {
+    _next = null;
+    if (disposed || creation == null) return;
+    try {
+      await invoke<void>('clearNext');
+    } on PlatformException catch (error) {
+      _log.w('Could not clear the next song: ${error.code}');
+    }
+  }
+
+  void _equalizerChanged() {
+    _equalizerTimer ??= Timer(const Duration(milliseconds: 32), () {
+      _equalizerTimer = null;
+      _equalizerWrite = _equalizerWrite.then((_) => _syncEqualizer());
+    });
+  }
+
+  Future<void> _syncEqualizer() async {
+    if (disposed) return;
+    final settings = playbackEqualizer.value;
+    final asked = _boostWanted;
+    final boosted = boostEqualizer(settings, asked);
+    _equalizerFailed = false;
+    if (!boosted.settings.enabled && !_equalizerSent) {
+      _boostAsked = asked;
+      reportEqualizerError(playerId, null);
+      await _setBoost(0);
+      return;
+    }
+    // Creating the player sends the preset before the first decoded buffer.
+    if (creation == null) return;
+    _boostAsked = asked;
+    final revision = ++_equalizerRevision;
+    try {
+      // A higher raise lowers the player first and a lower one waits for the
+      // equalizer, so the song never plays louder than asked.
+      if (boosted.boostDb > _boostDb) await _setBoost(boosted.boostDb);
+      await invoke<void>('setEqualizer', {
+        'revision': revision,
+        'configuration': {
+          ...boosted.settings.toNative(),
+          // Kept out of the filters' integer PCM, ahead of the limiter.
+          if (boosted.boostDb > 0) 'boostGain': boosted.boostDb,
+        },
+      }).timeout(const Duration(seconds: 3));
+      if (disposed) return;
+      _equalizerSent = true;
+      reportAppliedEqualizer(playerId, settings);
+      reportEqualizerError(playerId, null);
+      await _setBoost(boosted.boostDb);
+    } catch (error) {
+      await _equalizerUnavailable(error);
+    }
+  }
+
+  Future<void> _equalizerUnavailable([Object? error]) async {
+    if (disposed) return;
+    final enabled = playbackEqualizer.value.enabled;
+    _equalizerFailed = enabled;
+    if (_boostAsked > 0 && !enabled) _boostRefused = true;
+    reportAppliedEqualizer(playerId, null);
+    if (enabled) {
+      reportEqualizerError(
+        playerId,
+        'Equalizer is unavailable on this output${error == null ? '.' : ': $error'}',
+      );
+    }
+    try {
+      await _setBoost(0);
+    } catch (error) {
+      _log.w('Output volume: $error');
+    }
+  }
+
+  @override
+  Future<void> dispose() async {
+    if (disposed) return;
+    playbackEqualizer.removeListener(_equalizerChanged);
+    reportAppliedEqualizer(playerId, null);
+    playbackMixGainChanges.removeListener(_outputVolumeChanged);
+    playbackSkipSilence.removeListener(_skipSilenceChanged);
+    playbackSpatialAudio.removeListener(_spatialAudioChanged);
+    playbackOutputTuning.removeListener(_outputTuningChanged);
+    playbackSpeed.removeListener(_parametersChanged);
+    playbackPitch.removeListener(_parametersChanged);
+    _equalizerTimer?.cancel();
+    reportEqualizerError(playerId, null);
+    _next = null;
+    await super.dispose();
+  }
+}
+
+/// Android's music deck: audioplayers, or media3 while
+/// [playbackMedia3Engine] is on. ALAC and Dolby audio also take media3 for
+/// its bundled decoder. Live stations take media3 either way: the
+/// platform player never finishes preparing a live AAC stream, whose bitrate
+/// it cannot tell. Sources for the native USB and AAudio
+/// outputs ([DeckSource.needsNativeOutput]) stay on audioplayers, which hosts
+/// them, as do streams media3 may not fetch ([media3CanFetch]), and so does
+/// everything when this build has no media3 player.
+///
+/// Each source picks its engine as it loads, so turning the setting on or
+/// off applies from the next song; the song playing keeps its engine. It
+/// cannot reopen elsewhere safely: a SAF song plays from a descriptor lease
+/// that closes once it loaded, and Android may give that descriptor number
+/// to another file.
+class Media3EngineDeck extends SwitchingPlaybackDeck {
+  Media3EngineDeck({
+    required PlaybackDeck audioplayers,
+    required PlaybackDeck Function() createMedia3,
+  }) : super(primary: audioplayers, createAlternate: createMedia3);
+
+  final _codecHints = <String, String>{};
+  final _softwareDecoderSources = Expando<bool>();
+
+  /// A stream gateway URL and an Android file descriptor can both lose the
+  /// extension of the song. Use the library codec when it is known.
+  void rememberSourceFormat(String location, String? codec) {
+    final format =
+        mp4AudioContainerExtensions.contains(codec?.trim().toLowerCase())
+        ? 'm4a'
+        : normalizeAudioFormatValue(codec);
+    if (format != null) {
+      if (_codecHints.length >= 128) _codecHints.clear();
+      _codecHints[location] = format;
+    } else {
+      _codecHints.remove(location);
+    }
+  }
+
+  @override
+  Future<void> inspectSource(DeckSource source) async {
+    // A descriptor number can be reused for a different song on its next load.
+    final format = _codecHints.remove(source.location);
+    if (const {'ac3', 'eac3', 'ac4', 'alac'}.contains(format)) {
+      _softwareDecoderSources[source] = true;
+      return;
+    }
+    if (playbackMedia3Engine.value || source.needsNativeOutput) return;
+    _softwareDecoderSources[source] = source.network
+        ? (format == 'm4a' ||
+              media3StreamFormat(source.location, unknownCodec: format == null))
+        : await isMedia3AudioFile(source.location);
+  }
+
+  @override
+  String get switchName => 'media3 engine';
+
+  @override
+  bool get reloadsOnChange => false;
+
+  @override
+  bool get routesEachSource => true;
+
+  @override
+  bool wantsAlternate(DeckSource? source) =>
+      (playbackMedia3Engine.value ||
+          (source != null &&
+              ((_softwareDecoderSources[source] ?? false) ||
+                  StreamRelay.isLiveAddress(source.location)))) &&
+      Media3PlaybackDeck.isAvailable &&
+      !(source?.needsNativeOutput ?? false) &&
+      (source == null || media3CanFetch(source.location));
+
+  /// Only media3 queues. A song it may not fetch is left to the ordinary
+  /// handoff, which opens it on audioplayers.
+  @override
+  Future<bool> queueNextSource(
+    String source, {
+    required double volume,
+    required void Function() onStarted,
+  }) async {
+    if (!media3CanFetch(source)) return false;
+    final next = DeckSource.queued(source);
+    await inspectSource(next);
+    if (!wantsAlternate(next)) return false;
+    return super.queueNextSource(source, volume: volume, onStarted: onStarted);
+  }
+
+  @override
+  bool alternateUnavailable(Object error) => error is MissingPluginException;
+}

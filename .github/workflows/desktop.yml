@@ -1,0 +1,171 @@
+name: Desktop
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "linux/**"
+      - "lib/widgets/duplicate_review_sheet.dart"
+      - "test/duplicate_review_sheet_test.dart"
+      - "test/settings_bottom_inset_test.dart"
+      - "lib/services/lastfm/**"
+      - "lib/widgets/lastfm_settings.dart"
+      - "test/lastfm*_test.dart"
+      - "test/scrobble_listening_test.dart"
+      - "test/support/lastfm_fakes.dart"
+      - "rust_backend/**"
+      - "third_party/**"
+      - "scripts/build_rust_backend.sh"
+      - "scripts/prepare_flutter_sdk.dart"
+      - "patches/flutter/**"
+      - "test/flutter_sdk_patches_test.dart"
+      - "test/semantics_geometry_regression_test.dart"
+      - "scripts/fetch_desktop_ffmpeg.sh"
+      - "pubspec.yaml"
+      - "pubspec.lock"
+      - ".fvmrc"
+      - ".github/workflows/desktop.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-linux:
+    name: Linux bundle (${{ matrix.flutter_arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - flutter_arch: x64
+            runner: ubuntu-22.04
+          - flutter_arch: arm64
+            runner: ubuntu-22.04-arm
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Flutter Linux toolchain, plugin libraries (libsecret, GStreamer for
+      # audioplayers, json-glib for ffmpeg_kit, ALSA for volume_controller,
+      # libmpv for media_kit playback) and libclang for the rquickjs bindings.
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          # The image's libunwind-14-dev blocks GStreamer's libunwind-dev
+          # dependency; asking for it first lets apt replace the LLVM one.
+          sudo apt-get install -y libunwind-dev
+          sudo apt-get install -y \
+            clang cmake ninja-build pkg-config zip patchelf \
+            libgtk-3-dev liblzma-dev libsecret-1-dev libstdc++-12-dev \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+            libasound2-dev libclang-dev libmpv-dev
+
+      # The arm64 runner image ships without rustup.
+      - name: Install rustup
+        run: |
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs |
+              sh -s -- -y --profile minimal --default-toolchain none
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: Activate pinned Rust toolchain
+        working-directory: rust_backend
+        run: rustup show
+
+      - name: Cache Cargo registry and build output
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust_backend/target
+          key: cargo-${{ runner.os }}-${{ runner.arch }}-desktop-${{ hashFiles('rust_backend/rust-toolchain.toml') }}-${{ hashFiles('rust_backend/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-${{ runner.arch }}-desktop-${{ hashFiles('rust_backend/rust-toolchain.toml') }}-
+
+      - name: Build Rust desktop library
+        run: bash scripts/build_rust_backend.sh desktop
+
+      - name: Fetch LGPL FFmpeg
+        run: bash scripts/fetch_desktop_ffmpeg.sh "linux-${{ matrix.flutter_arch }}"
+
+      - name: Setup Flutter
+        if: matrix.flutter_arch == 'x64'
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: "stable"
+          flutter-version-file: .fvmrc
+          cache: true
+
+      # Flutter publishes no Linux arm64 SDK archive; a clone of the release
+      # tag downloads the arm64 Dart SDK and engine on first run.
+      - name: Setup Flutter (arm64)
+        if: matrix.flutter_arch == 'arm64'
+        run: |
+          flutter_version="$(jq -r .flutter .fvmrc)"
+          git clone --depth 1 --branch "$flutter_version" \
+            https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/flutter/bin/flutter" --version
+
+      - name: Cache pub dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.pub-cache
+          key: pub-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pubspec.lock') }}
+          restore-keys: pub-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Get Flutter dependencies
+        run: |
+          flutter pub get
+          dart scripts/gen_l10n.dart
+
+      - name: Prepare Flutter framework patch
+        run: dart scripts/prepare_flutter_sdk.dart
+
+      # linux/CMakeLists.txt installs the library and the FFmpeg tools staged
+      # above into lib/ and lib/ffmpeg/.
+      - name: Test desktop duplicate review and updater
+        run: flutter test --reporter expanded test/duplicate_review_sheet_test.dart test/desktop_updater_test.dart test/settings_bottom_inset_test.dart test/semantics_geometry_regression_test.dart
+
+      - name: Build Linux bundle
+        env:
+          LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          LASTFM_API_SECRET: ${{ secrets.LASTFM_API_SECRET }}
+        run: |
+          flutter build linux --release --target lib/main.dart \
+            --dart-define="LASTFM_API_KEY=$LASTFM_API_KEY" \
+            --dart-define="LASTFM_API_SECRET=$LASTFM_API_SECRET" \
+            --dart-define="GIT_COMMIT=$(git rev-parse --short=8 HEAD)"
+
+      - name: Verify and package Linux bundle
+        run: |
+          bundle="build/linux/${{ matrix.flutter_arch }}/release/bundle"
+          test -x "$bundle/mornye"
+          test -s "$bundle/lib/libmornye_desktop.so"
+          ffmpeg_dir="$bundle/lib/ffmpeg"
+          for tool in ffmpeg ffprobe; do
+            test -x "$ffmpeg_dir/$tool"
+            "$ffmpeg_dir/$tool" -hide_banner -version > /dev/null
+          done
+          test -s "$ffmpeg_dir/LICENSE.txt"
+          test -s "$ffmpeg_dir/SOURCE.txt"
+          if "$ffmpeg_dir/ffmpeg" -hide_banner -buildconf | grep -E -- '--enable-(gpl|nonfree)'; then
+            echo "The bundled FFmpeg is GPL or nonfree." >&2
+            exit 1
+          fi
+          mkdir -p build/desktop
+          (cd "$bundle" && zip -r -9 -y "$GITHUB_WORKSPACE/build/desktop/Mornye-linux-${{ matrix.flutter_arch }}.zip" .)
+
+      - name: Upload Linux bundle artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-linux-${{ matrix.flutter_arch }}
+          if-no-files-found: error
+          path: build/desktop/Mornye-linux-${{ matrix.flutter_arch }}.zip

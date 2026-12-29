@@ -1,0 +1,437 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    name: Detect changed paths
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      dart: ${{ steps.filter.outputs.dart }}
+      android: ${{ steps.filter.outputs.android }}
+      ios: ${{ steps.filter.outputs.ios }}
+      rust: ${{ steps.filter.outputs.rust }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+
+      # dorny/paths-filter cannot classify this repository's SHA-256 commit
+      # ids (its ref detection only knows 40-hex SHA-1s), so the change
+      # detection runs on plain git, which handles both object formats:
+      # fetch the event's base commit shallowly and diff the two trees.
+      - name: Filter paths
+        id: filter
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          base="$BASE"
+          # A missing or all-zero base (new branch, force push) or one that
+          # cannot be fetched: assume everything changed.
+          if [ -z "$base" ] || [ "$base" = "$(printf '%0*d' "${#base}" 0)" ]; then
+            base=""
+          fi
+          if [ -n "$base" ] && ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$base" 2>/dev/null || base=""
+          fi
+          if [ -n "$base" ] && git cat-file -e "$base^{commit}" 2>/dev/null; then
+            files="$(git diff --name-only "$base" "$AFTER")"
+          else
+            files="*"
+          fi
+
+          # grep's exit code is the answer; an `if` context is exempt from
+          # set -e, so no `|| true` guard here (it would flip every filter
+          # to true).
+          has() { printf '%s\n' "$files" | grep -Eq "$1"; }
+
+          dart=false
+          android=false
+          ios=false
+          rust=false
+          if [ "$files" = "*" ]; then
+            dart=true
+            android=true
+            ios=true
+            rust=true
+          else
+            # Paths that every Flutter-consuming matrix leg cares about.
+            common='^third_party/(audio_service|mornye_discord|mornye_symbols)/|^lib/|^assets/|^pubspec\.(yaml|lock)|^\.fvmrc|^scripts/(prepare_flutter_sdk\.dart|gen_l10n\.dart|flutter_git_commit\.sh|test_flutter_git_commit\.py)|^patches/flutter/|^\.github/workflows/ci\.yml'
+            # Dart only.
+            dart_extra='^test/|^integration_test/|^analysis_options\.yaml$|^android/app/src/test/resources/'
+            # Rust checks only.
+            rust_only='^rust_backend/|^test/fixtures/|^android/app/src/test/resources/lyrics_usability_cases\.tsv|^scripts/[^/]*rust[^/]*\.sh$|^android/gradlew$|^android/gradle/wrapper/'
+            # iOS only.
+            ios_only='^ios/|^scripts/(build_ios\.sh|check_backend_ios\.py|test_check_backend_ios\.py)'
+            # Android only.
+            android_only='^android/|^scripts/(build_android\.sh|build_rust_backend\.sh|check_backend_apk\.py|test_check_backend_apk\.py)'
+            # The Discord SDK preparation both mobile legs share.
+            discord='^scripts/(setup_discord_sdk\.sh|prepare_discord_sdk\.py|test_prepare_discord_sdk\.py)|^\.github/actions/discord-sdk/|^third_party/discord/[^/]*\.zip\.gpg$'
+            if has "$common"; then dart=true; ios=true; android=true; fi
+            if has "$dart_extra"; then dart=true; fi
+            if has "$rust_only"; then rust=true; fi
+            if has "$ios_only"; then ios=true; fi
+            if has "$android_only"; then android=true; rust=true; fi
+            if has "$discord"; then ios=true; android=true; fi
+          fi
+
+          {
+            echo "dart=$dart"
+            echo "android=$android"
+            echo "ios=$ios"
+            echo "rust=$rust"
+          } >> "$GITHUB_OUTPUT"
+
+  # The iOS release job requires the encrypted Discord SDK archive.
+  # Android is independent: it always builds and tests the Lite APK when the
+  # optional SDK secret is absent, and prepares Discord only when configured.
+  secrets-gate:
+    name: Discord SDK secret gate
+    runs-on: ubuntu-latest
+    outputs:
+      has_discord: ${{ steps.gate.outputs.has_discord }}
+    steps:
+      - name: Detect the Discord SDK secret
+        id: gate
+        env:
+          HAS_DISCORD: ${{ secrets.DISCORD_MOBILE_SDK_PASSPHRASE != '' }}
+        run: echo "has_discord=$HAS_DISCORD" >> "$GITHUB_OUTPUT"
+
+  release-notes:
+    name: Release notes
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Test the release notes script
+        run: python3 -m unittest discover -s scripts -p 'test_release_notes.py'
+
+  flutter:
+    name: Flutter analyze & test (shard ${{ matrix.shard-index }})
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.dart == 'true'
+    # The suite runs ten-thousand-plus tests; one runner spent most of an
+    # hour on them. Four shards split the wall time by the shard count,
+    # sharing the same setup steps.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard-index: [0, 1, 2, 3]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: "stable"
+          flutter-version-file: .fvmrc
+          cache: true
+
+      - name: Cache pub dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.pub-cache
+          key: pub-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
+          restore-keys: pub-${{ runner.os }}-
+
+      - name: Prepare Flutter framework patch
+        run: dart scripts/prepare_flutter_sdk.dart
+
+      - name: Get Flutter dependencies
+        run: |
+          flutter pub get
+          dart scripts/gen_l10n.dart
+
+      # Lints run once — on the first shard — instead of four times.
+      - name: Check formatting
+        if: matrix.shard-index == 0
+        run: dart format --output=none --set-exit-if-changed lib test integration_test scripts/prepare_flutter_sdk.dart scripts/gen_l10n.dart
+
+      - name: Analyze
+        if: matrix.shard-index == 0
+        run: flutter analyze
+
+      - name: Install media test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          ffmpeg -version
+          ffprobe -version
+
+      - name: Run tests (shard ${{ matrix.shard-index }} of 4)
+        env:
+          SHARD_INDEX: ${{ matrix.shard-index }}
+        run: |
+          # Whole-file sharding. package:test's own --total-shards splits a
+          # file's tests across shards, and suites whose tests lean on one
+          # another (state an earlier test set up, a fixture the next test
+          # reads) then fail on state their shard never ran. Passing an
+          # explicit file list runs each suite whole, in exactly one shard.
+          files=$(git ls-files 'test/' | grep '_test\.dart$' | sort \
+            | awk -v i="$SHARD_INDEX" 'NR % 4 == i')
+          test -n "$files"
+          # File names are snake_case without spaces; word splitting is the
+          # file list.
+          flutter test $files
+
+  rust:
+    name: Rust checks & Android libraries
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Activate pinned Rust toolchain
+        working-directory: rust_backend
+        run: rustup show
+
+      - name: Cache Cargo registry and build output
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust_backend/target
+          key: cargo-${{ runner.os }}-rust-${{ hashFiles('rust_backend/rust-toolchain.toml') }}-${{ hashFiles('rust_backend/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-rust-${{ hashFiles('rust_backend/rust-toolchain.toml') }}-
+
+      - name: Install C binding generator dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libclang-dev
+
+      # The Android libraries are built once, by Gradle in the android job.
+      - name: Rust formatting, Clippy and unit tests
+        run: bash scripts/check_rust_backend.sh
+
+  rust-ios:
+    name: Rust iOS libraries & release application
+    runs-on: xcode-27
+    needs: [changes, secrets-gate]
+    if: (needs.changes.outputs.rust == 'true' || needs.changes.outputs.ios == 'true') && needs.secrets-gate.outputs.has_discord == 'true'
+    env:
+      MORNYE_DISCORD_SDK: "0"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Activate pinned Rust toolchain
+        working-directory: rust_backend
+        run: rustup show
+
+      - name: Cache Cargo registry and build output
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust_backend/target
+          key: cargo-${{ runner.os }}-rust-ios-${{ hashFiles('rust_backend/rust-toolchain.toml', 'scripts/build_rust_backend.sh') }}-${{ hashFiles('rust_backend/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-rust-ios-${{ hashFiles('rust_backend/rust-toolchain.toml', 'scripts/build_rust_backend.sh') }}-
+
+      - name: Build iOS device and universal simulator XCFramework
+        run: bash scripts/build_rust_backend.sh ios
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: "stable"
+          flutter-version-file: .fvmrc
+          cache: true
+
+      - name: Prepare Flutter framework patch
+        run: dart scripts/prepare_flutter_sdk.dart
+
+      - name: Prepare pinned Discord SDK
+        if: needs.secrets-gate.outputs.has_discord == 'true'
+        uses: ./.github/actions/discord-sdk
+        with:
+          passphrase: ${{ secrets.DISCORD_MOBILE_SDK_PASSPHRASE }}
+
+      - name: Configure Rust application pods
+        run: |
+          flutter pub get
+          dart scripts/gen_l10n.dart
+          cd ios
+          pod install
+
+      - name: Build and audit Rust iOS release application
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_check_backend_ios.py'
+          python3 -m unittest discover -s scripts -p 'test_flutter_git_commit.py'
+          flutter build ios --release --no-codesign --target lib/main.dart --dart-define=MORNYE_MOBILE=true
+          test -s build/ios/iphoneos/Runner.app/Extensions/LinkNowPlaying.appex/LinkNowPlaying
+          if [[ "$MORNYE_DISCORD_SDK" == "1" ]]; then
+            test -f build/ios/iphoneos/Runner.app/Frameworks/discord_partner_sdk.framework/discord_partner_sdk
+            test -f build/ios/iphoneos/Runner.app/Frameworks/mornye_discord.framework/Discord-License-Notices.txt
+          fi
+          # Flutter 3.50.1 strips Runner's static Rust symbols; read them from its dSYM.
+          python3 scripts/check_backend_ios.py build/ios/iphoneos/Runner.app \
+            --dsym build/ios/Release-iphoneos/Runner.app.dSYM \
+            --backend rust --archs arm64 --platform ios --release
+
+  android:
+    name: Android Rust builds & native tests
+    runs-on: ubuntu-latest
+    needs: [changes, secrets-gate]
+    if: needs.changes.outputs.android == 'true'
+    env:
+      MORNYE_DISCORD_SDK: "0"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Java
+        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        with:
+          distribution: "temurin"
+          java-version: "25"
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: "stable"
+          flutter-version-file: .fvmrc
+          cache: true
+
+      - name: Prepare Flutter framework patch
+        run: dart scripts/prepare_flutter_sdk.dart
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
+        with:
+          gradle-version: "9.8.2"
+          # Cache public dependencies, not transforms of the decrypted SDK.
+          gradle-home-cache-includes: |
+            caches/modules-2
+            notifications
+
+      - name: Install Android SDK & NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "ndk;30.0.16248370" \
+            "platforms;android-37.0" \
+            "build-tools;37.0.0" \
+            "cmake;4.4.5"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
+
+      - name: Test SDK preparation, release selection and APK audits
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_prepare_discord_sdk.py'
+          python3 -m unittest discover -s scripts -p 'test_build_android.py'
+          python3 -m unittest discover -s scripts -p 'test_flutter_git_commit.py'
+          python3 -m unittest discover -s scripts -p 'test_check_backend_apk.py'
+
+      # The Discord SDK is optional. Without its configured secret, keep
+      # MORNYE_DISCORD_SDK=0 and build the Lite APK.
+      - name: Prepare pinned Discord SDK
+        if: needs.secrets-gate.outputs.has_discord == 'true'
+        uses: ./.github/actions/discord-sdk
+        with:
+          passphrase: ${{ secrets.DISCORD_MOBILE_SDK_PASSPHRASE }}
+
+      - name: Get Flutter dependencies
+        run: |
+          flutter pub get
+          dart scripts/gen_l10n.dart
+
+      - name: Configure Flutter SDK for Gradle
+        run: echo "flutter.sdk=$FLUTTER_ROOT" > android/local.properties
+
+      - name: Install Rust application build and media test prerequisites
+        run: |
+          cd rust_backend
+          rustup show
+          sudo apt-get update
+          sudo apt-get install -y libclang-dev ffmpeg
+          ffmpeg -version
+          echo "MORNYE_TEST_FFMPEG=$(command -v ffmpeg)" >> "$GITHUB_ENV"
+
+      - name: Cache Cargo registry and build output
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust_backend/target
+          key: cargo-${{ runner.os }}-android-${{ hashFiles('rust_backend/rust-toolchain.toml') }}-${{ hashFiles('rust_backend/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-android-${{ hashFiles('rust_backend/rust-toolchain.toml') }}-
+
+      - name: Package Rust application and run native unit tests
+        run: gradle -p android :app:assembleDebug :app:testDebugUnitTest
+
+      - name: Build Rust release application
+        run: |
+          if [[ "$MORNYE_DISCORD_SDK" == "1" ]]; then
+            bash scripts/build_android.sh --production --target lib/main.dart
+          else
+            bash scripts/build_android.sh --lite --target lib/main.dart
+          fi
+
+      - name: Verify Rust release APK payloads
+        run: |
+          audit_flags=()
+          if [[ "$MORNYE_DISCORD_SDK" == "1" ]]; then
+            audit_flags+=(--discord-sdk)
+          fi
+          python3 scripts/check_backend_apk.py \
+            build/app/outputs/flutter-apk/app-arm64-v8a-release.apk \
+            --backend rust --abis arm64-v8a "${audit_flags[@]}"
+          python3 scripts/check_backend_apk.py \
+            build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk \
+            --backend rust --abis armeabi-v7a "${audit_flags[@]}"
+          # PR builds use Gradle's test key; production signing stays in Release.
+          for abi in arm64-v8a armeabi-v7a; do
+            "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose \
+              "build/app/outputs/flutter-apk/app-${abi}-release.apk"
+          done
+
+      - name: Record Android symbol provenance
+        run: |
+          test -s build/symbols/android/app.android-arm64.symbols
+          test -s build/symbols/android/app.android-arm.symbols
+          test -s build/app/outputs/mapping/release/mapping.txt
+          git rev-parse HEAD > build/symbols/android/commit.txt
+          sha256sum build/app/outputs/flutter-apk/*release.apk > build/symbols/android/apk-sha256.txt
+
+      - name: Retain Android debug symbols
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-symbols-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          retention-days: 90
+          path: |
+            build/symbols/android/
+            build/app/outputs/mapping/release/mapping.txt

@@ -1,0 +1,499 @@
+import 'dart:convert';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:sqflite/sqflite.dart';
+import 'package:mornye/services/library_collections_database.dart';
+import 'package:mornye/services/link/link_protocol.dart';
+import 'package:mornye/services/link/sync/link_collection_sync_schema.dart';
+import 'package:mornye/services/link/sync/link_sync_protocol.dart';
+import 'package:mornye/services/link/sync/link_sync_store.dart';
+import 'package:mornye/services/sqlite_helpers.dart' as sqlite;
+import 'package:mornye/utils/logger.dart';
+
+final _log = AppLogger('LinkCollectionSync');
+
+const _columns = 'kind, scope, key, seq, updated_ms, deleted, origin';
+
+const _trackTables = {
+  LinkSyncKinds.loved: 'loved_tracks',
+  LinkSyncKinds.wishlist: 'wishlist_tracks',
+};
+
+typedef _Identity = (String kind, String scope, String key);
+
+class _Record {
+  const _Record(
+    this.kind,
+    this.scope,
+    this.key,
+    this.updatedMs,
+    this.deleted,
+    this.origin,
+  );
+
+  factory _Record.fromRow(Map<String, Object?> row) => _Record(
+    row['kind']! as String,
+    row['scope']! as String,
+    row['key']! as String,
+    row['updated_ms']! as int,
+    row['deleted'] == 1,
+    row['origin']! as String,
+  );
+
+  final String kind;
+  final String scope;
+  final String key;
+  final int updatedMs;
+  final bool deleted;
+  final String origin;
+
+  _Identity get identity => (kind, scope, key);
+}
+
+String _placeholders(int count) => List.filled(count, '?').join(',');
+
+Map<String, dynamic>? _decodeMap(Object? json) {
+  if (json is! String) return null;
+  try {
+    final decoded = jsonDecode(json);
+    return decoded is Map ? Map<String, dynamic>.from(decoded) : null;
+  } on FormatException {
+    return null;
+  }
+}
+
+/// Reads and writes collection changes for Mornye Link sync. The desktop
+/// serves pages from it and applies phone changes; the phone does the
+/// reverse with its own database.
+class LinkCollectionSyncStore extends LinkSyncStore<LinkSyncChange> {
+  LinkCollectionSyncStore(super.open)
+    : super(
+        op: LinkOps.collections,
+        listName: 'changes',
+        decode: LinkSyncChange.fromJson,
+        stateTable: linkSyncStateTable,
+        changesTable: linkSyncChangesTable,
+        columns: _columns,
+      );
+
+  /// The sequence of the newest change this device authored, or 0.
+  Future<int> latestLocalSeq() async {
+    final rows = await (await database).rawQuery('''
+      SELECT c.seq FROM $linkSyncChangesTable c, $linkSyncStateTable s
+      WHERE s.id = 1 AND c.origin = s.device_id
+      ORDER BY c.seq DESC LIMIT 1
+    ''');
+    return rows.isEmpty ? 0 : rows.first['seq']! as int;
+  }
+
+  /// Include the parents of live members so a peer can create them first.
+  @override
+  Future<List<LinkSyncChange>> readItems(
+    Transaction txn,
+    List<Map<String, Object?>> rows,
+  ) async {
+    final records = rows.map(_Record.fromRow).toList();
+    final pagePlaylists = {
+      for (final record in records)
+        if (record.kind == LinkSyncKinds.playlist) record.key,
+    };
+    final parents = {
+      for (final record in records)
+        if (record.kind == LinkSyncKinds.playlistTrack &&
+            !record.deleted &&
+            !pagePlaylists.contains(record.scope))
+          record.scope,
+    };
+    final related = <_Record>[];
+    for (final chunk in linkSyncChunks(parents)) {
+      final parentRows = await txn.rawQuery(
+        'SELECT $_columns FROM $linkSyncChangesTable '
+        "WHERE kind = ? AND scope = '' AND key IN (${_placeholders(chunk.length)})",
+        [LinkSyncKinds.playlist, ...chunk],
+      );
+      related.addAll(parentRows.map(_Record.fromRow));
+    }
+    return _withData(txn, related.isEmpty ? records : [...related, ...records]);
+  }
+
+  /// A track key can occur in many playlists with different metadata. Look
+  /// up the exact pairs together, both for outgoing rows and retained covers.
+  Future<void> _readTracks(
+    DatabaseExecutor db,
+    Iterable<_Identity> identities,
+    void Function(_Identity, Map<String, dynamic>, Object?) read,
+  ) async {
+    final groups = <String, List<_Identity>>{};
+    for (final id in identities) {
+      if (_trackTables.containsKey(id.$1) ||
+          id.$1 == LinkSyncKinds.playlistTrack) {
+        groups.putIfAbsent(id.$1, () => []).add(id);
+      }
+    }
+    for (final MapEntry(key: kind, value: ids) in groups.entries) {
+      final table = _trackTables[kind];
+      for (final chunk in linkSyncChunks(
+        ids,
+        bindings: table == null ? 2 : 1,
+      )) {
+        final rows = table == null
+            ? await db.rawQuery(
+                'WITH wanted(playlist_id, track_key) AS '
+                '(VALUES ${List.filled(chunk.length, '(?, ?)').join(',')}) '
+                'SELECT playlist_id, track_key, track_json, added_at '
+                'FROM wanted JOIN playlist_tracks USING (playlist_id, track_key)',
+                [
+                  for (final (_, scope, key) in chunk) ...[scope, key],
+                ],
+              )
+            : await db.rawQuery(
+                'SELECT track_key, track_json, added_at FROM $table '
+                'WHERE track_key IN (${_placeholders(chunk.length)})',
+                [for (final id in chunk) id.$3],
+              );
+        for (final row in rows) {
+          final track = _decodeMap(row['track_json']);
+          if (track == null) continue;
+          final scope = row['playlist_id'] as String? ?? '';
+          read(
+            (kind, scope, row['track_key']! as String),
+            track,
+            row['added_at'],
+          );
+        }
+      }
+    }
+  }
+
+  Future<List<LinkSyncChange>> _withData(
+    DatabaseExecutor db,
+    List<_Record> records,
+  ) async {
+    final data = <_Identity, Map<String, dynamic>>{};
+    final live = records.where((record) => !record.deleted).toList();
+    await _readTracks(db, live.map((record) => record.identity), (
+      id,
+      track,
+      addedAt,
+    ) {
+      data[id] = {
+        'track': linkSyncTrack(track),
+        'addedMs': ?linkSyncIsoToMs(addedAt),
+      };
+    });
+    final artistKeys = [
+      for (final record in live)
+        if (record.kind == LinkSyncKinds.favoriteArtist) record.key,
+    ];
+    for (final chunk in linkSyncChunks(artistKeys)) {
+      final rows = await db.rawQuery(
+        'SELECT artist_key, artist_json, added_at FROM favorite_artists '
+        'WHERE artist_key IN (${_placeholders(chunk.length)})',
+        chunk,
+      );
+      for (final row in rows) {
+        final artist = _decodeMap(row['artist_json']);
+        if (artist == null) continue;
+        data[(LinkSyncKinds.favoriteArtist, '', row['artist_key']! as String)] =
+            {'artist': artist, 'addedMs': ?linkSyncIsoToMs(row['added_at'])};
+      }
+    }
+    final playlistIds = [
+      for (final record in live)
+        if (record.kind == LinkSyncKinds.playlist) record.key,
+    ];
+    for (final chunk in linkSyncChunks(playlistIds)) {
+      final rows = await db.rawQuery(
+        'SELECT id, name, created_at, updated_at FROM playlists '
+        'WHERE id IN (${_placeholders(chunk.length)})',
+        chunk,
+      );
+      for (final row in rows) {
+        data[(LinkSyncKinds.playlist, '', row['id']! as String)] = {
+          'name': row['name'] as String? ?? '',
+          'createdMs': ?linkSyncIsoToMs(row['created_at']),
+          'updatedMs': ?linkSyncIsoToMs(row['updated_at']),
+        };
+      }
+    }
+    final changes = <LinkSyncChange>[];
+    var missing = 0;
+    for (final record in records) {
+      final payload = record.deleted ? null : data[record.identity];
+      if (!record.deleted && payload == null) {
+        missing++;
+        continue;
+      }
+      changes.add(
+        LinkSyncChange(
+          kind: record.kind,
+          playlistId: record.scope,
+          key: record.key,
+          deleted: record.deleted,
+          updatedMs: record.updatedMs,
+          origin: record.origin,
+          data: payload,
+        ),
+      );
+    }
+    if (missing > 0) {
+      _log.w('Skipped $missing live changes without a readable row');
+    }
+    return changes;
+  }
+
+  /// Applies peer [changes] in one transaction by last writer wins. Rows are
+  /// written with the author and timestamp set in the state row, so the
+  /// triggers record them as the author's changes, not as local ones.
+  @override
+  Future<LinkSyncApplyResult> apply(Iterable<LinkSyncChange> changes) async {
+    final incoming = <_Identity, LinkSyncChange>{};
+    for (final change in changes) {
+      final identity = (change.kind, change.playlistId, change.key);
+      final previous = incoming[identity];
+      if (previous == null ||
+          change.winsOver(
+            updatedMs: previous.updatedMs,
+            origin: previous.origin,
+          )) {
+        incoming[identity] = change;
+      }
+    }
+    final db = await database;
+    return sqlite.transactionWithBusyRetry(db, (txn) async {
+      final local = <_Identity, (int, String)>{};
+      for (final chunk in linkSyncChunks(incoming.keys, bindings: 3)) {
+        final rows = await txn.rawQuery(
+          'WITH wanted(kind, scope, key) AS '
+          '(VALUES ${List.filled(chunk.length, '(?, ?, ?)').join(',')}) '
+          'SELECT kind, scope, key, updated_ms, origin '
+          'FROM wanted JOIN $linkSyncChangesTable USING (kind, scope, key)',
+          [
+            for (final (kind, scope, key) in chunk) ...[kind, scope, key],
+          ],
+        );
+        for (final row in rows) {
+          local[(
+            row['kind']! as String,
+            row['scope']! as String,
+            row['key']! as String,
+          )] = (
+            row['updated_ms']! as int,
+            row['origin']! as String,
+          );
+        }
+      }
+      final winners = <LinkSyncChange>[];
+      for (final MapEntry(key: identity, value: change) in incoming.entries) {
+        final version = local[identity];
+        if (version == null ||
+            change.winsOver(updatedMs: version.$1, origin: version.$2)) {
+          winners.add(change);
+        }
+      }
+      final playlistIds = {
+        for (final change in winners)
+          change.kind == LinkSyncKinds.playlist
+              ? change.key
+              : change.playlistId,
+      }..remove('');
+      final playlists = <String>{};
+      for (final chunk in linkSyncChunks(playlistIds)) {
+        final rows = await txn.rawQuery(
+          'SELECT id FROM playlists WHERE id IN (${_placeholders(chunk.length)})',
+          chunk,
+        );
+        playlists.addAll(rows.map((row) => row['id']! as String));
+      }
+      final kept = await _keptCovers(txn, winners);
+      final batch = txn.batch();
+      var applied = 0;
+      for (final change in [
+        ...winners.where((change) => change.kind == LinkSyncKinds.playlist),
+        ...winners.where((change) => change.kind != LinkSyncKinds.playlist),
+      ]) {
+        if (_write(batch, change, playlists, kept)) applied++;
+      }
+      if (applied > 0) {
+        batch.rawUpdate(
+          'UPDATE $linkSyncStateTable '
+          'SET apply_origin = NULL, apply_updated_ms = NULL WHERE id = 1',
+        );
+        await batch.commit(noResult: true);
+      }
+      return (applied: applied, latest: await latestSeq(txn));
+    });
+  }
+
+  /// The covers only this device can load (a file path, a `network://`
+  /// reference) of its rows that [winners] replace with a song without a
+  /// web cover. [linkSyncTrack] never sends one, so a peer's later edit of
+  /// such a row, such as a playlist reorder, comes back without it; the row
+  /// keeps it. A web cover the peer sends wins.
+  Future<Map<_Identity, String>> _keptCovers(
+    DatabaseExecutor db,
+    List<LinkSyncChange> winners,
+  ) async {
+    final tracks = <_Identity>[];
+    for (final change in winners) {
+      final track = change.data?['track'];
+      if (change.deleted || track is! Map) continue;
+      if (linkSyncRemoteArtwork(track['coverUrl']) != null) continue;
+      tracks.add((change.kind, change.playlistId, change.key));
+    }
+    final kept = <_Identity, String>{};
+    await _readTracks(db, tracks, (id, track, _) {
+      final cover = track['coverUrl'];
+      if (cover is String &&
+          cover.trim().isNotEmpty &&
+          linkSyncRemoteArtwork(cover) == null) {
+        kept[id] = cover;
+      }
+    });
+    return kept;
+  }
+
+  /// Queues the writes for one winning change, with the cover [kept] for
+  /// its row. Returns false when the change cannot be applied (malformed
+  /// data, or a member of a missing playlist).
+  bool _write(
+    Batch batch,
+    LinkSyncChange change,
+    Set<String> playlists,
+    Map<_Identity, String> kept,
+  ) {
+    final data = change.data ?? const <String, dynamic>{};
+    final ownCover = kept[(change.kind, change.playlistId, change.key)];
+    // An older build sends its own file paths, which nothing here can load.
+    Map<dynamic, dynamic> withCover(Map<dynamic, dynamic> track) {
+      final cover = ownCover ?? linkSyncRemoteArtwork(track['coverUrl']);
+      return cover == track['coverUrl'] ? track : {...track, 'coverUrl': cover};
+    }
+
+    final addedAt = linkSyncMsToIso(
+      linkSyncInt(data['addedMs']) ?? change.updatedMs,
+    );
+    // Set the trigger context only after validation, before the first write.
+    void markOrigin() => batch.rawUpdate(
+      'UPDATE $linkSyncStateTable '
+      'SET apply_origin = ?, apply_updated_ms = ? WHERE id = 1',
+      [change.origin, change.updatedMs],
+    );
+
+    switch (change.kind) {
+      case LinkSyncKinds.loved ||
+          LinkSyncKinds.wishlist ||
+          LinkSyncKinds.playlistTrack:
+        final member = change.kind == LinkSyncKinds.playlistTrack;
+        final table = member ? 'playlist_tracks' : _trackTables[change.kind]!;
+        if (change.deleted) {
+          markOrigin();
+          batch.delete(
+            table,
+            where: member
+                ? 'playlist_id = ? AND track_key = ?'
+                : 'track_key = ?',
+            whereArgs: [if (member) change.playlistId, change.key],
+          );
+        } else {
+          final track = data['track'];
+          if (track is! Map ||
+              (member && !playlists.contains(change.playlistId))) {
+            return false;
+          }
+          markOrigin();
+          batch.insert(table, {
+            if (member) 'playlist_id': change.playlistId,
+            'track_key': change.key,
+            'track_json': jsonEncode(withCover(track)),
+            'added_at': addedAt,
+          }, conflictAlgorithm: ConflictAlgorithm.replace);
+        }
+        if (member) {
+          final changeAt = linkSyncMsToIso(change.updatedMs);
+          batch.rawUpdate(
+            'UPDATE playlists SET updated_at = ? '
+            'WHERE id = ? AND updated_at < ?',
+            [changeAt, change.playlistId, changeAt],
+          );
+        }
+      case LinkSyncKinds.favoriteArtist:
+        final artist = data['artist'];
+        if (!change.deleted && artist is! Map) return false;
+        markOrigin();
+        if (change.deleted) {
+          batch.delete(
+            'favorite_artists',
+            where: 'artist_key = ?',
+            whereArgs: [change.key],
+          );
+        } else {
+          batch.insert('favorite_artists', {
+            'artist_key': change.key,
+            'artist_json': jsonEncode(artist),
+            'added_at': addedAt,
+          }, conflictAlgorithm: ConflictAlgorithm.replace);
+        }
+      case LinkSyncKinds.playlist:
+        final name = data['name'];
+        if (!change.deleted && name is! String) return false;
+        markOrigin();
+        if (change.deleted) {
+          // The foreign key cascade removes (and records) its members.
+          playlists.remove(change.key);
+          batch.delete('playlists', where: 'id = ?', whereArgs: [change.key]);
+        } else {
+          final updatedAt = linkSyncMsToIso(
+            linkSyncInt(data['updatedMs']) ?? change.updatedMs,
+          );
+          if (playlists.contains(change.key)) {
+            // Never REPLACE a playlist: that would cascade its members.
+            batch.rawUpdate(
+              'UPDATE playlists SET name = ?, updated_at = CASE '
+              'WHEN updated_at < ? THEN ? ELSE updated_at END WHERE id = ?',
+              [name, updatedAt, updatedAt, change.key],
+            );
+          } else {
+            playlists.add(change.key);
+            batch.insert('playlists', {
+              'id': change.key,
+              'name': name,
+              'cover_image_path': null,
+              'created_at': linkSyncMsToIso(
+                linkSyncInt(data['createdMs']) ?? change.updatedMs,
+              ),
+              'updated_at': updatedAt,
+            });
+          }
+        }
+      default:
+        return false;
+    }
+    // The triggers skip writes that changed nothing (deleting a missing row,
+    // renaming to the same name); record the winning version explicitly.
+    batch.rawUpdate(
+      'UPDATE $linkSyncStateTable SET seq = seq + 1 WHERE id = 1',
+    );
+    batch.rawInsert(
+      'INSERT OR REPLACE INTO $linkSyncChangesTable '
+      '(kind, scope, key, seq, updated_ms, deleted, origin) '
+      'SELECT ?, ?, ?, seq, ?, ?, ? FROM $linkSyncStateTable WHERE id = 1',
+      [
+        change.kind,
+        change.playlistId,
+        change.key,
+        change.updatedMs,
+        change.deleted ? 1 : 0,
+        change.origin,
+      ],
+    );
+    return true;
+  }
+}
+
+/// The collections change store of this app's database. Tests override it.
+final linkCollectionSyncStoreProvider = Provider<LinkCollectionSyncStore>(
+  (ref) => LinkCollectionSyncStore(
+    () => LibraryCollectionsDatabase.instance.database,
+  ),
+);
