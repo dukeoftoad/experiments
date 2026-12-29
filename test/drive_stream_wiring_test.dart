@@ -40,9 +40,7 @@ void main() {
     expect(item.driveStream, isTrue);
     expect(item.copyWith(driveStream: false).driveStream, isFalse);
     // The destination flag survives the queue's persistence round trip.
-    final raw = Map<String, dynamic>.from(
-      jsonDecode(jsonEncode(item.toJson())),
-    );
+    final raw = jsonDecode(jsonEncode(item.toJson())) as Map<String, dynamic>;
     final restored = DownloadItem.fromJson(raw);
     expect(restored.driveStream, isTrue);
     expect(
