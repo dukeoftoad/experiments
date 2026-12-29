@@ -242,7 +242,7 @@ class NetworkUploadNotifier extends Notifier<NetworkUploadStatus?> {
   /// page shows and retries it, and a finished push maps the track into the
   /// cloud library with its Drive origin. Progress follows the queue's own
   /// notifications — one file in flight at a time.
-  Future<NetworkUploadResult?> _uploadToDrive(
+  Future<NetworkUploadResult> _uploadToDrive(
     List<UnifiedLibraryItem> uploadable,
     LinkOfflineCancel cancel, {
     required void Function(LinkOfflineProgress progress) onProgress,
