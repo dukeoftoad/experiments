@@ -42,8 +42,6 @@ class FakeDriveUploadServer {
 
   int get completions => _completions;
 
-  int get confirmed => _confirmed;
-
   Future<void> start() async {
     _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     unawaited(_serve());
