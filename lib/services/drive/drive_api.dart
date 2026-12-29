@@ -665,7 +665,7 @@ class DriveApi {
       );
       request.add(bytes);
       final response = await request.close().timeout(_chunkTimeout);
-      return _sessionStepOf(response, 'The Drive upload chunk failed');
+      return await _sessionStepOf(response, 'The Drive upload chunk failed');
     } finally {
       client.close(force: true);
     }
@@ -689,10 +689,10 @@ class DriveApi {
       request.contentLength = 0;
       request.headers.set(
         'content-range',
-        'bytes */${total == null ? '*' : total}',
+        'bytes */${total ?? '*'}',
       );
       final response = await request.close().timeout(_shortTimeout);
-      return _sessionStepOf(
+      return await _sessionStepOf(
         response,
         'The Drive upload session did not answer',
       );
