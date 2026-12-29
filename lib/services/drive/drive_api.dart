@@ -687,10 +687,7 @@ class DriveApi {
       final request = await client.openUrl('PUT', Uri.parse(sessionUri));
       request.followRedirects = false;
       request.contentLength = 0;
-      request.headers.set(
-        'content-range',
-        'bytes */${total ?? '*'}',
-      );
+      request.headers.set('content-range', 'bytes */${total ?? '*'}');
       final response = await request.close().timeout(_shortTimeout);
       return await _sessionStepOf(
         response,
@@ -749,7 +746,7 @@ class DriveApi {
   }
 
   static String _contentRange(int start, int end, int? total) =>
-      'bytes $start-$end/${total == null ? '*' : total}';
+      'bytes $start-$end/${total ?? '*'}';
 
   void close() => _client.close();
 
