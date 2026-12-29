@@ -115,7 +115,7 @@ void main() {
       createdAt: DateTime.fromMillisecondsSinceEpoch(5),
     );
     final restored = DriveStreamJournalEntry.fromJson(
-      Map<String, dynamic>.from(jsonDecode(jsonEncode(entry.toJson()))),
+      jsonDecode(jsonEncode(entry.toJson())) as Map<String, dynamic>,
     );
     expect(restored.id, 'x');
     expect(restored.historyId, isNull);
