@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:mornye/constants/app_info.dart';
 import 'package:mornye/providers/settings_provider.dart';
 import 'package:mornye/services/notification_service.dart';
 import 'package:mornye/services/outside/outside_bridge.dart';
@@ -21,8 +20,6 @@ final versionWatchProvider = Provider<VersionWatch>((ref) {
 
 class VersionWatch {
   VersionWatch(this._ref);
-
-  static const _pause = Duration(hours: 6);
 
   final Ref _ref;
   Timer? _timer;
