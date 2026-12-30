@@ -56,9 +56,7 @@ final networkUploadConnectionsProvider =
       ref.watch(driveConnectionEventsProvider);
       // Restore Drive in parallel. The listener above publishes its state
       // when initialization completes and the provider recomputes then.
-      unawaited(
-        DriveService.instance.initialize().catchError((Object _) {}),
-      );
+      unawaited(DriveService.instance.initialize().catchError((Object _) {}));
       final storage = ref.watch(networkOfflineStorageProvider);
       final connections = <NetworkConnection>[];
       for (final connection in await storage.connections()) {
