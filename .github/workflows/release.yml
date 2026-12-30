@@ -1,23 +1,23 @@
 name: Release
 
+# Automatic fork releases are Android APK-only in apk-release.yml.
+# Keep this full multi-platform pipeline manual until desktop/iOS releases
+# are intentionally reintroduced.
 on:
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
     inputs:
       version:
-        description: "Version tag (e.g., v1.0.0)"
+        description: "Manual multi-platform release tag (e.g., v5.6.2)"
         required: true
-        default: "v1.0.0"
+        default: "v5.6.2"
       desktop:
         description: "Build and release desktop packages too"
         type: boolean
-        default: true
+        default: false
       mobile:
         description: "Build and release Android and iOS packages too"
         type: boolean
-        default: true
+        default: false
 
 permissions:
   contents: read
