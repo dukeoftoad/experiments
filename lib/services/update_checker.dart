@@ -286,9 +286,11 @@ class UpdateChecker {
     final prefs = await SharedPreferences.getInstance();
     final cached = (await _cache.read(prefs)).values;
     final repo = _releaseRepo;
-    // A legacy cache without a repository marker belongs to the configured
-    // Android repository. A recorded different repo is discarded below.
-    final cachedRepo = cached[_cachedRepoKey] as String? ?? AppInfo.githubRepo;
+    // Before the fork switch, Android cached releases came from upstream.
+    // Treat an unmarked legacy cache as upstream so it is never mistaken for
+    // a release list from this fork.
+    final cachedRepo =
+        cached[_cachedRepoKey] as String? ?? AppInfo.upstreamGithubRepo;
     var cachedBody = cachedRepo == repo
         ? cached[_cachedBodyKey] as String?
         : null;
