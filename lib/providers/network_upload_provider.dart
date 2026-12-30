@@ -51,10 +51,11 @@ final driveConnectionEventsProvider = StreamProvider<bool>((ref) {
 /// edited or removed, and when the Drive session changes.
 final networkUploadConnectionsProvider =
     FutureProvider<List<NetworkConnection>>((ref) async {
-      // Rebuild on Drive connect/disconnect; the value says nothing more.
-      await ref.watch(driveConnectionEventsProvider.future);
-      // The session restore is awaited so a list built before the restored
-      // session settled still reads the final connected state.
+      // Rebuild on Drive connect/disconnect, but do not gate NAS destinations
+      // on the first asynchronous event from the global Drive notifier.
+      ref.watch(driveConnectionEventsProvider);
+      // Restore before checking whether Drive is a destination. A missing or
+      // expired Drive session must never prevent ordinary NAS uploads.
       await DriveService.instance.initialize();
       final storage = ref.watch(networkOfflineStorageProvider);
       final connections = <NetworkConnection>[];
