@@ -55,15 +55,36 @@ class _TrustingClient implements HttpClient {
 
 void main() {
   test('a paired connection refuses a publicly trusted certificate', () async {
-    const fixture = 'test/fixtures/link_public_tls';
+    final fixture = await Directory.systemTemp.createTemp(
+      'mornye-webdav-public-tls-',
+    );
+    addTearDown(() => fixture.delete(recursive: true));
+    final certificatePath = '${fixture.path}/cert.pem';
+    final privateKeyPath = '${fixture.path}/key.pem';
+    final generated = await Process.run('openssl', [
+      'req',
+      '-x509',
+      '-newkey',
+      'rsa:2048',
+      '-nodes',
+      '-keyout',
+      privateKeyPath,
+      '-out',
+      certificatePath,
+      '-days',
+      '3650',
+      '-subj',
+      '/CN=network-fixture.invalid',
+    ]);
+    expect(generated.exitCode, 0, reason: '${generated.stderr}');
     HttpOverrides.global = _PlatformTrust();
     addTearDown(() => HttpOverrides.global = null);
     final server = await HttpServer.bindSecure(
       InternetAddress.loopbackIPv4,
       0,
       SecurityContext()
-        ..useCertificateChain('$fixture/cert.pem')
-        ..usePrivateKey('$fixture/key.pem'),
+        ..useCertificateChain(certificatePath)
+        ..usePrivateKey(privateKeyPath),
     );
     addTearDown(() => server.close(force: true));
     final keys = <String?>[];
@@ -92,7 +113,7 @@ void main() {
           trustedCertificateSha256: pin,
           onlyTrustedCertificate: only,
         );
-    final pem = await File('$fixture/cert.pem').readAsString();
+    final pem = await File(certificatePath).readAsString();
     final own = sha256
         .convert(
           base64Decode(

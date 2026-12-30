@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:mornye/constants/app_info.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mornye/services/update_checker.dart';
 import 'package:mornye/l10n/l10n.dart';
@@ -25,7 +26,7 @@ Map<String, Object?> release(String version) => {
   'draft': false,
   'body': '- Release notes',
   'published_at': '2026-09-26T06:32:33Z',
-  'html_url': 'https://github.com/mornyeapp/Mornye/releases/tag/v$version',
+  'html_url': 'https://github.com/${AppInfo.githubRepo}/releases/tag/v$version',
   'assets': [
     for (final abi in ['arm32', 'arm64'])
       {
@@ -65,12 +66,43 @@ void main() {
     await root.delete(recursive: true);
   });
 
+  test('Android release checks use this fork GitHub repository', () {
+    expect(AppInfo.githubRepo, 'dukeoftoad/experiments');
+    expect(
+      UpdateChecker.releasesUrl(AppInfo.githubRepo),
+      'https://api.github.com/repos/dukeoftoad/experiments/releases?per_page=30',
+    );
+  });
+
+  test('does not reuse a legacy upstream release cache for the fork', () async {
+    SharedPreferences.setMockInitialValues({
+      'update_checker_releases_json': jsonEncode([release('99.0.0')]),
+      'update_checker_releases_etag': '"upstream-release-list"',
+    });
+    final requests = <http.Request>[];
+    final checker = UpdateChecker(
+      installedVersion: '5.6.1',
+      isAndroid: true,
+      supportedAbis: ['arm64-v8a'],
+      client: MockClient((request) async {
+        requests.add(request);
+        throw http.ClientException('Offline');
+      }),
+    );
+
+    expect(await checker.checkForUpdate(), isNull);
+    expect(requests, hasLength(1));
+    expect(requests.single.url.path, '/repos/dukeoftoad/experiments/releases');
+    expect(requests.single.headers.containsKey('If-None-Match'), isFalse);
+  });
+
   for (final (abi, asset) in [
     ('arm64-v8a', 'arm64'),
     ('armeabi-v7a', 'arm32'),
   ]) {
     test('5.0.0 discovers 5.0.5 despite a recent cache ($abi)', () async {
       SharedPreferences.setMockInitialValues({
+        'update_checker_releases_repo': AppInfo.githubRepo,
         'update_checker_releases_json': jsonEncode([release('5.0.0')]),
         'update_checker_releases_fetched_at':
             DateTime.now().millisecondsSinceEpoch,
@@ -83,6 +115,12 @@ void main() {
         supportedAbis: [abi],
         client: MockClient((request) async {
           requests++;
+          expect(
+            request.url,
+            Uri.parse(
+              'https://api.github.com/repos/dukeoftoad/experiments/releases?per_page=30',
+            ),
+          );
           expect(request.headers['If-None-Match'], '"old-release-list"');
           return http.Response(
             jsonEncode([release('5.0.5'), release('5.0.0')]),
@@ -168,6 +206,7 @@ void main() {
 
   test('a delayed 304 preserves a newer body and its matching ETag', () async {
     SharedPreferences.setMockInitialValues({
+      'update_checker_releases_repo': AppInfo.githubRepo,
       'update_checker_releases_json': jsonEncode([release('5.0.1')]),
       'update_checker_releases_etag': '"old"',
     });
@@ -209,6 +248,7 @@ void main() {
     'replacing a body without an ETag removes the previous validator',
     () async {
       SharedPreferences.setMockInitialValues({
+        'update_checker_releases_repo': AppInfo.githubRepo,
         'update_checker_releases_json': jsonEncode([release('5.0.0')]),
         'update_checker_releases_etag': '"old"',
       });
@@ -229,6 +269,7 @@ void main() {
     test('$failure does not claim cached 5.0.0 is the latest online', () async {
       final cachedBody = jsonEncode([release('5.0.0')]);
       SharedPreferences.setMockInitialValues({
+        'update_checker_releases_repo': AppInfo.githubRepo,
         'update_checker_releases_json': cachedBody,
         'update_checker_releases_etag': '"cached"',
       });
@@ -259,6 +300,7 @@ void main() {
     'an offline check can still offer a previously discovered update',
     () async {
       SharedPreferences.setMockInitialValues({
+        'update_checker_releases_repo': AppInfo.githubRepo,
         'update_checker_releases_json': jsonEncode([release('5.0.5')]),
       });
       final checker = UpdateChecker(

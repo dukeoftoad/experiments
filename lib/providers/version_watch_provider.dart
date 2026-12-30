@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mornye/constants/app_info.dart';
 import 'package:mornye/providers/settings_provider.dart';
 import 'package:mornye/services/notification_service.dart';
 import 'package:mornye/services/outside/outside_bridge.dart';
@@ -29,10 +30,25 @@ class VersionWatch {
     _timer = null;
   }
 
-  /// Background update notifications are disabled; always stop the watch.
+  /// Android checks use the fork's GitHub release API. The separate startup
+  /// update popup remains disabled; Android's native notice is controlled by
+  /// the same update and outside-look settings as upstream.
   void refresh() {
+    final settings = _ref.read(settingsProvider);
+    final on = settings.checkForUpdates && settings.outsideLook.versions;
     if (defaultTargetPlatform == TargetPlatform.android) {
-      unawaited(OutsideBridge.checkVersions(null));
+      unawaited(
+        OutsideBridge.checkVersions(
+          !on
+              ? null
+              : {
+                  'url': UpdateChecker.releasesUrl(AppInfo.githubRepo),
+                  'channel': settings.updateChannel,
+                  'installed': AppInfo.version,
+                  ...NotificationService().versionCheckTexts(),
+                },
+        ),
+      );
       return;
     }
     if (!isDesktopPlatform) return;

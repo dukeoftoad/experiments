@@ -163,6 +163,7 @@ void main() {
         LibrarySource.onDevice,
         LibrarySource.downloaded,
         LibrarySource.local,
+        'cloud',
       ],
     );
     expect(listed.first.label, l10n.librarySourceAll);

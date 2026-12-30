@@ -226,7 +226,7 @@ void main() {
     );
 
     test(
-      'desktop reads the desktop repository, Android the main one',
+      'desktop reads its desktop repository, Android reads the fork',
       () async {
         final requested = <Uri>[];
         UpdateChecker recording(UpdateHost host) => UpdateChecker(
@@ -241,7 +241,7 @@ void main() {
         await recording(UpdateHost.android).checkForUpdate();
         expect(requested.map((url) => url.path), [
           '/repos/mornyeapp/Mornye-Desktop/releases',
-          '/repos/mornyeapp/Mornye/releases',
+          '/repos/dukeoftoad/experiments/releases',
         ]);
       },
     );

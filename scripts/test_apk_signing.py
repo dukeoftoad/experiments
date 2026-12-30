@@ -6,7 +6,7 @@ from pathlib import Path
 import apk_signing
 
 
-PACKAGE = "com.zarz.mornye"
+PACKAGE = "com.zarz.mornye.fork"
 # apksigner verify --verbose --print-certs on the official v5.5.1 APKs.
 DIGEST = "b23dfbb115ef3a8e10028f72a1f891ef0038d6ee93e8f4d905da04cca99d7316"
 REPORT = f"""Verifies

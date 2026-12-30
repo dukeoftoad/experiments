@@ -900,7 +900,7 @@ class AppSettings {
     this.autoHideLyricsControlsWithAccessibility = false,
     this.compactPlayer = false,
     this.isFirstLaunch = true,
-    this.checkForUpdates = false,
+    this.checkForUpdates = true,
     this.updateChannel = 'stable',
     this.hasSearchedBefore = false,
     this.coverSearch = false,

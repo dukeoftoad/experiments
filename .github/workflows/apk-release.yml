@@ -12,9 +12,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release tag (e.g., v1.0.0)"
+        description: "Fork APK release tag (e.g., v5.6.2)"
         required: true
-        default: "v1.0.0"
+        default: "v5.6.2"
   push:
     tags:
       - "v*"
@@ -36,6 +36,9 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       is_prerelease: ${{ steps.version.outputs.is_prerelease }}
     steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - name: Get version
         id: version
         env:
@@ -57,6 +60,24 @@ jobs:
             *-preview*|*-beta*|*-rc*|*-alpha*) echo "is_prerelease=true" >> "$GITHUB_OUTPUT" ;;
             *) echo "is_prerelease=false" >> "$GITHUB_OUTPUT" ;;
           esac
+
+      - name: Verify release tag matches app version
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          TAG_VERSION="${RELEASE_VERSION#v}"
+          PUBSPEC_VERSION="$(sed -nE 's/^version: ([^+[:space:]]+)\+.*/\1/p' pubspec.yaml)"
+          APP_INFO_VERSION="$(sed -nE "s/^  static const String version = '([^']+)';$/\1/p" lib/constants/app_info.dart)"
+          if [[ -z "$PUBSPEC_VERSION" || -z "$APP_INFO_VERSION" ]]; then
+            echo "ERROR: Could not read pubspec.yaml or AppInfo.version" >&2
+            exit 1
+          fi
+          if [[ "$TAG_VERSION" != "$PUBSPEC_VERSION" || "$TAG_VERSION" != "$APP_INFO_VERSION" ]]; then
+            echo "ERROR: Release tag ($TAG_VERSION), pubspec ($PUBSPEC_VERSION), and AppInfo ($APP_INFO_VERSION) must match." >&2
+            echo "Bump pubspec.yaml and lib/constants/app_info.dart together before releasing." >&2
+            exit 1
+          fi
 
   build-apk:
     runs-on: ubuntu-latest
@@ -234,6 +255,8 @@ jobs:
               echo "ERROR: Refusing to publish a debug-signed APK" >&2
               exit 1
             fi
+            package="$("$ANDROID_HOME/build-tools/37.0.0/aapt2" dump packagename "$apk")"
+            python3 scripts/apk_signing.py --verify-package "$package" <<< "$report"
             printf '%s\n' "$report" | grep -E '^Verifies$|^Verified using v[1234] scheme|certificate SHA-256 digest:'
           done
 
