@@ -256,8 +256,8 @@ class UpdateChecker {
            },
        _supportedAbis = supportedAbis;
 
-  /// Android updates come from the main repository; desktop packages are
-  /// released in their own.
+  /// Android updates come from this fork's main repository; desktop packages
+  /// continue to use their separate upstream release repository.
   String get _releaseRepo => _host.os == UpdateHost.android.os
       ? AppInfo.githubRepo
       : AppInfo.desktopGithubRepo;
@@ -286,8 +286,8 @@ class UpdateChecker {
     final prefs = await SharedPreferences.getInstance();
     final cached = (await _cache.read(prefs)).values;
     final repo = _releaseRepo;
-    // A list saved before the desktop repository split (no repo recorded) is
-    // the main repository's.
+    // A legacy cache without a repository marker belongs to the configured
+    // Android repository. A recorded different repo is discarded below.
     final cachedRepo = cached[_cachedRepoKey] as String? ?? AppInfo.githubRepo;
     var cachedBody = cachedRepo == repo
         ? cached[_cachedBodyKey] as String?
