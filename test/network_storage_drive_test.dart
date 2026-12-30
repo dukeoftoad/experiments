@@ -73,9 +73,7 @@ void main() {
   test('Drive media URL targets the real shared audio file id', () {
     const trackId = 'shared_audio_track_id_123456789';
 
-    final uri = driveMediaTarget(
-      '${trackId}~Track #1.flac',
-    );
+    final uri = driveMediaTarget('${trackId}~Track #1.flac');
 
     expect(
       uri.pathSegments,

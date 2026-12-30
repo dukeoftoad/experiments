@@ -69,9 +69,7 @@ void main() {
     }
   });
 
-  test(
-    'Drive browser root includes its configured shared Mornye folder',
-    () {
+  test('Drive browser root includes its configured shared Mornye folder', () {
       const sharedFolderId = 'shared_mornye_folder_123456789';
       const personalFolder = NetworkEntry(
         'personal_music_folder_123456~Music/',
@@ -97,9 +95,7 @@ void main() {
     },
   );
 
-  test(
-    'Drive browser root does not duplicate configured folder id',
-    () {
+  test('Drive browser root does not duplicate configured folder id', () {
       const sharedFolderId = 'shared_mornye_folder_123456789';
       const alreadyListed = NetworkEntry(
         'shared_mornye_folder_123456789~Mornye/',
@@ -117,9 +113,7 @@ void main() {
     },
   );
 
-  test(
-    'Drive browser root ignores missing or malformed folder ids',
-    () {
+  test('Drive browser root ignores missing or malformed folder ids', () {
       const personalFolder = NetworkEntry(
         'personal_music_folder_123456~Music/',
         'Music',

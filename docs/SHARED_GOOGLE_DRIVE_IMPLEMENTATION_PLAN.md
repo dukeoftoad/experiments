@@ -208,3 +208,6 @@ The suspected primary root cause is **confirmed**: the saved shared folder ID is
 
 
 **Phase 3/4 completion assessment:** The Drive-specific scanner, path-ID, media-target, and authenticated range/retry regression cases are now present. Production scan and streaming logic were retained because the traced call chain already preserves the selected shared folder ID, recursively enumerates descendants, resolves metadata through the authenticated proxy, and streams media by file ID. CI remains the validation gate. Live two-account permission validation is deliberately reserved for Phase 5.
+
+
+- CI #284 stopped at the formatter gate: `dart format --output=none --set-exit-if-changed` reported changes in the scanner test, Drive transport test, and Phase 2 storage-service test. No analysis or tests ran. A formatting-only follow-up is being committed and will be checked by a fresh CI run.
