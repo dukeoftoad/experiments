@@ -84,19 +84,10 @@ void main() {
     final service = NetworkStorageService();
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final client = HttpClient();
-    final observed = <
-      ({
-        String? authorization,
-        String? range,
-        String path,
-        String query,
-      })
-    >[];
+    final observed = <({String? authorization, String? range, String path, String query})>[];
     final subscription = server.listen((request) async {
       observed.add((
-        authorization: request.headers.value(
-          HttpHeaders.authorizationHeader,
-        ),
+        authorization: request.headers.value(HttpHeaders.authorizationHeader),
         range: request.headers.value(HttpHeaders.rangeHeader),
         path: request.uri.path,
         query: request.uri.query,
@@ -106,10 +97,7 @@ void main() {
       } else {
         request.response
           ..statusCode = HttpStatus.partialContent
-          ..headers.set(
-            HttpHeaders.contentRangeHeader,
-            'bytes 4-7/10',
-          )
+          ..headers.set(HttpHeaders.contentRangeHeader, 'bytes 4-7/10')
           ..headers.set(HttpHeaders.acceptRangesHeader, 'bytes')
           ..contentLength = 4
           ..add([4, 5, 6, 7]);
@@ -159,10 +147,7 @@ void main() {
     expect(observed, hasLength(2));
     expect(
       observed.map((request) => request.authorization),
-      [
-        'Bearer recipient-token',
-        'Bearer refreshed-recipient-token',
-      ],
+      ['Bearer recipient-token', 'Bearer refreshed-recipient-token'],
     );
     expect(
       observed.map((request) => request.range),
