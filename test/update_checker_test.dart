@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:mornye/constants/app_info.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mornye/services/update_checker.dart';
 import 'package:mornye/l10n/l10n.dart';
@@ -25,7 +26,7 @@ Map<String, Object?> release(String version) => {
   'draft': false,
   'body': '- Release notes',
   'published_at': '2026-09-26T06:32:33Z',
-  'html_url': 'https://github.com/mornyeapp/Mornye/releases/tag/v$version',
+  'html_url': 'https://github.com/${AppInfo.githubRepo}/releases/tag/v$version',
   'assets': [
     for (final abi in ['arm32', 'arm64'])
       {
@@ -65,6 +66,14 @@ void main() {
     await root.delete(recursive: true);
   });
 
+  test('Android release checks use this fork GitHub repository', () {
+    expect(AppInfo.githubRepo, 'dukeoftoad/experiments');
+    expect(
+      UpdateChecker.releasesUrl(AppInfo.githubRepo),
+      'https://api.github.com/repos/dukeoftoad/experiments/releases?per_page=30',
+    );
+  });
+
   for (final (abi, asset) in [
     ('arm64-v8a', 'arm64'),
     ('armeabi-v7a', 'arm32'),
@@ -83,6 +92,12 @@ void main() {
         supportedAbis: [abi],
         client: MockClient((request) async {
           requests++;
+          expect(
+            request.url,
+            Uri.parse(
+              'https://api.github.com/repos/dukeoftoad/experiments/releases?per_page=30',
+            ),
+          );
           expect(request.headers['If-None-Match'], '"old-release-list"');
           return http.Response(
             jsonEncode([release('5.0.5'), release('5.0.0')]),
