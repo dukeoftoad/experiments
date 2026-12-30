@@ -164,9 +164,6 @@ jobs:
       - name: Prepare Flutter framework patch
         run: dart scripts/prepare_flutter_sdk.dart
 
-      - name: Generate app icons
-        run: dart run flutter_launcher_icons
-
       - name: Build release APKs
         env:
           LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
@@ -336,9 +333,6 @@ jobs:
 
       - name: Prepare Flutter framework patch
         run: dart scripts/prepare_flutter_sdk.dart
-
-      - name: Generate app icons
-        run: dart run flutter_launcher_icons
 
       - name: Configure Rust application pods
         working-directory: ios
