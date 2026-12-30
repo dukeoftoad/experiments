@@ -515,7 +515,7 @@ To check a build installed through Obtainium or another source, share both
 lines below with [AppVerifier](https://github.com/soupslurpr/AppVerifier).
 
 ```text
-com.zarz.mornye
+com.zarz.mornye.fork
 B2:3D:FB:B1:15:EF:3A:8E:10:02:8F:72:A1:F8:91:EF:00:38:D6:EE:93:E8:F4:D9:05:DA:04:CC:A9:9D:73:16
 ```
 
