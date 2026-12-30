@@ -148,9 +148,7 @@ void main() {
     );
   }
 
-  test(
-    'Google Drive shared-folder scan keeps real folder and audio file ids',
-    () async {
+  test('Google Drive shared scan preserves folder and track ids', () async {
       const sharedFolderId = 'shared_mornye_folder_123456789';
       const albumFolderId = 'shared_album_folder_123456789';
       const rootTrackId = 'shared_root_track_id_123456789';

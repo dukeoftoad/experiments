@@ -89,9 +89,7 @@ void main() {
     );
   });
 
-  test(
-    'Drive media requests send recipient auth and ranges and refresh once',
-    () async {
+  test('Drive media auth refresh preserves byte ranges', () async {
       final service = NetworkStorageService();
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       final client = HttpClient();
