@@ -83,8 +83,8 @@ void main() {
       InternetAddress.loopbackIPv4,
       0,
       SecurityContext()
-        ..useCertificateChain('$certificatePath')
-        ..usePrivateKey('$privateKeyPath'),
+        ..useCertificateChain(certificatePath)
+        ..usePrivateKey(privateKeyPath),
     );
     addTearDown(() => server.close(force: true));
     final keys = <String?>[];
