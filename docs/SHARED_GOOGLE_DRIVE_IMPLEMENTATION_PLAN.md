@@ -96,3 +96,78 @@ This plan is the source of truth for this PR. Follow it in order; do not jump to
 ## Definition of done
 
 The recipient can see, open, scan, and stream tracks from the owner's shared Mornye folder while signed in with their own Google account; existing upload behavior and ordinary Drive browsing remain intact; automated regression tests cover the root-listing and shared-folder behavior; all work is committed in reviewable increments.
+
+
+## Phase 1 completion — root cause verified
+
+**Status: complete.** No production code was changed in Phase 1.
+
+### Confirmed primary defect
+
+The shared folder ID is already found and used by the Cloud Storage count:
+
+- `lib/services/drive/drive_api.dart:346-369`: `findFolder()` searches for a folder by name and MIME type, first using the `createdBy=mornye` app property and then falling back to a name-only query. It does not require the folder to be a child of the recipient's `root`. This allows the recipient's account to resolve the directly shared `Mornye` folder.
+- `lib/services/drive/drive_service.dart:437-476`: `ensureFolder()` verifies/reuses the saved folder ID or resolves it with `findFolder()`, persists it, and registers a Drive network connection containing that ID.
+- `lib/services/drive/drive_service.dart:493-496`: `folderTrackCount()` calls `ensureFolder()` and counts children using the returned folder ID. This explains why Cloud Storage can show 293 tracks from the shared folder.
+
+The browser path then discards that known folder identity:
+
+- `lib/services/network_storage_service.dart:115,124,192-215`: `NetworkConnection` has a `driveFolderId` field and serializes/deserializes it.
+- `lib/services/drive/drive_service.dart:685-700`: `_registerConnection()` saves the Google Drive connection with `driveFolderId: _folderId`.
+- `lib/services/network_storage_service.dart:882-916`: `_listDrive()` chooses `'root'` whenever the browser path is empty: `final folderId = path.isEmpty ? 'root' : driveFileIdOf(path);`. It never consults `c.driveFolderId`.
+- `lib/services/network_storage_drive.dart:68-76`: `driveListQuery()` lists only direct children of the supplied parent ID.
+- `lib/screens/network_storage_screen.dart:282-309`: the browser loads its initial page through `service.list(connection, widget.path)`; an empty path therefore reaches the hard-coded `root` behavior.
+
+This is a deterministic root-listing mismatch: Cloud Storage counts the shared folder by its resolved ID, but the browser's initial listing asks for the recipient's My Drive root. A folder owned by the sharer is not a child of that recipient root, so it will not appear in that result. Google Drive's API defines `root` as the current user's root and `parents in` as a direct-parent filter; `sharedWithMe = true` is a separate search condition for discovery. See [Drive folder guide](https://developers.google.com/workspace/drive/api/guides/folder), [search query terms](https://developers.google.com/workspace/drive/api/guides/ref-search-terms), and [search files](https://developers.google.com/workspace/drive/api/guides/search-files).
+
+### Secondary registration race
+
+There is also a real timing risk that should be addressed during the implementation:
+
+- On a fresh OAuth connection, `connect()` first awaits `_registerConnection()` before the shared folder ID has necessarily been resolved.
+- `_verifyFolderQuietly()` then calls `ensureFolder()`.
+- When `ensureFolder()` finds or creates the folder, it saves the ID but calls `unawaited(_registerConnection())` (the existing-ID and newly-created-ID paths).
+- `NetworkStorageService.save()` updates a cached connection list only after its queued async write completes; `knownConnections` can return that cached list immediately.
+- `NetworkStorageScreen.initState()` uses `knownConnections` without waiting/reloading when it is already populated.
+
+Therefore a first-open browser can transiently hold a Drive connection whose `driveFolderId` is still null or stale. This is secondary to the deterministic `_listDrive()` root bug, but the implementation should make registration awaited/ordered where required and add a regression test for the connection state.
+
+### Downstream paths assessed
+
+- `NetworkStorageScreen._addToLibrary()` already creates a source from the current folder's `network://` path and calls `startSourceScan()`.
+- `NetworkLibraryScanner` already traverses folder paths recursively using `NetworkStorageService.list()`.
+- Drive paths carry actual file IDs (`<id>~<name>`) and `driveMediaTarget()` uses the file ID for authenticated `alt=media` requests.
+
+These are promising existing mechanisms once the correct shared folder is made navigable. They are **not yet proven end-to-end for the recipient's shared folder**. Phase 2/3/4 must verify scanning, indexing and media reads with a recipient token.
+
+### Test coverage gap and regression-test design
+
+The current tree has no focused test that covers the Google Drive root-listing path from `NetworkConnection.driveFolderId` through `_listDrive()`:
+
+- `test/network_storage_service_test.dart` has no Google Drive listing case.
+- `test/network_library_scanner_test.dart` tests recursive traversal against a mocked `NetworkStorageService.list()`; it does not exercise the Drive API transport or configured Drive folder ID.
+- `test/network_storage_screen_test.dart` has no shared-Drive browser case.
+- Existing Drive-named tests cover upload protocol/journal/wiring, not shared folder discovery.
+
+The first Phase 2 implementation commit must add regression coverage before or with the behavior change. Required assertions:
+
+1. A connection with a known shared `driveFolderId` exposes a navigable `Mornye` entry at the browser root, using that exact folder ID in the path.
+2. The recipient's ordinary My Drive root entries remain visible.
+3. A shared folder already represented in the root listing is not duplicated.
+4. A missing/stale/revoked folder ID produces an explicit, actionable error and does not silently return an empty listing.
+5. Once entered, folder listing uses the path's actual folder ID; recursive scan produces source paths retaining the actual Drive file IDs.
+6. A fresh connection does not expose a cached `NetworkConnection` with a missing folder ID after `ensureFolder()` has completed.
+
+The current service has no direct injectable Drive HTTP transport. Phase 2 should introduce the smallest test seam needed (prefer a narrowly scoped Drive-list request injection or a pure root-entry builder plus focused service coverage); do not build a broad networking abstraction just for this fix.
+
+### Phase 1 decision
+
+The suspected primary root cause is **confirmed**: the saved shared folder ID is used for counting but ignored by the browser's empty-path listing. The implementation should not start by adding broad `sharedWithMe` discovery or changing OAuth scopes. First expose the already-known folder ID in the existing browser root, preserve normal My Drive listing, and eliminate the registration race. Shortcut handling is a separate conditional case: the current parser filters Google Drive shortcut MIME types; only expand that handling if the real shared-folder flow or regression fixture shows the recipient is navigating a Drive shortcut rather than the original shared folder.
+
+### Phase 1 execution record
+
+- Inspected PR branch at `7fe4c6361326b9124a2f1a4782feb87fd5e0e035` and confirmed its base is current `main` commit `c5c832baa73f7e492664bb6124aeede449ac5acfaef15a8a4bf7df7c43c08193`.
+- Read the current Drive API, Drive service, network storage connection/listing, browser, library scanner, and relevant test files on the PR branch.
+- No application or test files changed in Phase 1.
+- Flutter/Dart tests were not executed: this run used the connected GitHub repository API and did not have a local Flutter checkout/runtime. Do not interpret source inspection as test validation.
+- Next: Phase 2 regression test(s), then the smallest browser root integration fix and awaited connection registration.
