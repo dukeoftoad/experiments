@@ -189,3 +189,16 @@ The suspected primary root cause is **confirmed**: the saved shared folder ID is
 
 
 - CI follow-up: run #281 identified a formatting-only failure in the newly added regression test declarations. They have been changed to the repository's multiline test style in a follow-up commit; shard 0 did not reach analysis/tests in run #281. A new PR CI run must validate the formatted commit.
+
+
+## Phase 3/4 implementation and verification coverage
+
+- Confirmed `NetworkStorageScreen._addToLibrary()` creates a source from the selected folder's exact `network://` path and awaits `startSourceScan()`.
+- Confirmed `NetworkLibraryScanner` recursively lists child folders using the same `NetworkStorageService.list()` path and writes each audio track's full `network://` source to its staged library row. Drive path segments encode actual file IDs as `<id>~<name>`.
+- Added a scanner regression test using a Google Drive connection fixture. It scans a shared Mornye root and nested album, asserts both folder IDs are used for recursive listing, and checks that the resulting library rows retain the real shared audio file IDs.
+- Added Drive transport tests proving that folder listing queries the selected parent ID, listing parsing preserves child folder/file IDs and pagination, and media URL construction targets the actual audio file ID with `alt=media`.
+- Confirmed the existing playback proxy obtains the recipient connection, obtains the recipient's Drive Bearer token, sends the requested `Range` header, retries once after a 401 with a refreshed token, and preserves the Drive response's status/range headers. Existing generic proxy tests cover byte-range response behavior; Google documents `files.get?alt=media` as the blob-download method and requires a read-content scope.
+- No production scanner or media-proxy changes were made because source inspection did not identify a Phase 3/4 defect requiring changes. Regression tests are the targeted deliverable for this phase.
+- Actual recipient-account API and Android playback tests remain required in Phase 5; mocks and source review cannot prove the recipient's current shared permissions or the owner's download restrictions.
+
+**Validation pending:** These tests have been committed but must pass CI before Phase 3/4 can be marked CI-verified.
