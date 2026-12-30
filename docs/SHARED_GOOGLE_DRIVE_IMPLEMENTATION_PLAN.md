@@ -205,3 +205,6 @@ The suspected primary root cause is **confirmed**: the saved shared folder ID is
 
 
 - Phase 4 additional regression: a local HTTP fixture now verifies Drive media requests attach the recipient's Bearer token, preserve the byte-range header across the one-time 401 token refresh/retry, target the actual file-ID media URL, and return 206 with the expected Content-Range. This validates request construction and auth retry without storing live Google credentials in CI.
+
+
+**Phase 3/4 completion assessment:** The Drive-specific scanner, path-ID, media-target, and authenticated range/retry regression cases are now present. Production scan and streaming logic were retained because the traced call chain already preserves the selected shared folder ID, recursively enumerates descendants, resolves metadata through the authenticated proxy, and streams media by file ID. CI remains the validation gate. Live two-account permission validation is deliberately reserved for Phase 5.

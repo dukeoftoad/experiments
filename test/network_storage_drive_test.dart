@@ -177,7 +177,10 @@ void main() {
           'Bearer refreshed-recipient-token',
         ],
       );
-      expect(observed.map((request) => request.range), ['bytes=4-7', 'bytes=4-7']);
+      expect(
+        observed.map((request) => request.range),
+        ['bytes=4-7', 'bytes=4-7'],
+      );
       expect(
         observed.every(
           (request) =>
