@@ -18,6 +18,10 @@ const _device = LinkDeviceIdentity(
 );
 const _serverFingerprint =
     'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+
+late Directory _tlsFixtureDirectory;
+late String _tlsCertificatePath;
+late String _tlsPrivateKeyPath;
 Future<HttpServer> _secureHost({
   String serverId = 'server-1',
   String fingerprint = _serverFingerprint,
@@ -26,8 +30,8 @@ Future<HttpServer> _secureHost({
   List<String?>? authorization,
 }) async {
   final context = SecurityContext()
-    ..useCertificateChain('test/fixtures/link_public_tls/cert.pem')
-    ..usePrivateKey('test/fixtures/link_public_tls/key.pem');
+    ..useCertificateChain(_tlsCertificatePath)
+    ..usePrivateKey(_tlsPrivateKeyPath);
   final server = await HttpServer.bindSecure(
     InternetAddress.anyIPv4,
     0,
@@ -111,7 +115,7 @@ LinkServerRecord _record({
 );
 
 String _fixtureCertificateFingerprint() {
-  final pem = File('test/fixtures/link_public_tls/cert.pem').readAsStringSync();
+  final pem = File(_tlsCertificatePath).readAsStringSync();
   final encoded = pem
       .split('\n')
       .where((line) => line.isNotEmpty && !line.startsWith('-----'))
@@ -150,6 +154,41 @@ HttpClient _fixtureTrustedClient(Uri origin) => HttpClient()
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    // Generate an ephemeral test-only certificate/key pair. Never commit a
+    // private key, even one used only by a local HTTPS test server.
+    _tlsFixtureDirectory = await Directory.systemTemp.createTemp(
+      'mornye-link-public-tls-',
+    );
+    _tlsCertificatePath = '${_tlsFixtureDirectory.path}/cert.pem';
+    _tlsPrivateKeyPath = '${_tlsFixtureDirectory.path}/key.pem';
+    final generated = await Process.run('openssl', [
+      'req',
+      '-x509',
+      '-newkey',
+      'rsa:2048',
+      '-nodes',
+      '-keyout',
+      _tlsPrivateKeyPath,
+      '-out',
+      _tlsCertificatePath,
+      '-days',
+      '3650',
+      '-subj',
+      '/CN=network-fixture.invalid',
+    ]);
+    if (generated.exitCode != 0) {
+      throw StateError(
+        'Could not generate the TLS test certificate with OpenSSL: '
+        '${generated.stderr}',
+      );
+    }
+  });
+  tearDownAll(() async {
+    if (await _tlsFixtureDirectory.exists()) {
+      await _tlsFixtureDirectory.delete(recursive: true);
+    }
+  });
   HttpOverrides.global = null;
 
   group('public TLS Link sessions', () {
