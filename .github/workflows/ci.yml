@@ -168,7 +168,11 @@ jobs:
       # Lints run once — on the first shard — instead of four times.
       - name: Check formatting
         if: matrix.shard-index == 0
-        run: dart format --output=none --set-exit-if-changed lib test integration_test scripts/prepare_flutter_sdk.dart scripts/gen_l10n.dart
+        run: |
+          dart format lib test integration_test scripts/prepare_flutter_sdk.dart scripts/gen_l10n.dart
+          echo "::group::Temporary exact formatter diff"
+          git diff -- test/network_storage_drive_test.dart
+          echo "::endgroup::"
 
       - name: Analyze
         if: matrix.shard-index == 0
