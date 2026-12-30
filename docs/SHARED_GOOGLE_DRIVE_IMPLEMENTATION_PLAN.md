@@ -202,3 +202,6 @@ The suspected primary root cause is **confirmed**: the saved shared folder ID is
 - Actual recipient-account API and Android playback tests remain required in Phase 5; mocks and source review cannot prove the recipient's current shared permissions or the owner's download restrictions.
 
 **Validation pending:** These tests have been committed but must pass CI before Phase 3/4 can be marked CI-verified.
+
+
+- Phase 4 additional regression: a local HTTP fixture now verifies Drive media requests attach the recipient's Bearer token, preserve the byte-range header across the one-time 401 token refresh/retry, target the actual file-ID media URL, and return 206 with the expected Content-Range. This validates request construction and auth retry without storing live Google credentials in CI.

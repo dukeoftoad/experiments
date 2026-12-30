@@ -1901,6 +1901,7 @@ class NetworkStorageService {
     required NetworkConnection connection,
     required String method,
     required Uri uri,
+    String? range,
     File? upload,
     void Function()? checkpoint,
   }) => _request(
@@ -1908,6 +1909,7 @@ class NetworkStorageService {
     connection,
     method,
     uri,
+    range: range,
     upload: upload,
     checkpoint: checkpoint,
   );
