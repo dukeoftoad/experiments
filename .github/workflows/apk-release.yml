@@ -234,6 +234,8 @@ jobs:
               echo "ERROR: Refusing to publish a debug-signed APK" >&2
               exit 1
             fi
+            package="$("$ANDROID_HOME/build-tools/37.0.0/aapt2" dump packagename "$apk")"
+            python3 scripts/apk_signing.py --verify-package "$package" <<< "$report"
             printf '%s\n' "$report" | grep -E '^Verifies$|^Verified using v[1234] scheme|certificate SHA-256 digest:'
           done
 
