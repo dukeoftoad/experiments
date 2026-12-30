@@ -84,7 +84,8 @@ void main() {
     final service = NetworkStorageService();
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final client = HttpClient();
-    final observed = <({String? authorization, String? range, String path, String query})>[];
+    final observed =
+        <({String? authorization, String? range, String path, String query})>[];
     final subscription = server.listen((request) async {
       observed.add((
         authorization: request.headers.value(HttpHeaders.authorizationHeader),
