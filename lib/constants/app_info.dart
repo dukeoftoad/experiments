@@ -21,10 +21,11 @@ class AppInfo {
 
   static const String mobileAuthor = 'zarzet';
 
-  static const String githubRepo = 'mornyeapp/Mornye';
+  /// Source and Android release repository for this fork.
+  static const String githubRepo = 'dukeoftoad/experiments';
   static const String githubUrl = 'https://github.com/$githubRepo';
 
-  /// Desktop packages are published here; the source stays in [githubRepo].
+  /// Desktop packages are still published in upstream's desktop repository.
   static const String desktopGithubRepo = 'mornyeapp/Mornye-Desktop';
   // The server keeps the endpoint name from before the rename.
   static const String remoteConfigApiUrl =
