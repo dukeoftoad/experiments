@@ -70,66 +70,63 @@ void main() {
   });
 
   test('Drive browser root includes its configured shared Mornye folder', () {
-      const sharedFolderId = 'shared_mornye_folder_123456789';
-      const personalFolder = NetworkEntry(
-        'personal_music_folder_123456~Music/',
-        'Music',
-        directory: true,
-      );
+    const sharedFolderId = 'shared_mornye_folder_123456789';
+    const personalFolder = NetworkEntry(
+      'personal_music_folder_123456~Music/',
+      'Music',
+      directory: true,
+    );
 
-      final entries = includeDriveManagedFolderAtRoot(
-        [personalFolder],
-        sharedFolderId,
-      );
+    final entries = includeDriveManagedFolderAtRoot(
+      [personalFolder],
+      sharedFolderId,
+    );
 
-      expect(entries, contains(same(personalFolder)));
-      final shared = entries.singleWhere(
-        (entry) => entry.name == driveManagedFolderName,
-      );
-      expect(shared.directory, isTrue);
-      expect(
-        shared.path,
-        '${driveEntryPath(sharedFolderId, driveManagedFolderName)}/',
-      );
-      expect(driveFileIdOf(shared.path), sharedFolderId);
-    },
-  );
+    expect(entries, contains(same(personalFolder)));
+    final shared = entries.singleWhere(
+      (entry) => entry.name == driveManagedFolderName,
+    );
+    expect(shared.directory, isTrue);
+    expect(
+      shared.path,
+      '${driveEntryPath(sharedFolderId, driveManagedFolderName)}/',
+    );
+    expect(driveFileIdOf(shared.path), sharedFolderId);
+  });
 
   test('Drive browser root does not duplicate configured folder id', () {
-      const sharedFolderId = 'shared_mornye_folder_123456789';
-      const alreadyListed = NetworkEntry(
-        'shared_mornye_folder_123456789~Mornye/',
-        'Mornye',
-        directory: true,
-      );
+    const sharedFolderId = 'shared_mornye_folder_123456789';
+    const alreadyListed = NetworkEntry(
+      'shared_mornye_folder_123456789~Mornye/',
+      'Mornye',
+      directory: true,
+    );
 
-      final entries = includeDriveManagedFolderAtRoot(
-        [alreadyListed],
-        sharedFolderId,
-      );
+    final entries = includeDriveManagedFolderAtRoot(
+      [alreadyListed],
+      sharedFolderId,
+    );
 
-      expect(entries, hasLength(1));
-      expect(entries.single, same(alreadyListed));
-    },
-  );
+    expect(entries, hasLength(1));
+    expect(entries.single, same(alreadyListed));
+  });
 
   test('Drive browser root ignores missing or malformed folder ids', () {
-      const personalFolder = NetworkEntry(
-        'personal_music_folder_123456~Music/',
-        'Music',
-        directory: true,
-      );
+    const personalFolder = NetworkEntry(
+      'personal_music_folder_123456~Music/',
+      'Music',
+      directory: true,
+    );
 
-      expect(
-        includeDriveManagedFolderAtRoot([personalFolder], null),
-        [personalFolder],
-      );
-      expect(
-        includeDriveManagedFolderAtRoot([personalFolder], 'bad/id'),
-        [personalFolder],
-      );
-    },
-  );
+    expect(
+      includeDriveManagedFolderAtRoot([personalFolder], null),
+      [personalFolder],
+    );
+    expect(
+      includeDriveManagedFolderAtRoot([personalFolder], 'bad/id'),
+      [personalFolder],
+    );
+  });
 
   test('DSD files are offered as network audio entries', () {
     expect(const NetworkEntry('Album/a.dsf', 'a.dsf').audio, isTrue);

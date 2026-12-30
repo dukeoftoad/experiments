@@ -214,3 +214,6 @@ The suspected primary root cause is **confirmed**: the saved shared folder ID is
 
 
 - CI #284 identified formatter changes in the Phase 2 service tests and new Phase 3/4 test files. Follow-up commits now use the existing suite's compact test-declaration style for short names and standard wrapped formatting for the authenticated media case; the current run must confirm the formatter gate.
+
+
+- Formatter follow-up: the compact test declarations now also have compact-body indentation and matching closing `});`; the prior attempt had shortened only the opening declaration.
