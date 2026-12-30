@@ -217,3 +217,8 @@ The suspected primary root cause is **confirmed**: the saved shared folder ID is
 
 
 - Formatter follow-up: the compact test declarations now also have compact-body indentation and matching closing `});`; the prior attempt had shortened only the opening declaration.
+
+
+- Diagnostic CI run #286 passed formatting after formatting in the runner workspace, then `flutter analyze` reported 17 `unnecessary_brace_in_string_interps` infos in the two new Drive test files. No test shards had started before the analyzer failure.
+- Applied the exact formatter diff emitted by CI, removed those unnecessary interpolation braces, and restored the original CI formatting gate (temporary formatter instrumentation removed).
+- Next standard CI run must validate formatting, analysis, and tests on committed sources.

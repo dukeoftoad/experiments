@@ -77,10 +77,9 @@ void main() {
       directory: true,
     );
 
-    final entries = includeDriveManagedFolderAtRoot(
-      [personalFolder],
-      sharedFolderId,
-    );
+    final entries = includeDriveManagedFolderAtRoot([
+      personalFolder,
+    ], sharedFolderId);
 
     expect(entries, contains(same(personalFolder)));
     final shared = entries.singleWhere(
@@ -102,10 +101,9 @@ void main() {
       directory: true,
     );
 
-    final entries = includeDriveManagedFolderAtRoot(
-      [alreadyListed],
-      sharedFolderId,
-    );
+    final entries = includeDriveManagedFolderAtRoot([
+      alreadyListed,
+    ], sharedFolderId);
 
     expect(entries, hasLength(1));
     expect(entries.single, same(alreadyListed));
@@ -118,14 +116,12 @@ void main() {
       directory: true,
     );
 
-    expect(
-      includeDriveManagedFolderAtRoot([personalFolder], null),
-      [personalFolder],
-    );
-    expect(
-      includeDriveManagedFolderAtRoot([personalFolder], 'bad/id'),
-      [personalFolder],
-    );
+    expect(includeDriveManagedFolderAtRoot([personalFolder], null), [
+      personalFolder,
+    ]);
+    expect(includeDriveManagedFolderAtRoot([personalFolder], 'bad/id'), [
+      personalFolder,
+    ]);
   });
 
   test('DSD files are offered as network audio entries', () {

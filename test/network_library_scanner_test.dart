@@ -153,21 +153,21 @@ void main() {
     const albumFolderId = 'shared_album_folder_123456789';
     const rootTrackId = 'shared_root_track_id_123456789';
     const albumTrackId = 'shared_album_track_id_123456789';
-    const sharedRoot = '${sharedFolderId}~Mornye/';
-    const albumPath = '${sharedRoot}${albumFolderId}~Album/';
+    const sharedRoot = '$sharedFolderId~Mornye/';
+    const albumPath = '$sharedRoot$albumFolderId~Album/';
 
     final storage = _DriveStorage({
       sharedRoot: [
         const NetworkEntry(albumPath, 'Album', directory: true),
         const NetworkEntry(
-          '${sharedRoot}${rootTrackId}~Root.flac',
+          '$sharedRoot$rootTrackId~Root.flac',
           'Root.flac',
           size: 100,
         ),
       ],
       albumPath: [
         const NetworkEntry(
-          '${albumPath}${albumTrackId}~Nested.flac',
+          '$albumPath$albumTrackId~Nested.flac',
           'Nested.flac',
           size: 200,
         ),
@@ -175,38 +175,38 @@ void main() {
     });
     addTearDown(storage.dispose);
 
-    final scan = await scanner(
-      storage,
-      (source) async => {
-        'title': source.contains(rootTrackId) ? 'Root track' : 'Nested track',
-        'artist': 'Shared artist',
-        'album': 'Shared album',
-        'audio_codec': 'flac',
-        'duration': 120,
-      },
-    ).scan(
-      NetworkStorageService.source('drive', sharedRoot),
-      checkpoint: () async {},
-      onProgress: (_, _, _) {},
-    );
+    final scan =
+        await scanner(
+          storage,
+          (source) async => {
+            'title': source.contains(rootTrackId)
+                ? 'Root track'
+                : 'Nested track',
+            'artist': 'Shared artist',
+            'album': 'Shared album',
+            'audio_codec': 'flac',
+            'duration': 120,
+          },
+        ).scan(
+          NetworkStorageService.source('drive', sharedRoot),
+          checkpoint: () async {},
+          onProgress: (_, _, _) {},
+        );
 
     final rows = await scan.rows().toList();
     expect(scan.errorCount, 0);
     expect(scan.expectedCount, 2);
     expect(storage.listedPaths, [sharedRoot, albumPath]);
-    expect(
-      rows.map((row) => row['filePath']).toSet(),
-      {
-        NetworkStorageService.source(
-          'drive',
-          '${sharedRoot}${rootTrackId}~Root.flac',
-        ),
-        NetworkStorageService.source(
-          'drive',
-          '${albumPath}${albumTrackId}~Nested.flac',
-        ),
-      },
-    );
+    expect(rows.map((row) => row['filePath']).toSet(), {
+      NetworkStorageService.source(
+        'drive',
+        '$sharedRoot$rootTrackId~Root.flac',
+      ),
+      NetworkStorageService.source(
+        'drive',
+        '$albumPath$albumTrackId~Nested.flac',
+      ),
+    });
     expect(rows.map((row) => row['trackName']).toSet(), {
       'Root track',
       'Nested track',

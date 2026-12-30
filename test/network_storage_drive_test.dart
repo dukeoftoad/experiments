@@ -49,21 +49,18 @@ void main() {
       ),
     );
 
-    final page = parseDriveListing(
-      '${sharedFolderId}~Mornye/',
-      bytes,
-    );
+    final page = parseDriveListing('$sharedFolderId~Mornye/', bytes);
 
     expect(page.nextPageToken, 'next-page');
     expect(page.entries, hasLength(2));
     expect(page.entries.first.directory, isTrue);
     expect(
       page.entries.first.path,
-      '${sharedFolderId}~Mornye/${albumFolderId}~Album/',
+      '$sharedFolderId~Mornye/$albumFolderId~Album/',
     );
     expect(
       page.entries.last.path,
-      '${sharedFolderId}~Mornye/${trackId}~Track.flac',
+      '$sharedFolderId~Mornye/$trackId~Track.flac',
     );
     expect(driveFileIdOf(page.entries.last.path), trackId);
     expect(page.entries.last.audio, isTrue);
@@ -73,20 +70,14 @@ void main() {
   test('Drive media URL targets the real shared audio file id', () {
     const trackId = 'shared_audio_track_id_123456789';
 
-    final uri = driveMediaTarget('${trackId}~Track #1.flac');
+    final uri = driveMediaTarget('$trackId~Track #1.flac');
 
-    expect(
-      uri.pathSegments,
-      ['drive', 'v3', 'files', trackId],
-    );
+    expect(uri.pathSegments, ['drive', 'v3', 'files', trackId]);
     expect(uri.queryParameters['alt'], 'media');
   });
 
   test('Drive media URL rejects a path without a valid file id', () {
-    expect(
-      () => driveMediaTarget(''),
-      throwsFormatException,
-    );
+    expect(() => driveMediaTarget(''), throwsFormatException);
   });
 
   test('Drive media auth refresh preserves byte ranges', () async {
@@ -180,8 +171,7 @@ void main() {
     expect(
       observed.every(
         (request) =>
-            request.path ==
-                '/drive/v3/files/shared_audio_track_id_123456789' &&
+            request.path == '/drive/v3/files/shared_audio_track_id_123456789' &&
             request.query == 'alt=media',
       ),
       isTrue,
