@@ -171,3 +171,18 @@ The suspected primary root cause is **confirmed**: the saved shared folder ID is
 - No application or test files changed in Phase 1.
 - Flutter/Dart tests were not executed: this run used the connected GitHub repository API and did not have a local Flutter checkout/runtime. Do not interpret source inspection as test validation.
 - Next: Phase 2 regression test(s), then the smallest browser root integration fix and awaited connection registration.
+
+
+## Phase 2 implementation — browser root entry and registration ordering
+
+**Implementation committed; automated validation pending.**
+
+- Added `includeDriveManagedFolderAtRoot()` in `network_storage_drive.dart`. It constructs a navigable `<folderId>~Mornye/` entry from the configured folder ID, rejects malformed IDs, preserves ordinary My Drive entries, and avoids duplicating the same Drive ID if it is already listed.
+- Updated `NetworkStorageService._listDrive()` to append that known Mornye folder only to the empty-path/root listing. Subfolder listings remain unchanged and continue to use the real folder ID embedded in the path.
+- Made restored Drive connection registration awaited during initialization.
+- Made connection registration awaited after finding/creating the managed folder and after invalidating a stale folder ID. This prevents callers from relying on a stale cached connection before registration has completed.
+- Added focused tests for shared folder visibility in the virtual root, preservation of ordinary root entries, duplicate-ID suppression, and missing/malformed folder IDs.
+
+**Protected path:** No upload, Auto-push, direct-streaming upload, OAuth scope, owner Drive content, quota, or release workflow code was modified.
+
+**Validation:** Source changes and regression tests are committed. Flutter tests were not run in the repository API environment; inspect the PR's GitHub Actions run before treating them as passed. The new tests cover the pure root-entry behavior; full Drive HTTP/browser integration and two-account validation remain in Phase 3–5.

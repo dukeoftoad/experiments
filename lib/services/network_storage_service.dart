@@ -916,7 +916,10 @@ class NetworkStorageService {
       entries.addAll(page.entries);
       pageToken = page.nextPageToken;
     } while (pageToken != null && entries.length < 5000);
-    return _sorted(entries);
+    final visibleEntries = path.isEmpty
+        ? includeDriveManagedFolderAtRoot(entries, c.driveFolderId)
+        : entries;
+    return _sorted(visibleEntries);
   }
 
   Future<HttpServer> _bindProxy() =>

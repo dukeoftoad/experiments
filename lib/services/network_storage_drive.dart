@@ -17,6 +17,35 @@ final RegExp _driveIdPattern = RegExp(r'^[A-Za-z0-9_-]{15,}$');
 /// The path segment/path of Drive file [id] named [name].
 String driveEntryPath(String id, String name) => '$id~$name';
 
+/// The managed Cloud Storage folder that is resolved and persisted by
+/// [DriveService.ensureFolder].
+const String driveManagedFolderName = 'Mornye';
+
+/// Adds the configured Mornye folder to the browser's virtual Drive root.
+///
+/// The configured folder can be shared by another account, so it is not
+/// necessarily a child of this account's My Drive root. Its id is already
+/// known by the Drive service and can be browsed directly. Keep all ordinary
+/// root entries, and avoid adding the same Drive object twice.
+List<NetworkEntry> includeDriveManagedFolderAtRoot(
+  List<NetworkEntry> entries,
+  String? folderId,
+) {
+  final id = folderId?.trim();
+  if (id == null || !_driveIdPattern.hasMatch(id)) return entries;
+  if (entries.any((entry) => driveFileIdOf(entry.path) == id)) {
+    return entries;
+  }
+  return [
+    ...entries,
+    NetworkEntry(
+      '${driveEntryPath(id, driveManagedFolderName)}/',
+      driveManagedFolderName,
+      directory: true,
+    ),
+  ];
+}
+
 /// The Drive file or folder id a `network://drive/...` path addresses.
 ///
 /// New paths end with `<fileId>~<fileName>`; the marker split must yield a

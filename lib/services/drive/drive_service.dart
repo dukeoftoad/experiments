@@ -154,7 +154,9 @@ class DriveService extends ChangeNotifier {
     }
     if (_session != null) {
       _installTokenHook();
-      unawaited(_registerConnection());
+      // Publish the restored folder id before browser screens can reuse the
+      // cached connection list.
+      await _registerConnection();
       unawaited(_learnScopeQuietly());
       unawaited(refreshQuota());
     }
@@ -465,14 +467,14 @@ class DriveService extends ChangeNotifier {
       _folderId = existing;
       _folderVerified = true;
       await _saveSettings();
-      unawaited(_registerConnection());
+      await _registerConnection();
       return existing;
     }
     final created = await _driveApi.createFolder(token, driveFolderName);
     _folderId = created;
     _folderVerified = true;
     await _saveSettings();
-    unawaited(_registerConnection());
+    await _registerConnection();
     return created;
   }
 
@@ -483,7 +485,7 @@ class DriveService extends ChangeNotifier {
     _folderId = null;
     _folderVerified = false;
     await _saveSettings();
-    unawaited(_registerConnection());
+    await _registerConnection();
   }
 
   /// The number of files in the Mornye folder, straight from Drive — the
