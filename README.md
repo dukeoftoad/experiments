@@ -516,7 +516,7 @@ lines below with [AppVerifier](https://github.com/soupslurpr/AppVerifier).
 
 ```text
 com.zarz.mornye.fork
-B2:3D:FB:B1:15:EF:3A:8E:10:02:8F:72:A1:F8:91:EF:00:38:D6:EE:93:E8:F4:D9:05:DA:04:CC:A9:9D:73:16
+16:DB:B8:51:F2:BC:A2:D9:ED:08:A5:2B:4C:E3:49:37:79:2E:B0:B3:DE:B5:45:3B:F9:8A:A6:57:4C:20:DC:DF
 ```
 
 On a computer, run these commands with the [Android SDK Build Tools](https://developer.android.com/tools/apksigner).

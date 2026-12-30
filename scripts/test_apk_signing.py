@@ -7,8 +7,8 @@ import apk_signing
 
 
 PACKAGE = "com.zarz.mornye.fork"
-# apksigner verify --verbose --print-certs on the official v5.5.1 APKs.
-DIGEST = "b23dfbb115ef3a8e10028f72a1f891ef0038d6ee93e8f4d905da04cca99d7316"
+# apksigner verify --verbose --print-certs on this fork's signed APK (run 52305055601).
+DIGEST = "16dbb851f2bca2d9ed08a52b4ce34937792eb0b3deb5453bf98aa6574c20dcdf"
 REPORT = f"""Verifies
 Number of signers: 1
 V3.0 Signer: certificate SHA-256 digest: {DIGEST}
