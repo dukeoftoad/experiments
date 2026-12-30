@@ -113,7 +113,7 @@ void main() {
           trustedCertificateSha256: pin,
           onlyTrustedCertificate: only,
         );
-    final pem = await File('$certificatePath').readAsString();
+    final pem = await File(certificatePath).readAsString();
     final own = sha256
         .convert(
           base64Decode(
