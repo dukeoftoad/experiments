@@ -74,6 +74,35 @@ void main() {
     );
   });
 
+  test('does not reuse a legacy upstream release cache for the fork', () async {
+    SharedPreferences.setMockInitialValues({
+      'update_checker_releases_json': jsonEncode([release('99.0.0')]),
+      'update_checker_releases_etag': '"upstream-release-list"',
+    });
+    final requests = <http.Request>[];
+    final checker = UpdateChecker(
+      installedVersion: '5.6.1',
+      isAndroid: true,
+      supportedAbis: ['arm64-v8a'],
+      client: MockClient((request) async {
+        requests.add(request);
+        throw http.ClientException('Offline');
+      }),
+    );
+
+    expect(await checker.checkForUpdate(), isNull);
+    expect(requests, hasLength(1));
+    expect(requests.single.url.path, '/repos/dukeoftoad/experiments/releases');
+    expect(
+      requests.single.headers.containsKey('If-None-Match'),
+      isFalse,
+    );
+    expect(
+      (await cached())['update_checker_releases_repo'],
+      AppInfo.upstreamGithubRepo,
+    );
+  });
+
   for (final (abi, asset) in [
     ('arm64-v8a', 'arm64'),
     ('armeabi-v7a', 'arm32'),
