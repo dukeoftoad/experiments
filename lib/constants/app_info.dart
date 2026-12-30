@@ -21,6 +21,10 @@ class AppInfo {
 
   static const String mobileAuthor = 'zarzet';
 
+  /// Original upstream repository used by existing installs before the fork
+  /// began publishing its own Android releases.
+  static const String upstreamGithubRepo = 'mornyeapp/Mornye';
+
   /// Source and Android release repository for this fork.
   static const String githubRepo = 'dukeoftoad/experiments';
   static const String githubUrl = 'https://github.com/$githubRepo';
