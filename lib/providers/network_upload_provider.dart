@@ -51,12 +51,14 @@ final driveConnectionEventsProvider = StreamProvider<bool>((ref) {
 /// edited or removed, and when the Drive session changes.
 final networkUploadConnectionsProvider =
     FutureProvider<List<NetworkConnection>>((ref) async {
-      // Rebuild on Drive connect/disconnect, but do not gate NAS destinations
-      // on the first asynchronous event from the global Drive notifier.
+      // Rebuild on Drive connect/disconnect, but never make NAS/WebDAV
+      // availability wait for the optional Google Drive secure-store restore.
       ref.watch(driveConnectionEventsProvider);
-      // Restore before checking whether Drive is a destination. A missing or
-      // expired Drive session must never prevent ordinary NAS uploads.
-      await DriveService.instance.initialize();
+      // Restore Drive in parallel. The listener above publishes its state
+      // when initialization completes and the provider recomputes then.
+      unawaited(
+        DriveService.instance.initialize().catchError((Object _) {}),
+      );
       final storage = ref.watch(networkOfflineStorageProvider);
       final connections = <NetworkConnection>[];
       for (final connection in await storage.connections()) {
