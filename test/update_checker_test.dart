@@ -93,10 +93,7 @@ void main() {
     expect(await checker.checkForUpdate(), isNull);
     expect(requests, hasLength(1));
     expect(requests.single.url.path, '/repos/dukeoftoad/experiments/releases');
-    expect(
-      requests.single.headers.containsKey('If-None-Match'),
-      isFalse,
-    );
+    expect(requests.single.headers.containsKey('If-None-Match'), isFalse);
   });
 
   for (final (abi, asset) in [
