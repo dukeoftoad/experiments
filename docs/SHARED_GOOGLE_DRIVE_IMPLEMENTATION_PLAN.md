@@ -186,3 +186,6 @@ The suspected primary root cause is **confirmed**: the saved shared folder ID is
 **Protected path:** No upload, Auto-push, direct-streaming upload, OAuth scope, owner Drive content, quota, or release workflow code was modified.
 
 **Validation:** Source changes and regression tests are committed. Flutter tests were not run in the repository API environment; inspect the PR's GitHub Actions run before treating them as passed. The new tests cover the pure root-entry behavior; full Drive HTTP/browser integration and two-account validation remain in Phase 3–5.
+
+
+- CI follow-up: run #281 identified a formatting-only failure in the newly added regression test declarations. They have been changed to the repository's multiline test style in a follow-up commit; shard 0 did not reach analysis/tests in run #281. A new PR CI run must validate the formatted commit.
