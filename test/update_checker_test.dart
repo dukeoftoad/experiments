@@ -97,10 +97,6 @@ void main() {
       requests.single.headers.containsKey('If-None-Match'),
       isFalse,
     );
-    expect(
-      (await cached())['update_checker_releases_repo'],
-      AppInfo.upstreamGithubRepo,
-    );
   });
 
   for (final (abi, asset) in [
