@@ -141,12 +141,86 @@ extension _MainShellStartupPrompts on _MainShellState {
   }
 
   Future<bool> _checkForUpdates() async {
-    // Automatic startup update prompts and forced updates are disabled.
-    return false;
+    if (_hasCheckedUpdate) return false;
+    _hasCheckedUpdate = true;
+
+    final settings = ref.read(settingsProvider);
+
+    // The check runs even when the user disabled update prompts: versions
+    // that fall forceUpdateThreshold stable releases behind must update, and
+    // that enforcement cannot be opted out of.
+    final updateInfo = await UpdateChecker().checkForUpdate(
+      channel: settings.updateChannel,
+    );
+    if (updateInfo == null || !mounted) return false;
+
+    final forced =
+        updateInfo.releasesBehind >= UpdateChecker.forceUpdateThreshold;
+    if (!forced && !settings.checkForUpdates) return false;
+    if (!forced && await VersionMemory.skipped(updateInfo.version)) {
+      return false;
+    }
+    // The prompt itself has told of it, so no notice needs to.
+    unawaited(VersionMemory.tell(updateInfo.version));
+    if (!mounted) return false;
+
+    showUpdateDialog(
+      context,
+      updateInfo: updateInfo,
+      forced: forced,
+      quiet: true,
+      onDisableUpdates: () {
+        ref.read(settingsProvider.notifier).setCheckForUpdates(false);
+      },
+    );
+    return true;
   }
 
   Future<void> _checkAppAnnouncement() async {
-    // Upstream remote announcement popups are disabled.
+    if (_hasCheckedAppAnnouncement) return;
+    _hasCheckedAppAnnouncement = true;
+
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    final remoteConfigService = AppRemoteConfigService();
+    final announcements = await remoteConfigService.fetchAnnouncements(
+      locale: locale,
+    );
+    if (announcements.isEmpty || !mounted) return;
+
+    showAppAnnouncementDialog(
+      context,
+      announcements: announcements,
+      onDismiss: (message) =>
+          remoteConfigService.markAnnouncementDismissed(message.id),
+      pages: _announcementPages(),
+    );
+  }
+
+  /// The pages a message of the server can open. Its texts use these names,
+  /// so a name stays once a version with it is out.
+  Map<String, VoidCallback> _announcementPages() {
+    VoidCallback open(Future<void> Function(BuildContext context) push) => () {
+      final navigator = _navigatorForTab(_currentIndex);
+      if (navigator != null) unawaited(push(navigator.context));
+    };
+    VoidCallback screen(Widget page) =>
+        open((context) => pushPage<void>(context, (_) => page));
+    VoidCallback settings(SettingsPart part) => open(
+      (context) => openSettingsPart(
+        context,
+        part,
+        page: (_) => MornyeSettingsTheme(child: settingsPartPage(part)),
+      ),
+    );
+    return {
+      'donate': screen(const DonatePage()),
+      'statistics': screen(const ListeningStatisticsScreen()),
+      'extensions': settings(SettingsPart.extensions),
+      'appearance': settings(SettingsPart.theme),
+      'downloads': settings(SettingsPart.quality),
+      'folders': settings(SettingsPart.folders),
+      'backup': settings(SettingsPart.backup),
+    };
   }
 
   static const _safMigrationPromptStore = SafMigrationPromptStore();
