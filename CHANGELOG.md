@@ -11,6 +11,13 @@ first: the dialog stops at 2000 characters in versions before 5.4.5 and at
 Versions 4.9.7 to 5.4.0 have their notes on the
 [releases page](https://github.com/mornyeapp/Mornye/releases).
 
+## [5.6.2] - 2026-12-31
+
+### Fixed
+
+- **Google Drive shared folders in your Library**: The shared *Mornye* folder now appears at the root of your Google Drive connection, alongside your personal Drive files. Adding it to the Library scans its nested folders and songs while keeping the real Drive folder and file IDs, so the saved paths continue to point to the right items.
+- **Google Drive downloads**: When an authorized media request needs a fresh access token, the retry now uses that refreshed token and preserves byte-range requests, so interrupted or ranged media reads can continue correctly.
+
 ## [5.6.1] - 2026-12-28
 
 ### Added
