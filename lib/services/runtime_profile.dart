@@ -12,7 +12,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 enum _MemoryTier {
   // The bytes are the limit. A row's cover takes 36 KiB, so a low count
   // would forget the player's cover after a short scroll.
-  low(500, 24),
+  low(400, 24),
+  balanced(600, 48),
   standard(800, 60),
   high(1000, 80);
 
@@ -41,6 +42,29 @@ class RuntimeProfile {
   int get imageCacheMaximumSize => _memory.images;
   int get imageCacheMaximumSizeBytes => _memory.mebibytes << 20;
   bool get disableOverscrollEffects => _memory == _MemoryTier.low;
+
+  /// Applies a user-selected Android performance profile override:
+  /// - `'auto'` (or unknown): returns this detected profile unchanged.
+  /// - `'balanced'`: caps image cache at 48 MiB / 600 images, disables
+  ///   automatic backdrop blur, and caps motion at `mid`.
+  /// - `'batterySaver'`: forces low memory tier (24 MiB / 400 images),
+  ///   `MaterialMotionTier.low`, `disableOverscrollEffects`, and disables
+  ///   automatic backdrop blur.
+  RuntimeProfile applyOverride(String mode) => switch (mode) {
+    'balanced' => RuntimeProfile._(
+      _MemoryTier.balanced,
+      motion == MaterialMotionTier.high ? MaterialMotionTier.mid : motion,
+      enableBackdropBlur: false,
+      stable: _stable,
+    ),
+    'batterySaver' => RuntimeProfile._(
+      _MemoryTier.low,
+      MaterialMotionTier.low,
+      enableBackdropBlur: false,
+      stable: _stable,
+    ),
+    _ => this,
+  };
 
   /// Whether the Mornye style leaves its costly effects out too. Only
   /// Android: an iPhone with 3 GB still draws its glass.

@@ -600,6 +600,7 @@ class AppSettings {
   /// Asks Android for processor speed while something moves. The phone's
   /// battery saver pauses it.
   final bool performanceMode;
+  final String androidPerformanceProfile;
 
   /// Forces the shell's backdrop blur on even when the startup runtime
   /// profile disabled it for this device tier. Off means "follow the
@@ -953,6 +954,7 @@ class AppSettings {
     this.autoUpdateExtensions = true,
     this.heroAnimationsEnabled = true,
     this.performanceMode = true,
+    this.androidPerformanceProfile = 'auto',
     this.forceBackdropBlur = false,
     this.hideStatusBar = false,
     this.seasonalDecoration = true,
@@ -1214,6 +1216,7 @@ class AppSettings {
     bool? autoUpdateExtensions,
     bool? heroAnimationsEnabled,
     bool? performanceMode,
+    String? androidPerformanceProfile,
     bool? forceBackdropBlur,
     bool? hideStatusBar,
     bool? seasonalDecoration,
@@ -1474,6 +1477,8 @@ class AppSettings {
       heroAnimationsEnabled:
           heroAnimationsEnabled ?? this.heroAnimationsEnabled,
       performanceMode: performanceMode ?? this.performanceMode,
+      androidPerformanceProfile:
+          androidPerformanceProfile ?? this.androidPerformanceProfile,
       forceBackdropBlur: forceBackdropBlur ?? this.forceBackdropBlur,
       hideStatusBar: hideStatusBar ?? this.hideStatusBar,
       seasonalDecoration: seasonalDecoration ?? this.seasonalDecoration,

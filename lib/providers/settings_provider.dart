@@ -1393,6 +1393,14 @@ class SettingsNotifier extends Notifier<AppSettings> {
   void setPerformanceMode(bool enabled) =>
       _commit(state.copyWith(performanceMode: enabled));
 
+  void setAndroidPerformanceProfile(String profile) {
+    final normalized = switch (profile) {
+      'balanced' || 'batterySaver' => profile,
+      _ => 'auto',
+    };
+    _commit(state.copyWith(androidPerformanceProfile: normalized));
+  }
+
   void setForceBackdropBlur(bool enabled) =>
       _commit(state.copyWith(forceBackdropBlur: enabled));
 

@@ -273,13 +273,103 @@ class _PerformanceModeSetting extends ConsumerWidget {
   const _PerformanceModeSetting();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => SettingsSwitchItem(
-    icon: Icons.bolt_outlined,
-    title: context.l10n.appearancePerformanceMode,
-    subtitle: context.l10n.appearancePerformanceModeSubtitle,
-    value: ref.watch(settingsProvider.select((s) => s.performanceMode)),
-    onChanged: ref.read(settingsProvider.notifier).setPerformanceMode,
-  );
+  Widget build(BuildContext context, WidgetRef ref) {
+    final batterySaver = ref.watch(
+      settingsProvider.select((s) => s.androidPerformanceProfile == 'batterySaver'),
+    );
+    return SettingsSwitchItem(
+      icon: Icons.bolt_outlined,
+      title: context.l10n.appearancePerformanceMode,
+      subtitle: batterySaver
+          ? 'Disabled while Battery Saver profile is active'
+          : context.l10n.appearancePerformanceModeSubtitle,
+      value: batterySaver
+          ? false
+          : ref.watch(settingsProvider.select((s) => s.performanceMode)),
+      enabled: !batterySaver,
+      onChanged: batterySaver
+          ? null
+          : ref.read(settingsProvider.notifier).setPerformanceMode,
+    );
+  }
+}
+
+class _AndroidPerformanceProfileSetting extends ConsumerWidget {
+  const _AndroidPerformanceProfileSetting();
+
+  static const _modes = [
+    (
+      'auto',
+      'Auto',
+      'Uses detected hardware limits (default)',
+      Icons.auto_mode_outlined,
+    ),
+    (
+      'balanced',
+      'Balanced',
+      '48 MB image cache, disables automatic blur',
+      Icons.balance_outlined,
+    ),
+    (
+      'batterySaver',
+      'Battery Saver',
+      '24 MB cache, no blur, low motion, CPU boost off',
+      Icons.battery_saver_outlined,
+    ),
+  ];
+
+  static String _labelFor(String mode) => switch (mode) {
+    'balanced' => 'Balanced',
+    'batterySaver' => 'Battery Saver',
+    _ => 'Auto',
+  };
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final current = ref.watch(
+      settingsProvider.select((s) => s.androidPerformanceProfile),
+    );
+    return SettingsItem(
+      icon: current == 'batterySaver'
+          ? Icons.battery_saver_outlined
+          : current == 'balanced'
+          ? Icons.balance_outlined
+          : Icons.speed_outlined,
+      title: 'Performance profile',
+      subtitle: '${_labelFor(current)} · CPU, GPU & RAM usage',
+      onTap: () => showAppBottomSheet<void>(
+        context: context,
+        builder: (sheetContext) => AppBottomSheet(
+          title: 'Performance profile',
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AppSheetOptions(
+                children: [
+                  for (final (value, label, subtitle, icon) in _modes)
+                    AppSheetOption(
+                      leading: Icon(icon),
+                      title: Text(label),
+                      subtitle: Text(subtitle),
+                      trailing: current == value
+                          ? const Icon(Icons.check_rounded)
+                          : null,
+                      onTap: () {
+                        ref
+                            .read(settingsProvider.notifier)
+                            .setAndroidPerformanceProfile(value);
+                        Navigator.of(sheetContext).pop();
+                      },
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// The theme card and the glass sample draw their own backgrounds. Move

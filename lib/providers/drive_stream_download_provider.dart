@@ -27,6 +27,7 @@ class DriveStreamTransfers extends ChangeNotifier {
 
   final Map<String, DriveStreamTransfer> _active = {};
   final Map<String, ({DateTime at, int bytes})> _started = {};
+  final Map<String, DateTime> _lastNotify = {};
 
   /// Interrupted transfers the journal holds, across restarts.
   int failedCount = 0;
@@ -41,9 +42,15 @@ class DriveStreamTransfers extends ChangeNotifier {
 
   void report(String id, String fileName, int sent, int total) {
     if (_disposed) return;
-    _started.putIfAbsent(id, () => (at: DateTime.now(), bytes: sent));
+    final now = DateTime.now();
+    _started.putIfAbsent(id, () => (at: now, bytes: sent));
     _active[id] = (fileName: fileName, sent: sent, total: total);
-    notifyListeners();
+    final edge = sent <= 0 || (total > 0 && sent >= total);
+    final last = _lastNotify[id];
+    if (edge || last == null || now.difference(last).inMilliseconds >= 300) {
+      _lastNotify[id] = now;
+      notifyListeners();
+    }
   }
 
   /// Average upload speed in bytes/sec for transfer [id], or null early on.
@@ -72,6 +79,7 @@ class DriveStreamTransfers extends ChangeNotifier {
   void end(String id) {
     if (_disposed) return;
     _started.remove(id);
+    _lastNotify.remove(id);
     if (_active.remove(id) != null) {
       notifyListeners();
     }
@@ -80,6 +88,7 @@ class DriveStreamTransfers extends ChangeNotifier {
   void fail(String id, Object error) {
     if (_disposed) return;
     _started.remove(id);
+    _lastNotify.remove(id);
     _active.remove(id);
     failedCount += 1;
     lastError = error.toString();

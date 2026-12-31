@@ -56,6 +56,7 @@ class DriveUploadQueue extends ChangeNotifier {
   ({int sent, int total})? currentProgress;
 
   DateTime? _currentStartedAt;
+  DateTime? _lastProgressNotifyAt;
   int _currentStartBytes = 0;
 
   /// Average upload speed of [current] in bytes/sec, or null while warming up.
@@ -342,6 +343,7 @@ class DriveUploadQueue extends ChangeNotifier {
         current = job;
         currentProgress = null;
         _currentStartedAt = null;
+        _lastProgressNotifyAt = null;
         _currentStartBytes = 0;
         notifyListeners();
         var finished = false;
@@ -374,6 +376,7 @@ class DriveUploadQueue extends ChangeNotifier {
         current = null;
         currentProgress = null;
         _currentStartedAt = null;
+        _lastProgressNotifyAt = null;
         _currentStartBytes = 0;
         await _loadCounts();
         notifyListeners();
@@ -487,12 +490,20 @@ class DriveUploadQueue extends ChangeNotifier {
         file,
         name: fileName,
         onProgress: (sent, total) {
+          final now = DateTime.now();
           if (_currentStartedAt == null) {
-            _currentStartedAt = DateTime.now();
+            _currentStartedAt = now;
             _currentStartBytes = sent;
           }
           currentProgress = (sent: sent, total: total);
-          notifyListeners();
+          final edge = sent <= 0 || (total > 0 && sent >= total);
+          final last = _lastProgressNotifyAt;
+          if (edge ||
+              last == null ||
+              now.difference(last).inMilliseconds >= 300) {
+            _lastProgressNotifyAt = now;
+            notifyListeners();
+          }
         },
       );
       final driveSource = NetworkStorageService.source(

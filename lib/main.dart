@@ -291,7 +291,11 @@ void main() {
       final initialSafValidation = safValidation == null
           ? null
           : _detectInitialSafAccessLoss(safValidation);
-      final runtimeProfile = await profile;
+      final detectedProfile = await profile;
+      final savedProfileMode = _readSavedAndroidPerformanceProfile(prefs);
+      final runtimeProfile = Platform.isAndroid
+          ? detectedProfile.applyOverride(savedProfileMode)
+          : detectedProfile;
       _configureImageCache(runtimeProfile);
       await orientation;
       // Usually answered by now, so the first frame has the final theme. Only
@@ -702,6 +706,19 @@ Future<bool?> _detectInitialSafAccessLoss(
     return null;
   }
   return !accessible;
+}
+
+String _readSavedAndroidPerformanceProfile(SharedPreferences prefs) {
+  try {
+    final raw = prefs.getString('app_settings');
+    if (raw == null || raw.isEmpty) return 'auto';
+    final decoded = jsonDecode(raw);
+    if (decoded is Map) {
+      final value = decoded['androidPerformanceProfile'];
+      if (value == 'balanced' || value == 'batterySaver') return value as String;
+    }
+  } catch (_) {}
+  return 'auto';
 }
 
 void _configureImageCache(RuntimeProfile runtimeProfile) {

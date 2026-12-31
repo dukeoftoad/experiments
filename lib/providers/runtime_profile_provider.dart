@@ -31,6 +31,13 @@ final deviceSupportsLiquidGlassProvider = Provider<bool>((ref) => true);
 /// Whether backdrop blur effects should render: the device default, or the
 /// user's manual override from appearance settings.
 final backdropBlurEnabledProvider = Provider<bool>((ref) {
+  final profile = ref.watch(
+    settingsProvider.select((s) => s.androidPerformanceProfile),
+  );
+  if (profile == 'batterySaver') return false;
+  if (profile == 'balanced') {
+    return ref.watch(settingsProvider.select((s) => s.forceBackdropBlur));
+  }
   return ref.watch(deviceSupportsBackdropBlurProvider) ||
       ref.watch(settingsProvider.select((s) => s.forceBackdropBlur));
 });

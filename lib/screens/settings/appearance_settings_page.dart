@@ -140,6 +140,7 @@ class AppearanceSettingsPage extends ConsumerWidget {
             ref.read(settingsProvider.notifier).setHeroAnimationsEnabled(value),
       ),
       const _AnimationSpeedSlider(),
+      if (Platform.isAndroid) const _AndroidPerformanceProfileSetting(),
       if (ref.watch(frameBoostSupportedProvider))
         const _PerformanceModeSetting(),
       const CustomFontSetting(),
@@ -771,6 +772,11 @@ class _AppearancePhonePageState extends ConsumerState<_AppearancePhonePage> {
               label: l10n.appearanceAnimationSpeed,
               child: const _AnimationSpeedRow(),
             ),
+            if (Platform.isAndroid)
+              const SettingsRowLabel(
+                label: 'Performance profile',
+                child: _AndroidPerformanceProfileSetting(),
+              ),
             if (ref.watch(frameBoostSupportedProvider))
               SettingsRowLabel(
                 label: l10n.appearancePerformanceMode,

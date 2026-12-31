@@ -262,6 +262,8 @@ AppSettings _$AppSettingsFromJson(Map<String, dynamic> json) => AppSettings(
   autoUpdateExtensions: json['autoUpdateExtensions'] as bool? ?? true,
   heroAnimationsEnabled: json['heroAnimationsEnabled'] as bool? ?? true,
   performanceMode: json['performanceMode'] as bool? ?? true,
+  androidPerformanceProfile:
+      json['androidPerformanceProfile'] as String? ?? 'auto',
   forceBackdropBlur: json['forceBackdropBlur'] as bool? ?? false,
   hideStatusBar: json['hideStatusBar'] as bool? ?? false,
   seasonalDecoration: json['seasonalDecoration'] as bool? ?? true,
@@ -531,6 +533,7 @@ Map<String, dynamic> _$AppSettingsToJson(
   'autoUpdateExtensions': instance.autoUpdateExtensions,
   'heroAnimationsEnabled': instance.heroAnimationsEnabled,
   'performanceMode': instance.performanceMode,
+  'androidPerformanceProfile': instance.androidPerformanceProfile,
   'forceBackdropBlur': instance.forceBackdropBlur,
   'hideStatusBar': instance.hideStatusBar,
   'seasonalDecoration': instance.seasonalDecoration,

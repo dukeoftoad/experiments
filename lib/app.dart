@@ -421,10 +421,31 @@ class MornyeApp extends ConsumerWidget {
       settingsProvider.select((s) => s.hideStatusBar),
       (_, hidden) => AppStatusBar.setAlwaysHidden(hidden),
     );
-    setFrameBoostWanted(ref.read(settingsProvider).performanceMode);
+    bool wantsFrameBoost() {
+      final s = ref.read(settingsProvider);
+      return s.performanceMode && s.androidPerformanceProfile != 'batterySaver';
+    }
+
+    setFrameBoostWanted(wantsFrameBoost());
     ref.listen(
-      settingsProvider.select((s) => s.performanceMode),
-      (_, on) => setFrameBoostWanted(on),
+      settingsProvider.select(
+        (s) => (s.performanceMode, s.androidPerformanceProfile),
+      ),
+      (_, next) {
+        setFrameBoostWanted(next.$1 && next.$2 != 'batterySaver');
+        if (!isDesktopPlatform) {
+          final cache = PaintingBinding.instance.imageCache;
+          final (maxEntries, maxBytes) = switch (next.$2) {
+            'batterySaver' => (400, 24 << 20),
+            'balanced' => (600, 48 << 20),
+            _ => (800, 60 << 20),
+          };
+          final shrinking = maxBytes < cache.maximumSizeBytes;
+          cache.maximumSize = maxEntries;
+          cache.maximumSizeBytes = maxBytes;
+          if (shrinking) cache.clear();
+        }
+      },
     );
     // On phones, keeps the link to a paired computer, its sync and the
     // remote control features running.
