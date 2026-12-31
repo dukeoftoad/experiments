@@ -1518,14 +1518,14 @@ void main() {
     );
     expect(await response.expand((chunk) => chunk).toList(), [4, 5, 6, 7]);
     expect(observed, hasLength(2));
-    expect(
-      observed.map((request) => request.authorization),
-      ['Bearer recipient-token', 'Bearer refreshed-recipient-token'],
-    );
-    expect(
-      observed.map((request) => request.range),
-      ['bytes=4-7', 'bytes=4-7'],
-    );
+    expect(observed.map((request) => request.authorization), [
+      'Bearer recipient-token',
+      'Bearer refreshed-recipient-token',
+    ]);
+    expect(observed.map((request) => request.range), [
+      'bytes=4-7',
+      'bytes=4-7',
+    ]);
     expect(
       observed.every(
         (request) =>
