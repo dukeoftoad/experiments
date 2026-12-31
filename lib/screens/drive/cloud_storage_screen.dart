@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:mornye/controllers/clickable_metadata.dart' show pushPage;
 import 'package:mornye/providers/drive_stream_download_provider.dart';
 import 'package:mornye/providers/drive_upload_provider.dart';
+import 'package:mornye/screens/drive/drive_folder_picker_screen.dart';
 import 'package:mornye/services/drive/drive_api.dart';
 import 'package:mornye/services/drive/drive_phone_cleanup.dart';
 import 'package:mornye/services/drive/drive_service.dart';
@@ -46,14 +48,54 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
   /// The Drive folder line: the real count from Drive, a retry line for a
   /// listing that did not answer, or the counting state in between.
   String get _folderCountLine {
+    final path = DriveService.instance.folderPath;
     if (_countFailed && !_counting) {
-      return 'Mornye · could not count — tap to retry';
+      return '$path · could not count — tap refresh';
     }
     if (_countKnown) {
-      return 'Mornye · $_cloudTrackCount '
+      return '$path · $_cloudTrackCount '
           '${_cloudTrackCount == 1 ? 'track' : 'tracks'}';
     }
-    return 'Mornye · counting tracks…';
+    return '$path · counting tracks…';
+  }
+
+  Future<void> _openFolderPicker() async {
+    final changed = await pushPage<bool>(
+      context,
+      (_) => const DriveFolderPickerScreen(),
+    );
+    if (changed == true && mounted) {
+      setState(() {
+        _countKnown = false;
+        _countFailed = false;
+      });
+      unawaited(_refreshCount());
+    }
+  }
+
+  Future<void> _switchSavedFolder(DriveSavedFolder folder) async {
+    final drive = DriveService.instance;
+    if (drive.folderId == folder.id) return;
+    await drive.selectFolder(
+      DriveFolderMeta(id: folder.id, name: folder.name, createdByMornye: true),
+      displayPath: folder.path,
+    );
+    if (!mounted) return;
+    setState(() {
+      _countKnown = false;
+      _countFailed = false;
+    });
+    unawaited(_refreshCount());
+  }
+
+  Future<void> _resetFolder() async {
+    await DriveService.instance.resetToDefaultFolder();
+    if (!mounted) return;
+    setState(() {
+      _countKnown = false;
+      _countFailed = false;
+    });
+    unawaited(_refreshCount());
   }
 
   @override
@@ -462,8 +504,35 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
             icon: Icons.folder_outlined,
             title: 'Drive folder',
             subtitle: _folderCountLine,
-            onTap: _counting ? null : () => unawaited(_refreshCount()),
+            trailing: IconButton(
+              icon: const Icon(Icons.refresh, size: 20),
+              tooltip: 'Refresh track count',
+              onPressed: _counting ? null : () => unawaited(_refreshCount()),
+            ),
+            onTap: () => unawaited(_openFolderPicker()),
           ),
+          if (drive.hasCustomFolder)
+            SettingsItem(
+              icon: Icons.restore_outlined,
+              title: 'Reset to default folder',
+              subtitle: 'Switch new uploads back to $driveFolderName',
+              onTap: () => unawaited(_resetFolder()),
+            ),
+          if (drive.savedFolders.length > 1)
+            for (final saved in drive.savedFolders)
+              if (saved.id != drive.folderId)
+                SettingsItem(
+                  icon: Icons.history_outlined,
+                  title: saved.name,
+                  subtitle: '${saved.path} · tap to switch',
+                  trailing: IconButton(
+                    icon: const Icon(Icons.close, size: 18),
+                    tooltip: 'Remove from saved list',
+                    onPressed: () =>
+                        unawaited(drive.removeSavedFolder(saved.id)),
+                  ),
+                  onTap: () => unawaited(_switchSavedFolder(saved)),
+                ),
           SettingsItem(
             icon: Icons.storage_outlined,
             title: 'Drive storage',

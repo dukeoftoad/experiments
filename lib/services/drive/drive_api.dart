@@ -133,6 +133,21 @@ class DriveFileMeta {
   final String? mimeType;
 }
 
+/// A folder in Google Drive, marking whether Mornye itself created it
+/// (`appProperties.createdBy == 'mornye'`) so the UI knows whether
+/// `drive.file` allows uploading straight into it.
+class DriveFolderMeta {
+  const DriveFolderMeta({
+    required this.id,
+    required this.name,
+    this.createdByMornye = false,
+  });
+
+  final String id;
+  final String name;
+  final bool createdByMornye;
+}
+
 /// One answered step of a chunked resumable session transfer: how many
 /// bytes Drive itself has confirmed, and the finished file once Drive
 /// answers 200/201.
@@ -368,10 +383,65 @@ class DriveApi {
     return null;
   }
 
-  /// Creates a folder at the Drive root and returns its id. Carries the
-  /// `createdBy` marker `findFolder` looks for, so the folder stays
-  /// identifiable once the broader read scope sees the whole account.
-  Future<String> createFolder(String accessToken, String name) async {
+  /// Lists non-trashed subfolders directly inside [parentId] (or `'root'`
+  /// when omitted), ordered by name. Reads with `drive.readonly`, and flags
+  /// folders carrying `appProperties.createdBy == 'mornye'` so the picker
+  /// knows which folders accept uploads directly under `drive.file`.
+  Future<List<DriveFolderMeta>> listFolders(
+    String accessToken, {
+    String? parentId,
+  }) async {
+    final parent = (parentId != null && parentId.isNotEmpty)
+        ? parentId
+        : 'root';
+    final folders = <DriveFolderMeta>[];
+    String? pageToken;
+    do {
+      final response = await _get(
+        accessToken,
+        Uri.https('www.googleapis.com', '/drive/v3/files', {
+          'q':
+              "'${_queryEscape(parent)}' in parents and "
+              "mimeType = 'application/vnd.google-apps.folder' and "
+              'trashed = false',
+          'fields': 'nextPageToken, files(id, name, appProperties)',
+          'orderBy': 'name_natural',
+          'pageSize': '100',
+          if (pageToken != null && pageToken.isNotEmpty) 'pageToken': pageToken,
+        }),
+      );
+      final json = _jsonOf(response, 'Could not list Drive folders');
+      final rawFiles = json['files'] as List? ?? const [];
+      for (final raw in rawFiles) {
+        if (raw is! Map) continue;
+        final id = raw['id'] as String?;
+        final name = raw['name'] as String?;
+        if (id == null || id.isEmpty || name == null || name.isEmpty) continue;
+        final props = raw['appProperties'];
+        final createdByMornye = props is Map && props['createdBy'] == 'mornye';
+        folders.add(
+          DriveFolderMeta(
+            id: id,
+            name: name,
+            createdByMornye: createdByMornye,
+          ),
+        );
+      }
+      final next = json['nextPageToken'];
+      pageToken = next is String && next.isNotEmpty ? next : null;
+    } while (pageToken != null);
+    return folders;
+  }
+
+  /// Creates a folder at the Drive root (or inside [parentId] when given)
+  /// and returns its id. Carries the `createdBy` marker `findFolder` looks
+  /// for, so the folder stays identifiable once the broader read scope sees
+  /// the whole account.
+  Future<String> createFolder(
+    String accessToken,
+    String name, {
+    String? parentId,
+  }) async {
     final response = await _postJson(
       accessToken,
       Uri.https('www.googleapis.com', '/drive/v3/files'),
@@ -379,6 +449,7 @@ class DriveApi {
         'name': name,
         'mimeType': 'application/vnd.google-apps.folder',
         'appProperties': {'createdBy': 'mornye'},
+        if (parentId != null && parentId.isNotEmpty) 'parents': [parentId],
       },
     );
     final json = _jsonOf(response, 'Could not create the Drive folder');
@@ -444,29 +515,47 @@ class DriveApi {
     );
   }
 
+  /// Reads a folder's metadata if it still resolves to a live, non-trashed
+  /// Drive folder, or null on a definitive 404 / trashed / non-folder.
+  /// Any other error rethrows so callers can tell "gone" from "offline".
+  Future<DriveFolderMeta?> folderMeta(
+    String accessToken,
+    String folderId,
+  ) async {
+    try {
+      final response = await _get(
+        accessToken,
+        Uri.https('www.googleapis.com', '/drive/v3/files/$folderId', {
+          'fields': 'id, name, mimeType, trashed, appProperties',
+        }),
+      );
+      final json = _jsonOf(response, 'Could not read the Drive folder');
+      if (json['mimeType'] != 'application/vnd.google-apps.folder' ||
+          json['trashed'] == true) {
+        return null;
+      }
+      final id = json['id'] as String?;
+      if (id == null || id.isEmpty) return null;
+      final props = json['appProperties'];
+      return DriveFolderMeta(
+        id: id,
+        name: json['name'] as String? ?? '',
+        createdByMornye: props is Map && props['createdBy'] == 'mornye',
+      );
+    } on DriveApiException catch (error) {
+      if ((error.statusCode ?? 0) == 404) return null;
+      rethrow;
+    }
+  }
+
   /// Whether [folderId] still resolves to a live, non-trashed Drive
   /// folder. The upload path must not trust a stored folder id forever: a
   /// folder deleted on Drive (or left over from an earlier account) made
   /// every upload die with Drive's `File not found: fileId` 404. False only
   /// on a definitive 404; any other failure rethrows — network trouble is
   /// no verdict, and the caller retries later.
-  Future<bool> folderIsAlive(String accessToken, String folderId) async {
-    try {
-      final response = await _get(
-        accessToken,
-        Uri.https('www.googleapis.com', '/drive/v3/files/$folderId', {
-          'fields': 'id, mimeType, trashed',
-        }),
-      );
-      final json = _jsonOf(response, 'Could not read the Drive folder');
-      final trashed = json['trashed'];
-      return json['mimeType'] == 'application/vnd.google-apps.folder' &&
-          trashed != true;
-    } on DriveApiException catch (error) {
-      if ((error.statusCode ?? 0) == 404) return false;
-      rethrow;
-    }
-  }
+  Future<bool> folderIsAlive(String accessToken, String folderId) async =>
+      await folderMeta(accessToken, folderId) != null;
 
   /// Counts the non-folder, non-shortcut children of [folderId] — the
   /// truth behind the Cloud Storage page's folder line. Pagination keeps

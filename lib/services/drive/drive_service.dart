@@ -26,6 +26,36 @@ const String driveConnectionId = 'drive';
 /// is reachable.
 const String driveFolderName = 'Mornye';
 
+/// A Drive folder saved in Settings so the user can keep both old and new
+/// upload folders accessible and switch between them without deleting any
+/// files on Drive.
+class DriveSavedFolder {
+  const DriveSavedFolder({
+    required this.id,
+    required this.name,
+    required this.path,
+  });
+
+  final String id;
+  final String name;
+  final String path;
+
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'path': path};
+
+  static DriveSavedFolder? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final id = raw['id'] is String ? (raw['id'] as String).trim() : '';
+    if (id.isEmpty) return null;
+    final name = raw['name'] is String && (raw['name'] as String).trim().isNotEmpty
+        ? (raw['name'] as String).trim()
+        : driveFolderName;
+    final path = raw['path'] is String && (raw['path'] as String).trim().isNotEmpty
+        ? (raw['path'] as String).trim()
+        : name;
+    return DriveSavedFolder(id: id, name: name, path: path);
+  }
+}
+
 /// Google Drive as Mornye Cloud Storage: sign-in, token refresh, the upload
 /// target folder and the `network://drive/...` connection the player, the
 /// browse UI and the playback cache resolve through.
@@ -56,6 +86,9 @@ class DriveService extends ChangeNotifier {
   bool _busy = false;
   String? _problem;
   String? _folderId;
+  String _folderName = driveFolderName;
+  String _folderPath = driveFolderName;
+  final List<DriveSavedFolder> _savedFolders = <DriveSavedFolder>[];
 
   /// Whether [_folderId] was confirmed live on Drive this session. Resets
   /// on sign-out and on any 404, so a folder deleted on Drive re-finds or
@@ -95,6 +128,20 @@ class DriveService extends ChangeNotifier {
 
   /// The folder uploads land in; null until the connection is verified.
   String? get folderId => _folderId;
+
+  /// Display name of the active upload folder (defaults to `Mornye`).
+  String get folderName => _folderName;
+
+  /// Human-readable path of the active upload folder (e.g. `Music / Mornye`).
+  String get folderPath => _folderPath;
+
+  /// All saved Drive folders (active + previously used), so users can switch
+  /// between old and new folders while existing cloud tracks keep streaming.
+  List<DriveSavedFolder> get savedFolders => List.unmodifiable(_savedFolders);
+
+  /// True when the active folder differs from the default root `Mornye` name.
+  bool get hasCustomFolder =>
+      _folderPath.trim().isNotEmpty && _folderPath.trim() != driveFolderName;
 
   /// The OAuth client ID in use: the user's Settings entry, else the
   /// `DRIVE_CLIENT_ID` build define.
@@ -443,39 +490,171 @@ class DriveService extends ChangeNotifier {
       return stored;
     }
     if (stored != null && stored.isNotEmpty) {
-      bool alive;
+      DriveFolderMeta? meta;
       try {
-        alive = await _driveApi.folderIsAlive(token, stored);
+        meta = await _driveApi.folderMeta(token, stored);
       } on DriveApiException {
         // Unverifiable right now (offline, 403): keep the stored id —
         // dropping it on an inconclusive answer could orphan a good
         // folder. The upload attempt itself reports the real failure.
         rethrow;
       }
-      if (alive) {
+      if (meta != null) {
         _folderVerified = true;
+        var changed = false;
+        if (meta.name.isNotEmpty && meta.name != _folderName) {
+          _folderName = meta.name;
+          final parts = _folderPath.split(' / ');
+          parts[parts.length - 1] = meta.name;
+          _folderPath = parts.join(' / ');
+          changed = true;
+        }
+        changed = _upsertSavedFolder(stored, _folderName, _folderPath) || changed;
+        if (changed) {
+          await _saveSettings();
+          notifyListeners();
+        }
         return stored;
       }
       _log.w(
-        'The stored Mornye folder id no longer resolves on Drive — '
+        'The stored Drive folder id no longer resolves on Drive — '
         're-finding or recreating it',
       );
       await _invalidateFolder();
     }
-    final existing = await _driveApi.findFolder(token, driveFolderName);
+    final targetName = _folderName.trim().isNotEmpty
+        ? _folderName.trim()
+        : driveFolderName;
+    final existing = await _driveApi.findFolder(token, targetName);
     if (existing != null && existing.isNotEmpty) {
       _folderId = existing;
+      _folderName = targetName;
+      if (_folderPath.trim().isEmpty) _folderPath = targetName;
       _folderVerified = true;
+      _upsertSavedFolder(existing, _folderName, _folderPath);
       await _saveSettings();
       await _registerConnection();
+      notifyListeners();
       return existing;
     }
-    final created = await _driveApi.createFolder(token, driveFolderName);
+    final created = await _driveApi.createFolder(token, targetName);
     _folderId = created;
+    _folderName = targetName;
+    _folderPath = targetName;
     _folderVerified = true;
+    _upsertSavedFolder(created, _folderName, _folderPath);
     await _saveSettings();
     await _registerConnection();
+    notifyListeners();
     return created;
+  }
+
+  /// Lists subfolders inside [parentId] (or Drive root when omitted) for the
+  /// Cloud Storage folder picker.
+  Future<List<DriveFolderMeta>> listFolders({String? parentId}) async {
+    final token = await accessToken();
+    return _driveApi.listFolders(token, parentId: parentId);
+  }
+
+  /// Creates a Mornye-managed folder (under [parentId] or Drive root), makes
+  /// it the active upload folder, and preserves the previous folder inside
+  /// [savedFolders].
+  Future<DriveFolderMeta> createAndSelectFolder(
+    String name, {
+    String? parentId,
+    String? parentPath,
+  }) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) {
+      throw const DriveApiException('Folder name cannot be empty');
+    }
+    final token = await accessToken();
+    final id = await _driveApi.createFolder(token, trimmed, parentId: parentId);
+    final meta = DriveFolderMeta(id: id, name: trimmed, createdByMornye: true);
+    final base = parentPath?.trim() ?? '';
+    final path = base.isEmpty ? trimmed : '$base / $trimmed';
+    await selectFolder(meta, displayPath: path);
+    return meta;
+  }
+
+  /// Makes an existing folder the active upload folder while keeping any
+  /// previously used folders in [savedFolders].
+  Future<void> selectFolder(
+    DriveFolderMeta folder, {
+    required String displayPath,
+  }) async {
+    final trimmedPath = displayPath.trim().isNotEmpty
+        ? displayPath.trim()
+        : folder.name;
+    // Keep the previously active folder saved so users can browse/switch back.
+    final prevId = _folderId;
+    if (prevId != null && prevId.isNotEmpty && prevId != folder.id) {
+      _upsertSavedFolder(prevId, _folderName, _folderPath);
+    }
+    _folderId = folder.id;
+    _folderName = folder.name;
+    _folderPath = trimmedPath;
+    _folderVerified = true;
+    _upsertSavedFolder(folder.id, folder.name, trimmedPath);
+    await _saveSettings();
+    await _registerConnection();
+    notifyListeners();
+  }
+
+  /// Removes a folder from the local saved-folders list (never deletes files
+  /// from Drive). If the removed folder was active, falls back to another
+  /// saved folder or the default root `Mornye` folder.
+  Future<void> removeSavedFolder(String folderId) async {
+    final before = _savedFolders.length;
+    _savedFolders.removeWhere((f) => f.id == folderId);
+    if (_savedFolders.length == before) return;
+    if (_folderId == folderId) {
+      if (_savedFolders.isNotEmpty) {
+        final next = _savedFolders.first;
+        _folderId = next.id;
+        _folderName = next.name;
+        _folderPath = next.path;
+        _folderVerified = false;
+      } else {
+        _folderId = null;
+        _folderName = driveFolderName;
+        _folderPath = driveFolderName;
+        _folderVerified = false;
+      }
+      await _registerConnection();
+    }
+    await _saveSettings();
+    notifyListeners();
+  }
+
+  /// Switches new uploads back to the default root `Mornye` folder while
+  /// keeping any previously selected folders in [savedFolders].
+  Future<void> resetToDefaultFolder() async {
+    final prevId = _folderId;
+    if (prevId != null && prevId.isNotEmpty) {
+      _upsertSavedFolder(prevId, _folderName, _folderPath);
+    }
+    _folderId = null;
+    _folderName = driveFolderName;
+    _folderPath = driveFolderName;
+    _folderVerified = false;
+    await _saveSettings();
+    await ensureFolder();
+    notifyListeners();
+  }
+
+  /// Adds or updates [id] in [_savedFolders]; returns true if the list changed.
+  bool _upsertSavedFolder(String id, String name, String path) {
+    final existingIndex = _savedFolders.indexWhere((f) => f.id == id);
+    final entry = DriveSavedFolder(id: id, name: name, path: path);
+    if (existingIndex >= 0) {
+      final prev = _savedFolders[existingIndex];
+      if (prev.name == entry.name && prev.path == entry.path) return false;
+      _savedFolders[existingIndex] = entry;
+      return true;
+    }
+    _savedFolders.add(entry);
+    return true;
   }
 
   /// Forgets the stored folder id: gone from settings and from the
@@ -746,6 +925,21 @@ class DriveService extends ChangeNotifier {
       _autoPush = json['autoPush'] == true;
       _directStreaming = json['directStreaming'] == true;
       _folderId = _stringOf(json['folderId']);
+      _folderName = _stringOf(json['folderName']) ?? driveFolderName;
+      _folderPath = _stringOf(json['folderPath']) ?? _folderName;
+      _savedFolders.clear();
+      final rawSaved = json['savedFolders'];
+      if (rawSaved is List) {
+        for (final entry in rawSaved) {
+          final parsed = DriveSavedFolder.fromJson(entry);
+          if (parsed != null && !_savedFolders.any((f) => f.id == parsed.id)) {
+            _savedFolders.add(parsed);
+          }
+        }
+      }
+      if (_folderId != null && _folderId!.isNotEmpty) {
+        _upsertSavedFolder(_folderId!, _folderName, _folderPath);
+      }
     } catch (error) {
       _log.w('Could not read the Drive settings: $error');
     }
@@ -761,6 +955,10 @@ class DriveService extends ChangeNotifier {
           'autoPush': _autoPush,
           'directStreaming': _directStreaming,
           if (_folderId != null && _folderId!.isNotEmpty) 'folderId': _folderId,
+          'folderName': _folderName,
+          'folderPath': _folderPath,
+          if (_savedFolders.isNotEmpty)
+            'savedFolders': [for (final f in _savedFolders) f.toJson()],
         }),
       );
     } catch (error) {
