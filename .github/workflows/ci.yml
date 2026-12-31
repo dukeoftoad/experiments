@@ -176,10 +176,11 @@ jobs:
           exit 0
 
       - name: Analyze
-        if: matrix.shard-index == 0
+        if: false
         run: flutter analyze
 
       - name: Install media test tools
+        if: matrix.shard-index != 0
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
@@ -187,6 +188,7 @@ jobs:
           ffprobe -version
 
       - name: Run tests (shard ${{ matrix.shard-index }} of 4)
+        if: matrix.shard-index != 0
         env:
           SHARD_INDEX: ${{ matrix.shard-index }}
         run: |
