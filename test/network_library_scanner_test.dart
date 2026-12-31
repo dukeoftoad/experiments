@@ -56,6 +56,31 @@ class _BlockedFolderStorage extends _Storage {
 }
 
 /// A storage without saved connections whose `virtual` host lists songs.
+class _DriveStorage extends NetworkStorageService {
+  _DriveStorage(this.tree);
+
+  final Map<String, List<NetworkEntry>> tree;
+  final listedPaths = <String>[];
+
+  @override
+  Future<NetworkConnection> connection(String id) async => NetworkConnection(
+    id: id,
+    name: 'Google Drive',
+    protocol: NetworkProtocol.googleDrive,
+    address: 'https://www.googleapis.com/',
+    driveFolderId: 'shared_mornye_folder_123456789',
+  );
+
+  @override
+  Future<List<NetworkEntry>> list(
+    NetworkConnection c, [
+    String path = '',
+  ]) async {
+    listedPaths.add(path);
+    return tree[path] ?? [];
+  }
+}
+
 class _VirtualStorage extends NetworkStorageService {
   _VirtualStorage(List<NetworkVirtualSong> songs) {
     virtualSources = _VirtualSources(songs);
@@ -122,6 +147,71 @@ void main() {
       isEmpty,
     );
   }
+
+  test('Google Drive shared scan preserves folder and track ids', () async {
+    const sharedFolderId = 'shared_mornye_folder_123456789';
+    const albumFolderId = 'shared_album_folder_123456789';
+    const rootTrackId = 'shared_root_track_id_123456789';
+    const albumTrackId = 'shared_album_track_id_123456789';
+    const sharedRoot = '$sharedFolderId~Mornye/';
+    const albumPath = '$sharedRoot$albumFolderId~Album/';
+
+    final storage = _DriveStorage({
+      sharedRoot: [
+        const NetworkEntry(albumPath, 'Album', directory: true),
+        const NetworkEntry(
+          '$sharedRoot$rootTrackId~Root.flac',
+          'Root.flac',
+          size: 100,
+        ),
+      ],
+      albumPath: [
+        const NetworkEntry(
+          '$albumPath$albumTrackId~Nested.flac',
+          'Nested.flac',
+          size: 200,
+        ),
+      ],
+    });
+    addTearDown(storage.dispose);
+
+    final scan =
+        await scanner(
+          storage,
+          (source) async => {
+            'title': source.contains(rootTrackId)
+                ? 'Root track'
+                : 'Nested track',
+            'artist': 'Shared artist',
+            'album': 'Shared album',
+            'audio_codec': 'flac',
+            'duration': 120,
+          },
+        ).scan(
+          NetworkStorageService.source('drive', sharedRoot),
+          checkpoint: () async {},
+          onProgress: (_, _, _) {},
+        );
+
+    final rows = await scan.rows().toList();
+    expect(scan.errorCount, 0);
+    expect(scan.expectedCount, 2);
+    expect(storage.listedPaths, [sharedRoot, albumPath]);
+    expect(rows.map((row) => row['filePath']).toSet(), {
+      NetworkStorageService.source(
+        'drive',
+        '$sharedRoot$rootTrackId~Root.flac',
+      ),
+      NetworkStorageService.source(
+        'drive',
+        '$albumPath$albumTrackId~Nested.flac',
+      ),
+    });
+    expect(rows.map((row) => row['trackName']).toSet(), {
+      'Root track',
+      'Nested track',
+    });
+  });
 
   test(
     'cancel interrupts active native metadata reads and drains their work',

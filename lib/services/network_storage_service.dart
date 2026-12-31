@@ -916,7 +916,10 @@ class NetworkStorageService {
       entries.addAll(page.entries);
       pageToken = page.nextPageToken;
     } while (pageToken != null && entries.length < 5000);
-    return _sorted(entries);
+    final visibleEntries = path.isEmpty
+        ? includeDriveManagedFolderAtRoot(entries, c.driveFolderId)
+        : entries;
+    return _sorted(visibleEntries);
   }
 
   Future<HttpServer> _bindProxy() =>
@@ -1089,6 +1092,7 @@ class NetworkStorageService {
     void Function(int)? progress,
     Duration? answerTimeout,
     bool driveAuthRefreshed = false,
+    String? driveAccessTokenOverride,
   }) async {
     await _ensureAccess(uri);
     NetworkCertificateException? rejectedCertificate;
@@ -1135,7 +1139,8 @@ class NetworkStorageService {
       );
     }
     if (c.protocol == NetworkProtocol.googleDrive) {
-      final token = await driveAccessToken?.call() ?? '';
+      final token =
+          driveAccessTokenOverride ?? await driveAccessToken?.call() ?? '';
       if (token.isEmpty) {
         request.abort();
         throw const HttpException('Google Drive is not connected');
@@ -1238,6 +1243,7 @@ class NetworkStorageService {
         redirects: redirects + 1,
         answerTimeout: answerTimeout,
         driveAuthRefreshed: driveAuthRefreshed,
+        driveAccessTokenOverride: driveAccessTokenOverride,
       );
     }
     // A Drive 401 usually means the access token died mid-flight — revoked,
@@ -1272,6 +1278,7 @@ class NetworkStorageService {
           progress: progress,
           answerTimeout: answerTimeout,
           driveAuthRefreshed: true,
+          driveAccessTokenOverride: fresh,
         );
       }
       throw const HttpException('Server returned 401');
@@ -1898,6 +1905,7 @@ class NetworkStorageService {
     required NetworkConnection connection,
     required String method,
     required Uri uri,
+    String? range,
     File? upload,
     void Function()? checkpoint,
   }) => _request(
@@ -1905,6 +1913,7 @@ class NetworkStorageService {
     connection,
     method,
     uri,
+    range: range,
     upload: upload,
     checkpoint: checkpoint,
   );
