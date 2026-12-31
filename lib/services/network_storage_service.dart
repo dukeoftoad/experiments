@@ -1092,6 +1092,7 @@ class NetworkStorageService {
     void Function(int)? progress,
     Duration? answerTimeout,
     bool driveAuthRefreshed = false,
+    String? driveAccessTokenOverride,
   }) async {
     await _ensureAccess(uri);
     NetworkCertificateException? rejectedCertificate;
@@ -1138,7 +1139,8 @@ class NetworkStorageService {
       );
     }
     if (c.protocol == NetworkProtocol.googleDrive) {
-      final token = await driveAccessToken?.call() ?? '';
+      final token =
+          driveAccessTokenOverride ?? await driveAccessToken?.call() ?? '';
       if (token.isEmpty) {
         request.abort();
         throw const HttpException('Google Drive is not connected');
@@ -1241,6 +1243,7 @@ class NetworkStorageService {
         redirects: redirects + 1,
         answerTimeout: answerTimeout,
         driveAuthRefreshed: driveAuthRefreshed,
+        driveAccessTokenOverride: driveAccessTokenOverride,
       );
     }
     // A Drive 401 usually means the access token died mid-flight — revoked,
@@ -1275,6 +1278,7 @@ class NetworkStorageService {
           progress: progress,
           answerTimeout: answerTimeout,
           driveAuthRefreshed: true,
+          driveAccessTokenOverride: fresh,
         );
       }
       throw const HttpException('Server returned 401');
