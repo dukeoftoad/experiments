@@ -298,6 +298,7 @@ class DriveService extends ChangeNotifier {
     } catch (_) {}
     NetworkStorageService.instance.driveAccessToken = null;
     NetworkStorageService.instance.driveCanBrowse = null;
+    NetworkStorageService.instance.driveSavedFolders = null;
     try {
       await NetworkStorageService.instance.remove(driveConnectionId);
     } catch (error) {
@@ -861,6 +862,9 @@ class DriveService extends ChangeNotifier {
         force ? forceAccessToken() : accessToken();
     NetworkStorageService.instance.driveCanBrowse = () =>
         driveScopeCanBrowse(_session?.scope);
+    NetworkStorageService.instance.driveSavedFolders = () => [
+      for (final folder in _savedFolders) (id: folder.id, name: folder.name),
+    ];
   }
 
   Future<void> _registerConnection() async {

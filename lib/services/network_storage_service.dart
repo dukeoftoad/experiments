@@ -457,6 +457,11 @@ class NetworkStorageService {
   /// no, listings fail with an actionable reconnect message instead.
   bool Function()? driveCanBrowse;
 
+  /// Saved Google Drive folders (active + previously used), injected by the
+  /// Drive service so the virtual Drive root browser surfaces custom and
+  /// multi-folder entries with their real names.
+  List<({String id, String name})> Function()? driveSavedFolders;
+
   /// Connections known to be out of reach, with when a probe last failed.
   final _unreachable = <String, DateTime?>{};
 
@@ -916,8 +921,18 @@ class NetworkStorageService {
       entries.addAll(page.entries);
       pageToken = page.nextPageToken;
     } while (pageToken != null && entries.length < 5000);
+    final savedFolders = driveSavedFolders?.call() ?? const [];
+    final activeFolderName = savedFolders
+        .where((f) => f.id == c.driveFolderId)
+        .map((f) => f.name)
+        .firstOrNull;
     final visibleEntries = path.isEmpty
-        ? includeDriveManagedFolderAtRoot(entries, c.driveFolderId)
+        ? includeDriveManagedFolderAtRoot(
+            entries,
+            c.driveFolderId,
+            folderName: activeFolderName,
+            additionalFolders: savedFolders,
+          )
         : entries;
     return _sorted(visibleEntries);
   }

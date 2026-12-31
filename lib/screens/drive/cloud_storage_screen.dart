@@ -417,8 +417,16 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
   ) {
     final connected = drive.connected;
     final account = drive.account;
-    return SettingsGroup(
+    final quotaBanner = _quotaWarningBanner(context, account);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
+        if (quotaBanner != null) ...[
+          quotaBanner,
+          const SizedBox(height: 12),
+        ],
+        SettingsGroup(
+          children: [
         if (!connected)
           SettingsItem(
             icon: Icons.cloud_outlined,
@@ -598,6 +606,56 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
           ),
         ],
       ],
+        ),
+      ],
+    );
+  }
+
+  Widget? _quotaWarningBanner(BuildContext context, DriveAccount? account) {
+    final used = account?.storageUsed;
+    final limit = account?.storageLimit;
+    if (used == null || limit == null || limit <= 0) return null;
+    final ratio = used / limit;
+    if (ratio < 0.90) return null;
+    final critical = ratio >= 0.95;
+    final remaining = limit - used > 0 ? limit - used : 0;
+    final scheme = Theme.of(context).colorScheme;
+    final bg = critical
+        ? scheme.errorContainer
+        : scheme.tertiaryContainer;
+    final fg = critical
+        ? scheme.onErrorContainer
+        : scheme.onTertiaryContainer;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            critical ? Icons.error_outline : Icons.warning_amber_rounded,
+            color: fg,
+            size: 20,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              critical
+                  ? 'Google Drive is almost full (${(ratio * 100).toStringAsFixed(1)}% used — '
+                        '${formatBytes(remaining)} left). Free space before '
+                        'uploading more FLAC tracks.'
+                  : 'Google Drive storage is running low '
+                        '(${(ratio * 100).toStringAsFixed(1)}% used — '
+                        '${formatBytes(remaining)} left).',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: fg),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -641,17 +699,33 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
     await drive.setDirectStreamingDownloads(true);
   }
 
+  static String _formatSpeedEta(double? bytesPerSec, Duration? eta) {
+    if (bytesPerSec == null || bytesPerSec <= 0) return '';
+    final speed = '${formatBytes(bytesPerSec.round())}/s';
+    if (eta == null) return ' · $speed';
+    final totalSecs = eta.inSeconds;
+    final etaText = totalSecs >= 60
+        ? '${totalSecs ~/ 60}m ${totalSecs % 60}s left'
+        : '${totalSecs}s left';
+    return ' · $speed · $etaText';
+  }
+
   static String _driveStreamLine(DriveStreamTransfers transfers) {
-    final active = transfers.active.values.toList();
+    final active = transfers.active.entries.toList();
     if (active.isEmpty) return 'No transfer';
-    final first = active.first;
+    final firstEntry = active.first;
+    final first = firstEntry.value;
     final prefix = active.length > 1 ? '${active.length} transfers — ' : '';
     if (first.total <= 0) {
       return '$prefix${first.fileName}';
     }
     final percent = (100 * first.sent / first.total).clamp(0, 100);
+    final rate = _formatSpeedEta(
+      transfers.speedFor(firstEntry.key),
+      transfers.etaFor(firstEntry.key),
+    );
     return '$prefix${first.fileName} • ${formatBytes(first.sent)} / '
-        '${formatBytes(first.total)} (${percent.toStringAsFixed(0)}%)';
+        '${formatBytes(first.total)} (${percent.toStringAsFixed(0)}%)$rate';
   }
 
   static String _progressLine(DriveUploadQueue uploads) {
@@ -662,7 +736,8 @@ class _CloudStorageScreenState extends ConsumerState<CloudStorageScreen> {
       return title;
     }
     final percent = (100 * progress.sent / progress.total).clamp(0, 100);
+    final rate = _formatSpeedEta(uploads.currentBytesPerSecond, uploads.currentEta);
     return '$title · ${formatBytes(progress.sent)} / '
-        '${formatBytes(progress.total)} (${percent.toStringAsFixed(0)}%)';
+        '${formatBytes(progress.total)} (${percent.toStringAsFixed(0)}%)$rate';
   }
 }

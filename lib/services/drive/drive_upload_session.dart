@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:mornye/services/drive/drive_api.dart';
 import 'package:mornye/utils/logger.dart';
@@ -74,6 +75,8 @@ class DriveUploadSession {
     }
     final total = totalOverride ?? this.total;
     var token = await _tokenProvider();
+    var refreshed = false;
+    final random = Random();
     Object? lastError;
     for (var attempt = 1; attempt <= maxChunkAttempts; attempt++) {
       try {
@@ -89,12 +92,15 @@ class DriveUploadSession {
       } on DriveApiException catch (error) {
         lastError = error;
         final status = error.statusCode ?? 0;
-        if (status == 401 || status == 403) {
+        if (status == 401 && !refreshed) {
           // The token died mid-session: one forced refresh, then the same
-          // chunk again. A second failure is a job-level problem.
-          if (attempt >= 2) rethrow;
+          // chunk again. A second 401 is a job-level problem.
+          refreshed = true;
           token = await _tokenProvider(force: true);
           continue;
+        }
+        if (status == 401 || status == 403) {
+          rethrow;
         }
         if (status == 404 || status == 410) {
           _expired = true;
@@ -113,7 +119,10 @@ class DriveUploadSession {
         _log.w('Drive upload chunk transport failed: $error');
       }
       if (attempt < maxChunkAttempts) {
-        await Future<void>.delayed(retryPause * attempt);
+        final baseMs = retryPause.inMilliseconds * (1 << (attempt - 1));
+        final cappedMs = baseMs > 30000 ? 30000 : baseMs;
+        final jitterMs = random.nextInt(500);
+        await Future<void>.delayed(Duration(milliseconds: cappedMs + jitterMs));
       }
     }
     throw lastError ?? const DriveApiException('The Drive upload failed');

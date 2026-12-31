@@ -26,6 +26,7 @@ class DriveStreamTransfers extends ChangeNotifier {
   final Ref _ref;
 
   final Map<String, DriveStreamTransfer> _active = {};
+  final Map<String, ({DateTime at, int bytes})> _started = {};
 
   /// Interrupted transfers the journal holds, across restarts.
   int failedCount = 0;
@@ -40,12 +41,37 @@ class DriveStreamTransfers extends ChangeNotifier {
 
   void report(String id, String fileName, int sent, int total) {
     if (_disposed) return;
+    _started.putIfAbsent(id, () => (at: DateTime.now(), bytes: sent));
     _active[id] = (fileName: fileName, sent: sent, total: total);
     notifyListeners();
   }
 
+  /// Average upload speed in bytes/sec for transfer [id], or null early on.
+  double? speedFor(String id) {
+    final transfer = _active[id];
+    final start = _started[id];
+    if (transfer == null || start == null) return null;
+    final elapsedMs = DateTime.now().difference(start.at).inMilliseconds;
+    final delta = transfer.sent - start.bytes;
+    if (elapsedMs < 500 || delta <= 0) return null;
+    return delta / (elapsedMs / 1000.0);
+  }
+
+  /// Estimated time remaining for transfer [id], or null when unknown.
+  Duration? etaFor(String id) {
+    final transfer = _active[id];
+    final speed = speedFor(id);
+    if (transfer == null || speed == null || speed <= 0 || transfer.total <= 0) {
+      return null;
+    }
+    final remaining = transfer.total - transfer.sent;
+    if (remaining <= 0) return Duration.zero;
+    return Duration(seconds: (remaining / speed).round());
+  }
+
   void end(String id) {
     if (_disposed) return;
+    _started.remove(id);
     if (_active.remove(id) != null) {
       notifyListeners();
     }
@@ -53,6 +79,7 @@ class DriveStreamTransfers extends ChangeNotifier {
 
   void fail(String id, Object error) {
     if (_disposed) return;
+    _started.remove(id);
     _active.remove(id);
     failedCount += 1;
     lastError = error.toString();

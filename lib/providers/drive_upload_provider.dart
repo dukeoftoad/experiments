@@ -55,6 +55,32 @@ class DriveUploadQueue extends ChangeNotifier {
   /// Bytes sent and total of [current], when the Drive session answers.
   ({int sent, int total})? currentProgress;
 
+  DateTime? _currentStartedAt;
+  int _currentStartBytes = 0;
+
+  /// Average upload speed of [current] in bytes/sec, or null while warming up.
+  double? get currentBytesPerSecond {
+    final progress = currentProgress;
+    final started = _currentStartedAt;
+    if (progress == null || started == null) return null;
+    final elapsedMs = DateTime.now().difference(started).inMilliseconds;
+    final delta = progress.sent - _currentStartBytes;
+    if (elapsedMs < 500 || delta <= 0) return null;
+    return delta / (elapsedMs / 1000.0);
+  }
+
+  /// Estimated remaining duration of [current], or null when unknown.
+  Duration? get currentEta {
+    final progress = currentProgress;
+    final speed = currentBytesPerSecond;
+    if (progress == null || speed == null || speed <= 0 || progress.total <= 0) {
+      return null;
+    }
+    final remaining = progress.total - progress.sent;
+    if (remaining <= 0) return Duration.zero;
+    return Duration(seconds: (remaining / speed).round());
+  }
+
   /// The most recent failure, shown with its retry action. Also carries
   /// the journal's own reason across an app restart: the retry card would
   /// otherwise say only "The last upload failed" for failures the user
@@ -315,6 +341,8 @@ class DriveUploadQueue extends ChangeNotifier {
         final job = _pending.removeFirst();
         current = job;
         currentProgress = null;
+        _currentStartedAt = null;
+        _currentStartBytes = 0;
         notifyListeners();
         var finished = false;
         try {
@@ -345,6 +373,8 @@ class DriveUploadQueue extends ChangeNotifier {
         }
         current = null;
         currentProgress = null;
+        _currentStartedAt = null;
+        _currentStartBytes = 0;
         await _loadCounts();
         notifyListeners();
       }
@@ -457,6 +487,10 @@ class DriveUploadQueue extends ChangeNotifier {
         file,
         name: fileName,
         onProgress: (sent, total) {
+          if (_currentStartedAt == null) {
+            _currentStartedAt = DateTime.now();
+            _currentStartBytes = sent;
+          }
           currentProgress = (sent: sent, total: total);
           notifyListeners();
         },

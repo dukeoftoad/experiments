@@ -444,4 +444,89 @@ void main() {
     );
     expect(server.contentRanges, isEmpty);
   });
+
+  test('a 401 after a transient error still refreshes the token once', () async {
+    final server = FakeDriveUploadServer();
+    await server.start();
+    addTearDown(server.stop);
+
+    final statuses = [503, 401, 200];
+    var call = 0;
+    final refreshedCalls = <bool>[];
+    final seqServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => seqServer.close(force: true));
+    seqServer.listen((req) async {
+      await req.drain<void>();
+      final code = statuses[call++];
+      req.response.statusCode = code;
+      if (code == 200) {
+        req.response.headers.contentType = ContentType.json;
+        req.response.write(
+          jsonEncode({'id': 'ok-id', 'name': 'a.flac', 'size': '4'}),
+        );
+      } else {
+        req.response.write('{"error":{"message":"err $code"}}');
+      }
+      await req.response.close();
+    });
+    final seqSession = DriveUploadSession(
+      api: _apiFor(server),
+      tokenProvider: ({bool force = false}) async {
+        if (force) refreshedCalls.add(true);
+        return force ? 'fresh-token' : 'stale-token';
+      },
+      sessionUri: Uri.parse('http://127.0.0.1:${seqServer.port}/upload'),
+      total: 4,
+      retryPause: const Duration(milliseconds: 5),
+    );
+    final meta = await seqSession.append([1, 2, 3, 4]);
+    expect(meta?.id, 'ok-id');
+    expect(call, 3);
+    expect(refreshedCalls, [true]);
+  });
+
+  test('a transient probe error preserves the journaled session URI', () async {
+    final dir = await Directory.systemTemp.createTemp('drive_stream');
+    addTearDown(() async => dir.delete(recursive: true));
+    final file = await _stagedFile(dir, Uint8List(512 * 1024));
+    final journal = _journal(dir);
+    final server = FakeDriveUploadServer();
+    await server.start();
+    addTearDown(server.stop);
+
+    await journal.writeSession('item-probe', server.sessionUri.toString());
+    await journal.put(
+      DriveStreamJournalEntry(
+        id: 'item-probe',
+        fileName: 'probe.flac',
+        stagedPath: file.path,
+        folderId: 'folder-1',
+        status: 'uploading',
+        confirmedBytes: 256 * 1024,
+        attempts: 1,
+        createdAt: DateTime.now().millisecondsSinceEpoch,
+        contentLength: file.lengthSync(),
+      ),
+    );
+
+    server.failNextWith = 503;
+    await expectLater(
+      _uploader(_apiFor(server), journal).upload(
+        itemId: 'item-probe',
+        openSource: (offset) => FileDownloadStreamSource(
+          file,
+          fileName: 'probe.flac',
+          startOffset: offset,
+        ),
+        fileName: 'probe.flac',
+        stagedPath: file.path,
+      ),
+      throwsA(isA<DriveApiException>()),
+    );
+    // Session URI must remain intact so the next retry resumes instead of restarting.
+    expect(
+      await journal.readSession('item-probe'),
+      server.sessionUri.toString(),
+    );
+  });
 }

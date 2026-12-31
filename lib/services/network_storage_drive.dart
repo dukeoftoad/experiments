@@ -21,29 +21,45 @@ String driveEntryPath(String id, String name) => '$id~$name';
 /// [DriveService.ensureFolder].
 const String driveManagedFolderName = 'Mornye';
 
-/// Adds the configured Mornye folder to the browser's virtual Drive root.
+/// Adds the configured managed Drive folder(s) to the browser's virtual Drive
+/// root.
 ///
-/// The configured folder can be shared by another account, so it is not
-/// necessarily a child of this account's My Drive root. Its id is already
-/// known by the Drive service and can be browsed directly. Keep all ordinary
-/// root entries, and avoid adding the same Drive object twice.
+/// Configured folders can be shared by another account or live inside nested
+/// folders, so they are not necessarily children of My Drive root. Their ids
+/// are already known by the Drive service and can be browsed directly. Keep
+/// all ordinary root entries, and avoid adding the same Drive object twice.
 List<NetworkEntry> includeDriveManagedFolderAtRoot(
   List<NetworkEntry> entries,
-  String? folderId,
-) {
-  final id = folderId?.trim();
-  if (id == null || !_driveIdPattern.hasMatch(id)) return entries;
-  if (entries.any((entry) => driveFileIdOf(entry.path) == id)) {
-    return entries;
+  String? folderId, {
+  String? folderName,
+  Iterable<({String id, String name})> additionalFolders = const [],
+}) {
+  final result = [...entries];
+  final seen = {for (final entry in result) driveFileIdOf(entry.path)};
+
+  void addIfValid(String? rawId, String? rawName) {
+    final id = rawId?.trim();
+    if (id == null || !_driveIdPattern.hasMatch(id) || seen.contains(id)) {
+      return;
+    }
+    final name = (rawName != null && rawName.trim().isNotEmpty)
+        ? rawName.trim()
+        : driveManagedFolderName;
+    if (name == '.' ||
+        name == '..' ||
+        name.contains('/') ||
+        name.contains('\\')) {
+      return;
+    }
+    seen.add(id);
+    result.add(NetworkEntry('${driveEntryPath(id, name)}/', name, directory: true));
   }
-  return [
-    ...entries,
-    NetworkEntry(
-      '${driveEntryPath(id, driveManagedFolderName)}/',
-      driveManagedFolderName,
-      directory: true,
-    ),
-  ];
+
+  addIfValid(folderId, folderName);
+  for (final extra in additionalFolders) {
+    addIfValid(extra.id, extra.name);
+  }
+  return result;
 }
 
 /// The Drive file or folder id a `network://drive/...` path addresses.
@@ -94,12 +110,16 @@ Uri driveMediaTarget(String path) {
   );
 }
 
+String _driveQueryEscape(String value) =>
+    value.replaceAll(r'\', r'\\').replaceAll("'", r"\'");
+
 /// The files-list request of one Drive folder page. [folderId] is `root`
 /// for the account root, or a folder id for any subfolder.
 Uri driveListQuery(String folderId, String? pageToken) =>
     Uri.https('www.googleapis.com', '/drive/v3/files', {
-      'q': "'$folderId' in parents and trashed = false",
+      'q': "'${_driveQueryEscape(folderId)}' in parents and trashed = false",
       'fields': 'nextPageToken, files(id, name, size, mimeType, modifiedTime)',
+      'orderBy': 'folder,name_natural',
       'pageSize': '200',
       if (pageToken != null && pageToken.isNotEmpty) 'pageToken': pageToken,
     });

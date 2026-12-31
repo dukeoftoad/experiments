@@ -126,11 +126,6 @@ class DriveStreamUploader {
       } on DriveUploadSessionExpired {
         _log.i('Drive session for $itemId expired; restarting the transfer');
         sessionUri = null;
-      } catch (error) {
-        // The probe failed (network, Drive); a fresh session is safe —
-        // the old one simply goes unused.
-        _log.w('Could not probe the Drive session: $error');
-        sessionUri = null;
       }
     } else {
       sessionUri = null;

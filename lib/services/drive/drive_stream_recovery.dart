@@ -73,9 +73,7 @@ class DriveStreamRecovery {
     await for (final entity in root.list(followLinks: false)) {
       if (entity is! Directory) continue;
       final ready = File(p.join(entity.path, 'ready.json'));
-      final inside = claimed.any(
-        (path) => p.isWithin(entity.path, path) || path.startsWith(entity.path),
-      );
+      final inside = claimed.any((path) => p.isWithin(entity.path, path));
       if (inside || await ready.exists()) continue;
       try {
         await entity.delete(recursive: true);
