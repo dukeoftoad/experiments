@@ -1,8 +1,8 @@
 import 'package:flutter/foundation.dart';
 
 class AppInfo {
-  static const String version = '5.6.4';
-  static const String buildNumber = '189';
+  static const String version = '5.6.5-beta.1';
+  static const String buildNumber = '190';
 
   static const String gitCommit = String.fromEnvironment('GIT_COMMIT');
   static String get shortGitCommit =>

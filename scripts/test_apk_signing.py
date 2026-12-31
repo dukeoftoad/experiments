@@ -6,7 +6,7 @@ from pathlib import Path
 import apk_signing
 
 
-PACKAGE = "com.zarz.mornye.fork"
+PACKAGE = "com.zarz.mornye.fork.beta"
 # apksigner verify --verbose --print-certs on this fork's signed APK (run 52305055601).
 DIGEST = "16dbb851f2bca2d9ed08a52b4ce34937792eb0b3deb5453bf98aa6574c20dcdf"
 REPORT = f"""Verifies

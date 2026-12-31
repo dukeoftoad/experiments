@@ -156,7 +156,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.zarz.mornye.fork"
+        applicationId = "com.zarz.mornye.fork.beta"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = flutter.minSdkVersion
         targetSdk = 37
