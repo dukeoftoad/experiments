@@ -168,19 +168,13 @@ jobs:
       # Lints run once — on the first shard — instead of four times.
       - name: Check formatting
         if: matrix.shard-index == 0
-        run: |
-          dart format lib test integration_test scripts/prepare_flutter_sdk.dart scripts/gen_l10n.dart
-          echo "::group::Temporary exact formatter diff"
-          git diff -- test/network_storage_service_test.dart
-          echo "::endgroup::"
-          exit 0
+        run: dart format --output=none --set-exit-if-changed lib test integration_test scripts/prepare_flutter_sdk.dart scripts/gen_l10n.dart
 
       - name: Analyze
-        if: false
+        if: matrix.shard-index == 0
         run: flutter analyze
 
       - name: Install media test tools
-        if: matrix.shard-index != 0
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
@@ -188,7 +182,6 @@ jobs:
           ffprobe -version
 
       - name: Run tests (shard ${{ matrix.shard-index }} of 4)
-        if: matrix.shard-index != 0
         env:
           SHARD_INDEX: ${{ matrix.shard-index }}
         run: |
