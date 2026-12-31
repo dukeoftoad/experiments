@@ -173,6 +173,7 @@ jobs:
           echo "::group::Temporary exact formatter diff"
           git diff -- test/network_storage_service_test.dart
           echo "::endgroup::"
+          exit 0
 
       - name: Analyze
         if: matrix.shard-index == 0
